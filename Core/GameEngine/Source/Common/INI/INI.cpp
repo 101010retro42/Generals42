@@ -271,8 +271,38 @@ UnsignedInt INI::loadDirectory( AsciiString dirName, INILoadType loadType, Xfer 
 	TheFileSystem->getFileListInDirectory(dirName, "*.ini", filenameList, subdirs);
 	// Load the INI files in the dir now, in a sorted order.  This keeps things the same between machines
 	// in a network game.
-	FilenameList::const_iterator it = filenameList.begin();
-	while (it != filenameList.end())
+	// Retro42: the local file system lists paths with '/' while archives list '\', so the set's
+	// raw ordering clumps every loose file BEFORE every archive file ('/' < '\') — the opposite of
+	// retail Windows, where loose mod files interleave alphabetically and a late-sorting name
+	// overrides archive data under INI_LOAD_OVERWRITE. Sort on a separator/case-normalized key and
+	// drop loose/archive duplicates of the same file (openFile prefers the loose copy either way).
+	std::vector<AsciiString> sortedFiles;
+	sortedFiles.reserve(filenameList.size());
+	{
+		std::set<std::string> seen;
+		for (FilenameList::const_iterator it = filenameList.begin(); it != filenameList.end(); ++it)
+		{
+			std::string key((*it).str());
+			for (size_t i = 0; i < key.size(); ++i) {
+				if (key[i] == '\\') key[i] = '/';
+				else key[i] = (char)tolower((unsigned char)key[i]);
+			}
+			if (seen.insert(key).second)
+				sortedFiles.push_back(*it);
+		}
+		std::sort(sortedFiles.begin(), sortedFiles.end(),
+			[](const AsciiString& a, const AsciiString& b) {
+				const char *pa = a.str(), *pb = b.str();
+				for (;; ++pa, ++pb) {
+					char ca = (*pa == '\\') ? '/' : (char)tolower((unsigned char)*pa);
+					char cb = (*pb == '\\') ? '/' : (char)tolower((unsigned char)*pb);
+					if (ca != cb) return ca < cb;
+					if (ca == '\0') return false;
+				}
+			});
+	}
+
+	for (std::vector<AsciiString>::const_iterator it = sortedFiles.begin(); it != sortedFiles.end(); ++it)
 	{
 		AsciiString tempname;
 		tempname = (*it).str() + dirName.getLength();
@@ -281,11 +311,9 @@ UnsignedInt INI::loadDirectory( AsciiString dirName, INILoadType loadType, Xfer 
 			// this file doesn't reside in a subdirectory, load it first.
 			filesRead += load( *it, loadType, pXfer );
 		}
-		++it;
 	}
 
-	it = filenameList.begin();
-	while (it != filenameList.end())
+	for (std::vector<AsciiString>::const_iterator it = sortedFiles.begin(); it != sortedFiles.end(); ++it)
 	{
 		AsciiString tempname;
 		tempname = (*it).str() + dirName.getLength();
@@ -293,7 +321,6 @@ UnsignedInt INI::loadDirectory( AsciiString dirName, INILoadType loadType, Xfer 
 		if ((tempname.find('\\') != nullptr) || (tempname.find('/') != nullptr)) {
 			filesRead += load( *it, loadType, pXfer );
 		}
-		++it;
 	}
 
 	return filesRead;
