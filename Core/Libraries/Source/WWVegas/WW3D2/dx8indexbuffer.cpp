@@ -41,10 +41,10 @@
 #include "dx8indexbuffer.h"
 #include "dx8wrapper.h"
 #include "dx8caps.h"
-#include "rhi/rhi.h"   // Retro42: RHI-owned index buffers on the RHI
-#include "sphere.h"
-#include "thread.h"
-#include "wwmemlog.h"
+#include "rhi/rhi.h"   // Retro42: RHI-owned index buffers
+#include "WWMath/sphere.h"
+#include "WWLib/thread.h"
+#include "WWDebug/wwmemlog.h"
 
 #define DEFAULT_IB_SIZE 5000
 

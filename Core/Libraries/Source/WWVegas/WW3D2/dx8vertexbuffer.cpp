@@ -44,8 +44,8 @@
 #include "rhi/rhi.h"   // Retro42: RHI-owned vertex buffers on the RHI
 #include "dx8fvf.h"
 #include "dx8caps.h"
-#include "thread.h"
-#include "wwmemlog.h"
+#include "WWLib/thread.h"
+#include "WWDebug/wwmemlog.h"
 #include <d3dx8core.h>
 
 #define DEFAULT_VB_SIZE 5000

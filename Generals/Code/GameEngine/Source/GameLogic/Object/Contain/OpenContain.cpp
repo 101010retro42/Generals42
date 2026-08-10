@@ -527,6 +527,36 @@ void OpenContain::iterateContained( ContainIterateFunc func, void *userData, Boo
 }
 
 //-------------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------------------
+Object* OpenContain::getClosestRider( const Coord3D *pos )
+{
+	Object *closest = nullptr;
+	Real closestDistance;
+
+	for(ContainedItemsList::const_iterator it = m_containList.begin(); it != m_containList.end(); ++it)
+	{
+    Object *rider = *it;
+
+    if (rider)
+    {
+      Real distance = ThePartitionManager->getDistanceSquared( rider, pos, FROM_CENTER_2D );
+	    if( !closest || closestDistance > distance )
+	    {
+		    closest = rider;
+		    closestDistance = distance;
+	    }
+    }
+
+  }
+
+   return closest; //Could be null!
+}
+
+
+
+
+
+//-------------------------------------------------------------------------------------------------
 struct DropData
 {
 	Real minRadius;
@@ -1413,7 +1443,9 @@ void OpenContain::processDamageToContained(Real percentDamage)
 		if( !object->isEffectivelyDead() && killContained )
 			object->kill(); // in case we are carrying flame proof troops we have been asked to kill
 
-		if ( object->isEffectivelyDead() )
+		// GeneralsX @bugfix mreza0100 23/07/2026 A destroyed occupant cannot remove itself
+		// while the contain list is temporarily detached. Do not restore a pending dangling pointer.
+		if ( object->isEffectivelyDead() || object->isDestroyed() )
 		{
 			onRemoving( object );
 			object->onRemovedFrom( getObject() );

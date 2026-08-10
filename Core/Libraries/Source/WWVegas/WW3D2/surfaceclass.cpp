@@ -54,9 +54,9 @@
 #include "formconv.h"
 #include "dx8wrapper.h"
 #include "rhi/rhi.h"   // Retro42: upload CPU surface to RHI texture on Unlock
-#include "vector2i.h"
+#include "WWMath/vector2i.h"
 #include "colorspace.h"
-#include "bound.h"
+#include "WWLib/bound.h"
 #include <d3dx8.h>
 
 void Convert_Pixel(Vector3 &rgb, const SurfaceClass::SurfaceDescription &sd, const unsigned char * pixel)

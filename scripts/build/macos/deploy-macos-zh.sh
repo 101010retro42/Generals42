@@ -224,6 +224,11 @@ if [[ -f "\${SCRIPT_DIR}/fontconfig/fonts.conf" ]]; then
     export FONTCONFIG_PATH="\${SCRIPT_DIR}/fontconfig"
 fi
 
+# GeneralsX @bugfix felipebraz 12/07/2026 Default CNC_GENERALS_PATH to ~/GeneralsX/Generals if empty (Issue #205)
+if [[ -z "\${CNC_GENERALS_PATH:-}" ]]; then
+    export CNC_GENERALS_PATH="\${HOME}/GeneralsX/Generals"
+fi
+
 # Auto-detect base Generals install path
 if [[ -z "\${CNC_GENERALS_INSTALLPATH:-}" && -d "\${SCRIPT_DIR}/../Generals" ]]; then
     export CNC_GENERALS_INSTALLPATH="\${SCRIPT_DIR}/../Generals/"
@@ -235,7 +240,8 @@ fi
 # every loose INI / asset and only sees what is bundled inside the BIG files.
 cd "\${SCRIPT_DIR}"
 
-exec "./GeneralsXZH" "\$@"
+"./GeneralsXZH" "\$@" 2>&1 | grep --line-buffered -v "Unimplemented render state D3DRS_PATCHSEGMENTS" | grep --line-buffered -v "No accelerated colorspace conversion"
+exit \${PIPESTATUS[0]}
 WRAPPER
 chmod +x "${RUNTIME_DIR}/run.sh"
 

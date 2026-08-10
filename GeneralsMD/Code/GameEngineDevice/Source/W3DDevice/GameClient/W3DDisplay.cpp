@@ -93,6 +93,7 @@ static void drawFramerateBar();
 #include "W3DDevice/GameClient/W3DShaderManager.h"
 #include "W3DDevice/GameClient/W3DDebugDisplay.h"
 #include "W3DDevice/GameClient/W3DProjectedShadow.h"
+#include "W3DDevice/GameClient/W3DScreenshot.h"
 #include "W3DDevice/GameClient/W3DShroud.h"
 #include "WWMath/wwmath.h"
 #include "WWLib/registry.h"
@@ -112,7 +113,7 @@ static void drawFramerateBar();
 #include "WW3D2/meshmatdesc.h"
 #include "WW3D2/meshmdl.h"
 #include "WW3D2/rddesc.h"
-#include "TARGA.h"
+#include "WWLib/TARGA.h"
 
 #include "GameLogic/ScriptEngine.h"		// For TheScriptEngine - jkmcd
 #include "GameLogic/GameLogic.h"
@@ -572,8 +573,9 @@ static void SDL3_ApplyWindowModeForRenderConfig(Bool windowed, Int renderWidth, 
 		SDL_DisplayID displayId = SDL_GetDisplayForWindow(TheSDL3Window);
 		const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(displayId);
 		if (mode) {
-			if (!SDL_SetWindowFullscreenMode(TheSDL3Window, mode)) {
-				fprintf(stderr, "WARNING: SDL_SetWindowFullscreenMode(native) failed: %s\n", SDL_GetError());
+			// GeneralsX @bugfix MrMeeseeks 02/07/2026 Pass nullptr to request Desktop Fullscreen (Spaces) instead of Exclusive mode.
+			if (!SDL_SetWindowFullscreenMode(TheSDL3Window, nullptr)) {
+				fprintf(stderr, "WARNING: SDL_SetWindowFullscreenMode(nullptr) failed: %s\n", SDL_GetError());
 			}
 		}
 		else {
@@ -1378,7 +1380,11 @@ void W3DDisplay::gatherDebugStats()
 		}
 #endif
 
-		fpsString.format( L"FPS: %.2f", fps);
+		if (TheNetwork != nullptr) {
+			fpsString.format( L"FPS: %.2f (Buf: %d)", fps, TheNetwork->getBufferedFramesAvailable() );
+		} else {
+			fpsString.format( L"FPS: %.2f", fps);
+		}
 		m_benchmarkDisplayString->setText( fpsString );
 
 		Int polyPerFrame = Debug_Statistics::Get_DX8_Polygons();
@@ -1664,9 +1670,16 @@ void W3DDisplay::gatherDebugStats()
 		//display the x and y mouse coordinates
 		const MouseIO *mouseIO = TheMouse->getMouseStatus();
 		Coord3D worldPos;
-		TheTacticalView->screenToTerrain(&mouseIO->pos, &worldPos);
-		unibuffer.format( L"Mouse position: screen: (%d, %d), world: (%g, %g, %g)", mouseIO->pos.x, mouseIO->pos.y,
-			worldPos.x, worldPos.y, worldPos.z);
+		if( TheTacticalView->screenToTerrain(&mouseIO->pos, &worldPos) )
+		{
+			unibuffer.format( L"Mouse position: screen: (%d, %d), world: (%g, %g, %g)",
+				mouseIO->pos.x, mouseIO->pos.y, worldPos.x, worldPos.y, worldPos.z);
+		}
+		else
+		{
+			unibuffer.format( L"Mouse position: screen: (%d, %d), world: none",
+				mouseIO->pos.x, mouseIO->pos.y);
+		}
 		m_displayStrings[MousePosition]->setText( unibuffer );
 
 		//display the number of particles in the world and being displayed on screen
@@ -1917,8 +1930,7 @@ void W3DDisplay::calculateTerrainLOD()
 			default: curLOD = TERRAIN_LOD_DISABLE; break;
 			case TERRAIN_LOD_AUTOMATIC: curLOD = TERRAIN_LOD_MAX; break;
 			case TERRAIN_LOD_MAX: curLOD = TERRAIN_LOD_NO_WATER; break;
-			case TERRAIN_LOD_HALF_CLOUDS: curLOD = TERRAIN_LOD_DISABLE; break;
-			case TERRAIN_LOD_NO_WATER: curLOD = TERRAIN_LOD_HALF_CLOUDS; break;
+			case TERRAIN_LOD_NO_WATER: curLOD = TERRAIN_LOD_DISABLE; break;
 		}
 		if (curLOD == TERRAIN_LOD_DISABLE) {
 			break;
@@ -2010,6 +2022,9 @@ void W3DDisplay::draw()
 
 	if (TheGlobalData->m_headless)
 		return;
+
+	// TheSuperHackers @feature bobtista 10/07/2026 Show messages for screenshots finished by the screenshot thread.
+	W3D_UpdateScreenshotMessages();
 
 	updateAverageFPS();
 	if (TheGlobalData->m_enableDynamicLOD && TheGameLogic->getShowDynamicLOD())
@@ -2270,14 +2285,7 @@ AGAIN:
 					// TheSuperHackers @bugfix Mauller 20/07/2025 scale videos based on screen size so they are shown in their original aspect
 					drawScaledVideoBuffer( m_videoBuffer, m_videoStream );
 				}
-				if( m_copyrightDisplayString )
-				{
-					Int x, y, dX, dY;
-					m_copyrightDisplayString->getSize(&dX, &dY);
-					x = (getWidth() / 2) - (dX /2);
-					y = getHeight()  - dY - 20 ;
-					m_copyrightDisplayString->draw(x, y, GameMakeColor(0,0,0,255), GameMakeColor(0,0,0,0),0,0);
-				}
+
 				// render letter box before debug display so debug info isn't hidden
 				renderLetterBox(now);
 
@@ -3525,8 +3533,9 @@ static void pickScreenShotPath(char* leafname, Int leafSize, char* pathname, Int
 
 // GeneralsX @build BenderAI 13/02/2026 Screenshot is Windows-specific functionality
 #ifdef _WIN32
-void W3DDisplay::takeScreenShot()
+void W3DDisplay::takeScreenShot(ScreenshotFormat format, Int jpegQuality)
 {
+	(void)format; (void)jpegQuality;   // Retro42: PNG always for now (see header)
 	char leafname[256];
 	char pathname[1024];
 
@@ -3686,8 +3695,9 @@ static UnsignedInt s_oldestArmedAtMsec = 0;
 // instead of a dead key.
 static const UnsignedInt SCREENSHOT_TIMEOUT_MSEC = 2000;
 
-void W3DDisplay::takeScreenShot(void)
+void W3DDisplay::takeScreenShot(ScreenshotFormat format, Int jpegQuality)
 {
+	(void)format; (void)jpegQuality;   // Retro42: PNG always for now (see header)
 	extern volatile int g_rhiLiveCapture;
 	extern char g_rhiLiveCaptureOut[1024];
 	extern std::atomic<int> g_rhiLiveCaptureDone;
@@ -3777,12 +3787,14 @@ Bool W3DDisplay::isScreenShotPending(void)
 	return g_rhiCapturingThisFrame != 0;
 }
 #endif
-
 /** Start/Stop capturing an AVI movie*/
 void W3DDisplay::toggleMovieCapture()
 {
 	WW3D::Toggle_Movie_Capture("Movie",30);
 }
+
+// Retro42: takeScreenShot is implemented above on the async RHI readback pipeline —
+// W3D_TakeCompressedScreenshot reads the D3D8 back buffer, which does not exist here.
 
 
 #if defined(RTS_DEBUG)

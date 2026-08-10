@@ -48,13 +48,13 @@
 #include "dx8fvf.h"
 #include "dx8caps.h"
 #include "dx8rendererdebugger.h"
-#include "wwdebug.h"
-#include "wwprofile.h"
-#include "wwmemlog.h"
+#include "WWDebug/wwdebug.h"
+#include "WWDebug/wwprofile.h"
+#include "WWDebug/wwmemlog.h"
 #include "rinfo.h"
 #include "statistics.h"
 #include "meshmdl.h"
-#include "vp.h"
+#include "WWMath/vp.h"
 #include "decalmsh.h"
 #include "matpass.h"
 #include "camera.h"
@@ -1476,12 +1476,14 @@ void DX8SkinFVFCategoryContainer::Render()
 					verts[v].nx=(*norm)[0];
 					verts[v].ny=(*norm)[1];
 					verts[v].nz=(*norm)[2];
+					// Force diffuse to white (0xFFFFFFFF) because Base Game infantry 
+					// often have black vertex colors baked into their W3D files
+					// which causes them to render completely black in DXVK when D3DTA_DIFFUSE is used.
+					verts[v].diffuse=0xFFFFFFFF;
 					if (diffuse) {
-						verts[v].diffuse=*diffuse++;
+						diffuse++; // Advance the pointer if it exists, to keep it in sync if needed (though we only use it here)
 					}
-					else {
-						verts[v].diffuse=0;
-					}
+
 					if (uv0) {
 						verts[v].u1=(*uv0)[0];
 						verts[v].v1=(*uv0)[1];
@@ -1519,6 +1521,16 @@ void DX8SkinFVFCategoryContainer::Render()
 		DX8Wrapper::Set_Index_Buffer(index_buffer,0);
 
 		//Flush the meshes which fit in the vertex buffer, applying all texture variations
+		// GeneralsX @bugfix fbraz3 19/06/2026 Force COLOR1 diffuse source and disable D3D lighting for skins.
+		// Skinned mesh verts have diffuse=0xFFFFFFFF baked in (see vertex fill loop above).
+		// With D3DRS_LIGHTING=TRUE and D3DMCS_MATERIAL, DXVK's lighting equation produces black
+		// when no LightEnvironment is set. Forcing COLOR1 makes D3DTA_DIFFUSE=vertex.diffuse=white,
+		// so MODULATE(texture, white)=texture - matching original VC6/D3D8 behavior.
+		DX8Wrapper::Apply_Render_State_Changes();
+		DX8Wrapper::Set_DX8_Render_State(D3DRS_DIFFUSEMATERIALSOURCE, D3DMCS_COLOR1);
+		DX8Wrapper::Set_DX8_Render_State(D3DRS_AMBIENTMATERIALSOURCE, D3DMCS_COLOR1);
+		DX8Wrapper::Set_DX8_Render_State(D3DRS_LIGHTING, FALSE);
+
 		for (unsigned pass=0;pass<passes;++pass) {
 			SNAPSHOT_SAY(("Pass: %d",pass));
 
@@ -1528,6 +1540,10 @@ void DX8SkinFVFCategoryContainer::Render()
 				it.Next();
 			}
 		}
+
+		// Restore render states to defaults after skin render
+		DX8Wrapper::Set_DX8_Render_State(D3DRS_DIFFUSEMATERIALSOURCE, D3DMCS_MATERIAL);
+		DX8Wrapper::Set_DX8_Render_State(D3DRS_AMBIENTMATERIALSOURCE, D3DMCS_MATERIAL);
 
 		Render_Procedural_Material_Passes();
 	}

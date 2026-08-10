@@ -44,20 +44,20 @@
 #include <d3d8.h>
 #include <d3dx8core.h>
 #include "dx8wrapper.h"
-#include "rhi/rhi.h"   // Retro42: RHI-owned GPU textures on the RHI
-#include "TARGA.h"
-#include <nstrdup.h>
+#include "rhi/rhi.h"   // Retro42: RHI-owned GPU textures
+#include "WWLib/TARGA.h"
+#include <WWLib/nstrdup.h>
 #include "w3d_file.h"
 #include "assetmgr.h"
 #include "formconv.h"
 #include "textureloader.h"
 #include "missingtexture.h"
-#include "ffactory.h"
+#include "WWLib/ffactory.h"
 #include "dx8caps.h"
 #include "dx8texman.h"
 #include "meshmatdesc.h"
 #include "texturethumbnail.h"
-#include "wwprofile.h"
+#include "WWDebug/wwprofile.h"
 
 const unsigned DEFAULT_INACTIVATION_TIME=20000;
 

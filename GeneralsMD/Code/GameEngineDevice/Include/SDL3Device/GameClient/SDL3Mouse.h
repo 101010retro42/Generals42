@@ -53,8 +53,8 @@ public:
 	virtual void init(void);
 	virtual void reset(void);
 	virtual void update(void);
+	virtual void draw(void) override;
 	virtual void initCursorResources(void);
-	virtual void draw(void);
 
 	// Mouse interface
 	virtual void setCursor(MouseCursor cursor);

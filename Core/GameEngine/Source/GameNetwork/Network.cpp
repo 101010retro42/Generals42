@@ -39,7 +39,7 @@
 #include "GameNetwork/NetworkInterface.h"
 #include "GameNetwork/udp.h"
 #include "GameNetwork/Transport.h"
-#include "strtok_r.h"
+#include "WWLib/strtok_r.h"
 #include "GameClient/Shell.h"
 #include "Common/CRCDebug.h"
 #include "GameLogic/GameLogic.h"
@@ -53,7 +53,7 @@
 #include "GameClient/MessageBox.h"
 
 
-#if defined(DEBUG_CRC)
+#if defined(DEBUG_CRC) && !RETAIL_COMPATIBLE_NETWORKING
 Int NET_CRC_INTERVAL = 1;
 #else
 Int NET_CRC_INTERVAL = 100;
@@ -113,6 +113,7 @@ public:
 
 	virtual void setLocalAddress(UnsignedInt ip, UnsignedInt port) override;
 	virtual UnsignedInt getRunAhead() override { return m_runAhead; }
+	virtual UnsignedInt getBufferedFramesAvailable() override;
 	virtual UnsignedInt getFrameRate() override { return m_frameRate; }
 	virtual UnsignedInt getPacketArrivalCushion() override;								///< Returns the smallest packet arrival cushion since this was last called.
 	virtual Bool isFrameDataReady() override;
@@ -164,7 +165,11 @@ public:
 	virtual void attachTransport(Transport *transport) override;
 	virtual void initTransport() override;
 
+#if DEEP_CRC_TO_MEMORY
+	virtual void setSawCRCMismatch(const UnicodeString& strMismatchDetails) override;
+#else
 	virtual void setSawCRCMismatch() override;
+#endif
 	virtual Bool sawCRCMismatch() override { return m_sawCRCMismatch; }
 	virtual Bool isPlayerConnected( Int playerID ) override;
 
@@ -368,9 +373,16 @@ void Network::init()
 #endif
 }
 
+#if DEEP_CRC_TO_MEMORY
+void Network::setSawCRCMismatch(const UnicodeString& strMismatchDetails)
+#else
 void Network::setSawCRCMismatch()
+#endif
 {
 	m_sawCRCMismatch = TRUE;
+	// GeneralsX @build GitHubCopilot 12/04/2026 Surface mismatch UI activation in manual Linux/macOS captures.
+	/* 	fprintf(stderr, "[LAN86] setSawCRCMismatch logicFrame=%u latestMismatchFrame=%d runAhead=%d\n",
+		TheGameLogic->getFrame(), TheGameLogic->getFrame() - m_runAhead - 1, m_runAhead); */
 
 	TheScriptActions->closeWindows( TRUE );
 	m_messageWindow = TheWindowManager->winCreateFromScript("Menus/CRCMismatch.wnd");
@@ -576,6 +588,16 @@ Bool Network::AllCommandsReady(UnsignedInt frame) {
 	}
 
 	return m_conMgr->allCommandsReady(frame);// && m_conMgr->allCRCsReady(frame);
+}
+
+UnsignedInt Network::getBufferedFramesAvailable() {
+	UnsignedInt currentFrame = TheGameLogic->getFrame();
+	UnsignedInt readyCount = 0;
+	// Limit the search so we don't loop forever if network is somehow way ahead
+	while(AllCommandsReady(currentFrame + readyCount) && readyCount < 100) {
+		readyCount++;
+	}
+	return readyCount;
 }
 
 /**

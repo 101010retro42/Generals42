@@ -9,6 +9,8 @@ applyTo: '**/*.{cpp,h,hpp,c}'
 - **Isolation**: Platform-specific code stays in platform layers (`Core/GameEngineDevice/`, `Core/Libraries/Source/Platform/`)
 - **Fallback paths**: Keep legacy Windows paths (DX8, Miles) intact behind `#ifdef` guards for VC6 baseline.
 - **Determinism**: Never break gameplay determinism. Rendering/audio changes must not affect logic.
+- **Audio Backporting**: All audio improvements or fixes must be implemented in OpenAL first, and subsequently backported to the MiniAudio implementation.
+- **Generals Backporting**: All general bugfixes and improvements must be backported to the Generals base game.
 
 ## Code Style & Conventions
 

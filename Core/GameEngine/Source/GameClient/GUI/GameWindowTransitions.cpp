@@ -56,6 +56,8 @@
 #include "GameClient/GameWindowTransitions.h"
 #include "GameClient/GameWindow.h"
 #include "GameClient/GameWindowManager.h"
+#include "Common/FramePacer.h"
+#include "Common/GlobalData.h"
 //-----------------------------------------------------------------------------
 // DEFINES ////////////////////////////////////////////////////////////////////
 //-----------------------------------------------------------------------------
@@ -261,8 +263,7 @@ Int TransitionWindow::getTotalFrames()
 //-----------------------------------------------------------------------------
 TransitionGroup::TransitionGroup()
 {
-	m_currentFrame = 0;
-	m_frameAccumulator = 0.0f;
+	m_currentFrame = 0.0f;
 	m_fireOnce = FALSE;
 }
 
@@ -279,8 +280,7 @@ TransitionGroup::~TransitionGroup()
 
 void TransitionGroup::init()
 {
-	m_currentFrame = 0;
-	m_frameAccumulator = 0.0f;
+	m_currentFrame = 0.0f;
 	m_directionMultiplier = 1;
 	TransitionWindowList::iterator it = m_transitionWindowList.begin();
 	while (it != m_transitionWindowList.end())
@@ -294,34 +294,37 @@ void TransitionGroup::init()
 
 void TransitionGroup::update()
 {
-	// Retro42 @bugfix 10/07/2026 Transition frames are authored at the historic 30fps
-	// but update() runs once per render frame; accumulate fractional frames so menu transitions
-	// keep their authored duration at any render rate. Wall-clock based (not logic-gated) because
-	// transitions must also play while the game logic is paused (e.g. the Esc menu).
-	//
-	// Retro42 @bugfix 18/07/2026 The windows must be updated once per STEPPED frame,
-	// inside the accumulator loop -- never skipping a frame and never re-visiting one. Transition
-	// styles latch isFinished (and fire one-shot effects) only when updated at their exact
-	// boundary frames, and TransitionWindow::update silently drops out-of-range frames. The old
-	// shape updated windows once with the final frame, so a multi-frame step (ratio > 1 after a
-	// slow/stale frame) could jump OVER a boundary: the transition then never finished and its
-	// last drawState kept painting forever (the stuck dim overlay + dead menu after returning
-	// from a match). And a zero-frame step (ratio < 1) re-updated frame 0, whose START case
-	// latches isFinished instantly -- forward fades ended before they began (fade loop iter=0).
-	m_frameAccumulator += TheFramePacer->getBaseOverUpdateFpsRatio();
-	while (m_frameAccumulator >= 1.0f)
+	// TheSuperHackers @tweak bobtista GUI transition timing is now decoupled from the render update.
+	// Step every integer frame between the old and new accumulator value so discrete-state-machine
+	// transitions cannot skip a state when the render frame rate dips below the base rate.
+	// TheSuperHackers @feature bobtista 28/06/2026 Scale by the user game window transition speed preference.
+	const Real timeScale = TheFramePacer->getBaseOverUpdateFpsRatio() * TheGlobalData->m_gameWindowTransitionSpeedMultiplier;
+	const Int prevFrame = (Int)m_currentFrame;
+	m_currentFrame += m_directionMultiplier * timeScale;
+	const Int newFrame = (Int)m_currentFrame;
+
+	if( newFrame == prevFrame )
 	{
-		m_frameAccumulator -= 1.0f;
-		m_currentFrame += m_directionMultiplier; // we go forward or backwards depending.
+		return;
+	}
+
+	const Int step = (newFrame > prevFrame) ? 1 : -1;
+	for( Int frame = prevFrame + step; frame != newFrame + step; frame += step )
+	{
+		Bool isFinished = TRUE;
 		TransitionWindowList::iterator it = m_transitionWindowList.begin();
 		while (it != m_transitionWindowList.end())
 		{
 			TransitionWindow *tWin = *it;
-			tWin->update(m_currentFrame);
+			tWin->update(frame);
+			isFinished &= tWin->isFinished();
 			it++;
 		}
-		if (isFinished())
+
+		if( isFinished )
+		{
 			break;
+		}
 	}
 }
 
@@ -360,7 +363,7 @@ void TransitionGroup::reverse()
 		tWin->reverse(totalFrames);
 		it++;
 	}
-	m_currentFrame = totalFrames;
+	m_currentFrame = (Real)totalFrames;
 //	m_currentFrame ++;
 }
 

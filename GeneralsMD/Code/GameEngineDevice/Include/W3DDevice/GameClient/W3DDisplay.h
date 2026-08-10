@@ -123,7 +123,10 @@ public:
 
 	virtual VideoBuffer*	createVideoBuffer() override;							///< Create a video buffer that can be used for this display
 
-	virtual void takeScreenShot() override;						//save screenshot to file
+	// Retro42: async RHI screenshot pipeline (readback + background PNG encode). Signature
+	// follows the Display base class; the format/quality arguments are accepted but the
+	// writer currently always encodes PNG (TODO: honor SCREENSHOT_JPEG via the same thread).
+	virtual void takeScreenShot(ScreenshotFormat format, Int jpegQuality) override;	//save screenshot to file
 	void pollScreenShotDone();								//report a finished screenshot (see takeScreenShot)
 	Bool isScreenShotPending();								//a screenshot is armed and not yet written
 	virtual void toggleMovieCapture() override;			//enable AVI or frame capture mode.

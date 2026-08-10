@@ -65,7 +65,9 @@ modules:
           -DFETCHCONTENT_SOURCE_DIR_SDL3_IMAGE=/run/build/generalsxzh/sdl3-image-src \
           -DFETCHCONTENT_SOURCE_DIR_OPENAL_SOFT=/run/build/generalsxzh/openal-soft-src \
           -DFETCHCONTENT_SOURCE_DIR_GAMESPY=/run/build/generalsxzh/gamespy-src \
-          -DFETCHCONTENT_SOURCE_DIR_LZHL=/run/build/generalsxzh/lzhl-src/CompLibHeader
+          -DFETCHCONTENT_SOURCE_DIR_LZHL=/run/build/generalsxzh/lzhl-src/CompLibHeader \
+          -DFETCHCONTENT_SOURCE_DIR_GAMEMATH=/run/build/generalsxzh/gamemath-src \
+          -DFETCHCONTENT_SOURCE_DIR_STB=/run/build/generalsxzh/stb-src
       - cmake --build build-flatpak --target z_generals -j "${FLATPAK_BUILDER_N_JOBS:-4}"
       - cmake --build build-flatpak --target sage_patch -j "${FLATPAK_BUILDER_N_JOBS:-4}" || true
       - install -Dm755 build-flatpak/GeneralsMD/GeneralsXZH /app/bin/GeneralsXZH
@@ -77,9 +79,9 @@ modules:
       - install -d /app/lib
       - cp -a /run/build/generalsxzh/dxvk-src/lib/libdxvk_d3d8.so* /app/lib/
       - cp -a /run/build/generalsxzh/dxvk-src/lib/libdxvk_d3d9.so* /app/lib/
-      - cp -a build-flatpak/_deps/sdl3-build/libSDL3.so* /app/lib/
-      - cp -a build-flatpak/_deps/sdl3_image-build/libSDL3_image.so* /app/lib/
-      - cp -a build-flatpak/_deps/openal_soft-build/libopenal.so* /app/lib/
+      - if [ -d build-flatpak/_deps/sdl3-build ]; then cp -a build-flatpak/_deps/sdl3-build/libSDL3.so* /app/lib/; fi
+      - if [ -d build-flatpak/_deps/sdl3_image-build ]; then cp -a build-flatpak/_deps/sdl3_image-build/libSDL3_image.so* /app/lib/; fi
+      - if [ -d build-flatpak/_deps/openal_soft-build ]; then cp -a build-flatpak/_deps/openal_soft-build/libopenal.so* /app/lib/; fi
       - find build-flatpak -name "libgamespy.so*" -type f -exec cp -a {} /app/lib/ \;
       # SagePatch (optional QoL, gated by RTS_BUILD_OPTION_SAGE_PATCH at build).
       # Only present when the option is ON; -f guard keeps the manifest robust.
@@ -109,18 +111,17 @@ modules:
 
         # SagePatch (optional QoL: F11 screenshot, Scroll Lock cursor lock,
         # Ctrl+PgUp/Dn brightness, Ctrl+1..5 window snap). Loaded via LD_PRELOAD
-        # only if the .so is present in /app/lib. Default DXVK_HUD to "fps" when
-        # SagePatch is active so casual users see a frame counter.
+        # only if the .so is present in /app/lib.
         if [[ -f /app/lib/libsage_patch.so && "${SAGE_PATCH_DISABLED:-0}" != "1" ]]; then
           if [[ -n "${LD_PRELOAD:-}" ]]; then
             export LD_PRELOAD="/app/lib/libsage_patch.so:${LD_PRELOAD}"
           else
             export LD_PRELOAD="/app/lib/libsage_patch.so"
           fi
-          export DXVK_HUD="${DXVK_HUD:-fps}"
-        else
-          export DXVK_HUD="${DXVK_HUD:-0}"
         fi
+        
+        # DXVK HUD is disabled by default because Generals has a native FPS counter.
+        export DXVK_HUD="${DXVK_HUD:-0}"
 
         # Keep Vulkan ICD selection to the runtime/driver defaults unless user explicitly overrides.
 
@@ -129,6 +130,11 @@ modules:
         fi
         if [[ -z "${ALSOFT_DRIVERS:-}" ]]; then
           export ALSOFT_DRIVERS="pulse,alsa,oss,jack,null,wave"
+        fi
+
+        # GeneralsX @bugfix felipebraz 12/07/2026 Default CNC_GENERALS_PATH to ~/GeneralsX/Generals if empty (Issue #205)
+        if [[ -z "${CNC_GENERALS_PATH:-}" ]]; then
+          export CNC_GENERALS_PATH="${HOME}/GeneralsX/Generals"
         fi
 
         if [[ -z "${CNC_GENERALS_INSTALLPATH:-}" ]]; then
@@ -154,7 +160,8 @@ modules:
         # SagePatch INI override: the engine now auto-creates SagePatch.ini with
         # defaults in the user data directory on first run.
 
-        exec /app/bin/GeneralsXZH "$@"
+        /app/bin/GeneralsXZH "$@" 2>&1 | grep --line-buffered -v "Unimplemented render state D3DRS_PATCHSEGMENTS" | grep --line-buffered -v "No accelerated colorspace conversion"
+        exit ${PIPESTATUS[0]}
         EOF
       - chmod +x /app/bin/run.sh
     sources:
@@ -188,3 +195,11 @@ modules:
         url: https://github.com/TheSuperHackers/lzhl-1.0
         commit: dfd96e2ca64adaddb35dd4ebadd6add7d5586783
         dest: lzhl-src/CompLibHeader
+      - type: git
+        url: https://github.com/TheSuperHackers/GameMath.git
+        commit: 59f7ccd494f7e7c916a784ac26ef266f9f09d78d
+        dest: gamemath-src
+      - type: git
+        url: https://github.com/TheSuperHackers/stb.git
+        commit: 5c205738c191bcb0abc65c4febfa9bd25ff35234
+        dest: stb-src

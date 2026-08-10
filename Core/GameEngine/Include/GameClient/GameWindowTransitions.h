@@ -638,7 +638,7 @@ public:
 
 	void skip ();
 	AsciiString getName() { return m_name; }
-	Int getCurrentFrame() { return m_currentFrame; } ///< Retro42: for GENERALSX_MENULOG diagnostics
+	Int getCurrentFrame() { return (Int)m_currentFrame; } ///< Retro42: for GENERALSX_MENULOG diagnostics
 	void setName( AsciiString name){ m_name = name;	}
 	void addWindow( TransitionWindow *transWin );
 	Bool isReversed();
@@ -648,8 +648,7 @@ private:
 	typedef std::list<TransitionWindow *> TransitionWindowList;
 	TransitionWindowList m_transitionWindowList;
 	Int m_directionMultiplier;
-	Int m_currentFrame; ///< maintain how long we've spent on this transition;
-	Real m_frameAccumulator; ///< Retro42: fractional frame progress; transitions are authored at 30fps but update() runs per render frame.
+	Real m_currentFrame; ///< maintain how long we've spent on this transition (in 30fps-equivalent frames);
 	AsciiString m_name;
 };
 

@@ -2243,7 +2243,7 @@ bool GameLogic::onPlaceBeacon(MAYBE_UNUSED GameMessage *msg)
 	Coord3D pos = msg->getArgument( 0 )->location;
 	Region3D r;
 	TheTerrainLogic->getExtent(&r);
-	if (!r.isInRegionNoZ(&pos))
+	if (!r.isInRegionNoZ(pos))
 		pos = TheTerrainLogic->findClosestEdgePoint(&pos);
 	const ThingTemplate *thing = TheThingFactory->findTemplate( msgPlayer->getPlayerTemplate()->getBeaconTemplate() );
 
@@ -2466,6 +2466,14 @@ bool GameLogic::onSelfDestruct(MAYBE_UNUSED GameMessage *msg)
 		msgPlayer->killPlayer();
 	}
 
+	// ignore CRC messages when a player is defeated
+	// because there's a mismatch risk at low NET_CRC_INTERVAL values
+	// example: runahead decreases, clients are expected to send more frames
+	// defeated player sends some but not the required number of frames (and CRC messages);
+	// the game mismatches because it only retains the most recent CRC value
+	// and the CRC value from the defeated player is not up-to-date
+	m_shouldValidateCRCs = -1;
+
 	// There is no reason to do any notification here, it now takes place in the victory conditions.
 	// bonehead.
 
@@ -2557,15 +2565,8 @@ bool GameLogic::onLogicCrc(MAYBE_UNUSED GameMessage *msg)
 	Player *msgPlayer = getMessagePlayer(msg);
 	if (TheNetwork)
 	{
-		Int slotIndex = -1;
-		for (Int i=0; i<MAX_SLOTS; ++i)
-		{
-			if (msgPlayer->getPlayerType() == PLAYER_HUMAN && TheNetwork->getPlayerName(i) == msgPlayer->getPlayerDisplayName())
-			{
-				slotIndex = i;
-				break;
-			}
-		}
+		// GeneralsX @bugfix felipebraz 05/07/2026 Use pre-computed slot index to avoid string comparisons
+		Int slotIndex = ThePlayerList->getSlotIndex(msgPlayer->getPlayerIndex());
 
 		if (slotIndex < 0 || !TheNetwork->isPlayerConnected(slotIndex))
 			return false;
@@ -2577,7 +2578,8 @@ bool GameLogic::onLogicCrc(MAYBE_UNUSED GameMessage *msg)
 			if (!TheDebugIgnoreSyncErrors)
 			{
 #endif
-				m_shouldValidateCRCs = TRUE;
+				if (m_shouldValidateCRCs != -1)
+					m_shouldValidateCRCs = 1;
 #if defined(RTS_DEBUG)
 			}
 #endif

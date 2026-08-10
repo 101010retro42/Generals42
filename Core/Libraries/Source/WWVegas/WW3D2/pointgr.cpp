@@ -73,13 +73,13 @@
 #include "pointgr.h"
 #include "vertmaterial.h"
 #include "ww3d.h"
-#include "aabox.h"
+#include "WWMath/aabox.h"
 #include "statistics.h"
-#include "simplevec.h"
+#include "WWLib/simplevec.h"
 #include "texture.h"
-#include "Vector.h"
-#include "vp.h"
-#include "matrix4.h"
+#include "WWLib/Vector.h"
+#include "WWMath/vp.h"
+#include "WWMath/matrix4.h"
 #include "dx8wrapper.h"
 #include "dx8vertexbuffer.h"
 #include "dx8indexbuffer.h"
@@ -965,14 +965,18 @@ void PointGroupClass::Render(RenderInfoClass &rinfo)
 	DX8Wrapper::Set_Texture(0,Texture);
 
 	// Enable sorting if the primitives are translucent and alpha testing is not enabled.
-	bool sort = (Shader.Get_Dst_Blend_Func() != ShaderClass::DSTBLEND_ZERO) && (Shader.Get_Alpha_Test() == ShaderClass::ALPHATEST_DISABLE) && (WW3D::Is_Sorting_Enabled());
-	// Retro42: the sorting renderer IS now used on the RHI (it was previously disabled here because the
-	// sorting-pool flush draws with per-node base-vertex offsets, which the retired GLES backend, having no
-	// glDrawElementsBaseVertex, rendered as empty -> invisible particles). The RHI DrawIndexed emulates
-	// base-vertex by shifting the attribute read pointers by baseVertex*stride, so the shared flush renders
-	// correctly. Re-enabling it batches all same-material transparent particles into a few draws (the menu's
-	// explosions ran ~+25% faster) AND depth-sorts alpha particles correctly. GENERALSX_NOSORT forces the old
-	// per-system direct-draw fallback if a scene ever regresses.
+	// TheSuperHackers @bugfix stephanmeesters 30/06/2026 However, do not apply sorting to ground-aligned particles.
+	// This improves performance and resolves rendering artifacts caused by clipping between ground-aligned particles and billboard particles.
+	// Retro42: the sorting renderer IS used on the RHI (it was once disabled here because the
+	// sorting-pool flush draws with per-node base-vertex offsets, which the retired GLES backend,
+	// having no glDrawElementsBaseVertex, rendered as empty -> invisible particles). The RHI
+	// DrawIndexed emulates base-vertex by shifting the attribute read pointers, so the shared flush
+	// renders correctly and batches same-material transparent particles into a few draws.
+	// GENERALSX_NOSORT forces the old per-system direct-draw fallback if a scene ever regresses.
+	bool sort = Billboard &&
+	                  Shader.Get_Dst_Blend_Func() != ShaderClass::DSTBLEND_ZERO &&
+	                  Shader.Get_Alpha_Test() == ShaderClass::ALPHATEST_DISABLE &&
+	                  WW3D::Is_Sorting_Enabled();
 	if (sort && getenv("GENERALSX_NOSORT")) sort = false;
 
 	IndexBufferClass *indexbuffer;
@@ -1882,6 +1886,8 @@ void PointGroupClass::RenderVolumeParticle(RenderInfoClass &rinfo, unsigned int 
 		DX8Wrapper::Set_Texture(0,Texture);
 
 		// Enable sorting if the primitives are translucent and alpha testing is not enabled.
+		// TheSuperHackers @info Volumetric particles, both billboarded and ground-aligned, must have sorting enabled to
+		// ensure accurate alpha-blending because these particles have stacked layers that don't face the camera straight on.
 		const bool sort = (Shader.Get_Dst_Blend_Func() != ShaderClass::DSTBLEND_ZERO) && (Shader.Get_Alpha_Test() == ShaderClass::ALPHATEST_DISABLE) && (WW3D::Is_Sorting_Enabled());
 
 		IndexBufferClass *indexbuffer;
