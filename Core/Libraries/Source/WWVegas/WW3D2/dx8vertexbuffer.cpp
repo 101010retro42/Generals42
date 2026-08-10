@@ -41,6 +41,7 @@
 
 #include "dx8vertexbuffer.h"
 #include "dx8wrapper.h"
+#include "rhi/rhi.h"   // Retro42: RHI-owned vertex buffers on the RHI
 #include "dx8fvf.h"
 #include "dx8caps.h"
 #include "thread.h"
@@ -59,6 +60,10 @@ static bool _DynamicDX8VertexBufferInUse=false;
 static DX8VertexBufferClass* _DynamicDX8VertexBuffer=nullptr;
 static unsigned short _DynamicDX8VertexBufferSize=DEFAULT_VB_SIZE;
 static unsigned short _DynamicDX8VertexBufferOffset=0;
+// Retro42: a single sentinel-handle carrier for the per-frame arena path (dynamic_fvf_type, 36B stride,
+// shared by every dynamic-DX8 alloc since they all use that one FVF). No allocation — the backend resolves
+// Rhi::kDynArenaVBId to the current frame's transient ring at bind time.
+static DX8VertexBufferClass* _ArenaVBCarrier=nullptr;
 
 static const FVFInfoClass _DynamicFVFInfo(dynamic_fvf_type);
 
@@ -173,12 +178,13 @@ VertexBufferClass::WriteLockClass::WriteLockClass(VertexBufferClass* VertexBuffe
 			fvf_name));
 		}
 #endif
-		DX8_Assert();
-		DX8_ErrorCode(static_cast<DX8VertexBufferClass*>(VertexBuffer)->Get_DX8_Vertex_Buffer()->Lock(
-			0,
-			0,
-			(unsigned char**)&Vertices,
-			flags));	//flags
+		// Vulkan-only: Map the RHI buffer (whole buffer, discard).
+		{
+			const size_t sz = (size_t)VertexBuffer->Get_Vertex_Count() * VertexBuffer->FVF_Info().Get_FVF_Size();
+			Vertices = DX8Wrapper::Peek_RHI_Device()->Map(
+				Rhi::BufferHandle{ static_cast<DX8VertexBufferClass*>(VertexBuffer)->Get_RHI_Handle() },
+				0, sz, /*discard*/true);
+		}
 		break;
 	case BUFFER_TYPE_SORTING:
 		Vertices=static_cast<SortingVertexBufferClass*>(VertexBuffer)->VertexBuffer;
@@ -199,8 +205,9 @@ VertexBufferClass::WriteLockClass::~WriteLockClass()
 #ifdef VERTEX_BUFFER_LOG
 		WWDEBUG_SAY(("VertexBuffer->Unlock()"));
 #endif
-		DX8_Assert();
-		DX8_ErrorCode(static_cast<DX8VertexBufferClass*>(VertexBuffer)->Get_DX8_Vertex_Buffer()->Unlock());
+		// Vulkan-only: Unmap the RHI buffer.
+		DX8Wrapper::Peek_RHI_Device()->Unmap(
+			Rhi::BufferHandle{ static_cast<DX8VertexBufferClass*>(VertexBuffer)->Get_RHI_Handle() });
 		break;
 	case BUFFER_TYPE_SORTING:
 		break;
@@ -239,12 +246,13 @@ VertexBufferClass::AppendLockClass::AppendLockClass(VertexBufferClass* VertexBuf
 			fvf_name));
 		}
 #endif
-		DX8_Assert();
-		DX8_ErrorCode(static_cast<DX8VertexBufferClass*>(VertexBuffer)->Get_DX8_Vertex_Buffer()->Lock(
-			start_index*VertexBuffer->FVF_Info().Get_FVF_Size(),
-			index_range*VertexBuffer->FVF_Info().Get_FVF_Size(),
-			(unsigned char**)&Vertices,
-			0));	// Default (no) flags
+		// Vulkan-only: Map the RHI buffer sub-range (append, no discard).
+		{
+			const unsigned fvfsz = VertexBuffer->FVF_Info().Get_FVF_Size();
+			Vertices = DX8Wrapper::Peek_RHI_Device()->Map(
+				Rhi::BufferHandle{ static_cast<DX8VertexBufferClass*>(VertexBuffer)->Get_RHI_Handle() },
+				start_index*fvfsz, index_range*fvfsz, /*discard*/false);
+		}
 		break;
 	case BUFFER_TYPE_SORTING:
 		Vertices=static_cast<SortingVertexBufferClass*>(VertexBuffer)->VertexBuffer+start_index;
@@ -262,11 +270,9 @@ VertexBufferClass::AppendLockClass::~AppendLockClass()
 	DX8_THREAD_ASSERT();
 	switch (VertexBuffer->Type()) {
 	case BUFFER_TYPE_DX8:
-		DX8_Assert();
-#ifdef VERTEX_BUFFER_LOG
-		WWDEBUG_SAY(("VertexBuffer->Unlock()"));
-#endif
-		DX8_ErrorCode(static_cast<DX8VertexBufferClass*>(VertexBuffer)->Get_DX8_Vertex_Buffer()->Unlock());
+		// Vulkan-only: Unmap the RHI buffer.
+		DX8Wrapper::Peek_RHI_Device()->Unmap(
+			Rhi::BufferHandle{ static_cast<DX8VertexBufferClass*>(VertexBuffer)->Get_RHI_Handle() });
 		break;
 	case BUFFER_TYPE_SORTING:
 		break;
@@ -313,6 +319,18 @@ DX8VertexBufferClass::DX8VertexBufferClass(unsigned FVF, unsigned short vertex_c
 	VertexBuffer(nullptr)
 {
 	Create_Vertex_Buffer(usage);
+}
+
+// ----------------------------------------------------------------------------
+
+// Retro42: ARENA carrier — no Create_Vertex_Buffer(); Get_RHI_Handle() returns the reserved id, which
+// the backend resolves to the per-frame transient ring at bind time.
+DX8VertexBufferClass::DX8VertexBufferClass(unsigned FVF, unsigned short vertex_count_, unsigned rhiHandle, ArenaCarrierTag)
+	:
+	VertexBufferClass(BUFFER_TYPE_DX8, FVF, vertex_count_),
+	VertexBuffer(nullptr)
+{
+	m_rhiHandle = rhiHandle;
 }
 
 // ----------------------------------------------------------------------------
@@ -404,6 +422,11 @@ DX8VertexBufferClass::~DX8VertexBufferClass()
 	_DX8VertexBufferCount--;
 	WWDEBUG_SAY(("Current vertex buffer count: %d",_DX8VertexBufferCount));
 #endif
+	// Retro42: the RHI owns the buffer (no D3D8 object to Release).
+	if (m_rhiHandle) {
+		DX8Wrapper::Peek_RHI_Device()->Destroy(Rhi::BufferHandle{ m_rhiHandle });
+		return;
+	}
 	VertexBuffer->Release();
 }
 
@@ -418,76 +441,13 @@ void DX8VertexBufferClass::Create_Vertex_Buffer(UsageType usage)
 	DX8_THREAD_ASSERT();
 	WWASSERT(!VertexBuffer);
 
-#ifdef VERTEX_BUFFER_LOG
-	StringClass fvf_name;
-	FVF_Info().Get_FVF_Name(fvf_name);
-	WWDEBUG_SAY(("CreateVertexBuffer(fvfsize=%d, vertex_count=%d, D3DUSAGE_WRITEONLY|%s|%s, fvf: %s, %s)",
-		FVF_Info().Get_FVF_Size(),
-		VertexCount,
-		(usage&USAGE_DYNAMIC) ? "D3DUSAGE_DYNAMIC" : "-",
-		(usage&USAGE_SOFTWAREPROCESSING) ? "D3DUSAGE_SOFTWAREPROCESSING" : "-",
-		fvf_name,
-		(usage&USAGE_DYNAMIC) ? "D3DPOOL_DEFAULT" : "D3DPOOL_MANAGED"));
-	_DX8VertexBufferCount++;
-	WWDEBUG_SAY(("Current vertex buffer count: %d",_DX8VertexBufferCount));
-#endif
-
-	unsigned usage_flags=
-		D3DUSAGE_WRITEONLY|
-		((usage&USAGE_DYNAMIC) ? D3DUSAGE_DYNAMIC : 0)|
-		((usage&USAGE_NPATCHES) ? D3DUSAGE_NPATCHES : 0)|
-		((usage&USAGE_SOFTWAREPROCESSING) ? D3DUSAGE_SOFTWAREPROCESSING : 0);
-	// New Code
-	if (!DX8Wrapper::Get_Current_Caps()->Support_TnL()) {
-		usage_flags|=D3DUSAGE_SOFTWAREPROCESSING;
-	}
-
-	HRESULT ret=DX8Wrapper::_Get_D3D_Device8()->CreateVertexBuffer(
-		FVF_Info().Get_FVF_Size()*VertexCount,
-		usage_flags,
-		FVF_Info().Get_FVF(),
-		(usage&USAGE_DYNAMIC) ? D3DPOOL_DEFAULT : D3DPOOL_MANAGED,
-		&VertexBuffer);
-	if (SUCCEEDED(ret)) {
-		return;
-	}
-
-	WWDEBUG_SAY(("Vertex buffer creation failed, trying to release assets..."));
-
-	// Vertex buffer creation failed, so try releasing least used textures and flushing the mesh cache.
-
-	// Free all textures that haven't been used in the last 5 seconds
-	TextureClass::Invalidate_Old_Unused_Textures(5000);
-
-	// Invalidate the mesh cache
-	WW3D::_Invalidate_Mesh_Cache();
-
-	//@todo: Find some way to invalidate the textures too
-	ret = DX8Wrapper::_Get_D3D_Device8()->ResourceManagerDiscardBytes(0);
-
-	// Try again...
-	ret=DX8Wrapper::_Get_D3D_Device8()->CreateVertexBuffer(
-		FVF_Info().Get_FVF_Size()*VertexCount,
-		usage_flags,
-		FVF_Info().Get_FVF(),
-		(usage&USAGE_DYNAMIC) ? D3DPOOL_DEFAULT : D3DPOOL_MANAGED,
-		&VertexBuffer);
-
-	if (SUCCEEDED(ret)) {
-		WWDEBUG_SAY(("...Vertex buffer creation successful"));
-	}
-
-	// If it still fails it is fatal
-	DX8_ErrorCode(ret);
-
-	/* Old Code
-	DX8CALL(CreateVertexBuffer(
-		FVF_Info().Get_FVF_Size()*VertexCount,
-		usage_flags,
-		FVF_Info().Get_FVF(),
-		(usage&USAGE_DYNAMIC) ? D3DPOOL_DEFAULT : D3DPOOL_MANAGED,
-		&VertexBuffer));
-	*/
+	// Vulkan-only: own an RHI buffer instead of a D3D8 vertex buffer.
+	Rhi::BufferDesc bd;
+	bd.size    = (size_t)FVF_Info().Get_FVF_Size() * VertexCount;
+	bd.usage   = Rhi::BufferUsage::Vertex;
+	bd.dynamic = (usage & USAGE_DYNAMIC) != 0;
+	m_rhiHandle = DX8Wrapper::Peek_RHI_Device()->CreateBuffer(bd).id;
+	WWASSERT(m_rhiHandle);
 }
 
 // ----------------------------------------------------------------------------
@@ -733,8 +693,10 @@ DynamicVBAccessClass::DynamicVBAccessClass(unsigned t,unsigned fvf,unsigned shor
 DynamicVBAccessClass::~DynamicVBAccessClass()
 {
 	if (Type==BUFFER_TYPE_DYNAMIC_DX8) {
-		_DynamicDX8VertexBufferInUse=false;
-		_DynamicDX8VertexBufferOffset+=(unsigned) VertexCount;
+		if (!m_arenaBacked) {   // Retro42: arena allocs own their cursor in the RHI — leave the shared wrap ring untouched
+			_DynamicDX8VertexBufferInUse=false;
+			_DynamicDX8VertexBufferOffset+=(unsigned) VertexCount;
+		}
 	}
 	else {
 		_DynamicSortingVertexArrayInUse=false;
@@ -750,6 +712,7 @@ void DynamicVBAccessClass::_Deinit()
 {
 	WWASSERT ((_DynamicDX8VertexBuffer == nullptr) || (_DynamicDX8VertexBuffer->Num_Refs() == 1));
 	REF_PTR_RELEASE(_DynamicDX8VertexBuffer);
+	REF_PTR_RELEASE(_ArenaVBCarrier);   // Retro42 arena carrier
 	_DynamicDX8VertexBufferInUse=false;
 	_DynamicDX8VertexBufferSize=DEFAULT_VB_SIZE;
 	_DynamicDX8VertexBufferOffset=0;
@@ -765,6 +728,30 @@ void DynamicVBAccessClass::_Deinit()
 void DynamicVBAccessClass::Allocate_DX8_Dynamic_Buffer()
 {
 	WWMEMLOG(MEM_RENDERER);
+
+	// Retro42: try the per-frame ARENA first — reserve space in the RHI's large per-frame-in-flight
+	// transient ring and write geometry straight into it (write-once, bind-direct, NO per-draw snapshot
+	// copy). On overflow / unsupported backend, fall through to the legacy shared wrap ring below (which
+	// the backend still protects with the per-draw snapshot).
+	{
+		// Arena default-ON (GENERALSX_NOARENA=1 to disable). The big-mob corruption is fixed: a re-Map of
+		// the same alloc now reserves a fresh arena region (see the WriteLock), so a re-fill can't clobber
+		// an earlier fill's recorded draws.
+		static const bool s_noArena = getenv("GENERALSX_NOARENA") != nullptr;
+		auto* dev = DX8Wrapper::Peek_RHI_Device();
+		const unsigned stride = FVFInfo.Get_FVF_Size();
+		unsigned aoff = (dev && !s_noArena) ? dev->AllocDynamicVB(VertexCount, stride) : 0xFFFFFFFFu;
+		if (aoff != 0xFFFFFFFFu) {
+			m_arenaBacked = true;
+			if (!_ArenaVBCarrier)
+				_ArenaVBCarrier = NEW_REF(DX8VertexBufferClass,
+					(dynamic_fvf_type, (unsigned short)0xFFFF, Rhi::kDynArenaVBId, DX8VertexBufferClass::ARENA_CARRIER));
+			REF_PTR_SET(VertexBuffer, (VertexBufferClass*)_ArenaVBCarrier);
+			VertexBufferOffset = aoff;   // vert offset into the arena -> baseVertex at draw
+			return;
+		}
+	}
+
 	WWASSERT(!_DynamicDX8VertexBufferInUse);
 	_DynamicDX8VertexBufferInUse=true;
 
@@ -788,6 +775,10 @@ void DynamicVBAccessClass::Allocate_DX8_Dynamic_Buffer()
 			_DynamicDX8VertexBufferSize,
 			(DX8VertexBufferClass::UsageType)usage));
 		_DynamicDX8VertexBufferOffset=0;
+		// Retro42: this is THE shared wrap-around vertex ring — deferred backends snapshot its draws.
+		if (_DynamicDX8VertexBuffer->Get_RHI_Handle() && DX8Wrapper::Peek_RHI_Device())
+			DX8Wrapper::Peek_RHI_Device()->SetBufferRingHint(
+				Rhi::BufferHandle{ _DynamicDX8VertexBuffer->Get_RHI_Handle() }, true);
 	}
 
 	// Any room at the end of the buffer?
@@ -847,13 +838,23 @@ DynamicVBAccessClass::WriteLockClass::WriteLockClass(DynamicVBAccessClass* dynam
 		WWASSERT(_DynamicDX8VertexBuffer);
 //		WWASSERT(!_DynamicDX8VertexBuffer->Engine_Refs());
 
-		DX8_Assert();
-		// Lock with discard contents if the buffer offset is zero
-		DX8_ErrorCode(static_cast<DX8VertexBufferClass*>(DynamicVBAccess->VertexBuffer)->Get_DX8_Vertex_Buffer()->Lock(
-			DynamicVBAccess->VertexBufferOffset*_DynamicDX8VertexBuffer->FVF_Info().Get_FVF_Size(),
-			DynamicVBAccess->Get_Vertex_Count()*DynamicVBAccess->VertexBuffer->FVF_Info().Get_FVF_Size(),
-			(unsigned char**)&Vertices,
-			D3DLOCK_NOSYSLOCK | (!DynamicVBAccess->VertexBufferOffset ? D3DLOCK_DISCARD : D3DLOCK_NOOVERWRITE)));
+		// Vulkan-only: Map the RHI buffer sub-range (discard at offset 0).
+		{
+			const unsigned fvfsz = DynamicVBAccess->VertexBuffer->FVF_Info().Get_FVF_Size();
+			// Retro42 ARENA: a RE-Map of the same alloc (D3D8 DISCARD, e.g. the skin renderer's >65535
+			// multi-fill loop) must land in a FRESH arena region — else this fill clobbers the previous
+			// fill's already-RECORDED draws at submit (stretched-triangle corruption on big moving mobs).
+			if (DynamicVBAccess->m_arenaBacked && DynamicVBAccess->m_arenaMapped) {
+				unsigned aoff = DX8Wrapper::Peek_RHI_Device()->AllocDynamicVB(DynamicVBAccess->Get_Vertex_Count(), fvfsz);
+				if (aoff != 0xFFFFFFFFu) DynamicVBAccess->VertexBufferOffset = aoff;
+			}
+			DynamicVBAccess->m_arenaMapped = true;
+			Vertices = (VertexFormatXYZNDUV2*)DX8Wrapper::Peek_RHI_Device()->Map(
+				Rhi::BufferHandle{ static_cast<DX8VertexBufferClass*>(DynamicVBAccess->VertexBuffer)->Get_RHI_Handle() },
+				DynamicVBAccess->VertexBufferOffset*fvfsz,
+				DynamicVBAccess->Get_Vertex_Count()*fvfsz,
+				/*discard*/ !DynamicVBAccess->VertexBufferOffset);
+		}
 		break;
 	case BUFFER_TYPE_DYNAMIC_SORTING:
 		Vertices=static_cast<SortingVertexBufferClass*>(DynamicVBAccess->VertexBuffer)->VertexBuffer;
@@ -878,8 +879,9 @@ DynamicVBAccessClass::WriteLockClass::~WriteLockClass()
 		WWASSERT(!dx8_lock);
 		WWDEBUG_SAY(("DynamicVertexBuffer->Unlock()"));
 #endif
-		DX8_Assert();
-		DX8_ErrorCode(static_cast<DX8VertexBufferClass*>(DynamicVBAccess->VertexBuffer)->Get_DX8_Vertex_Buffer()->Unlock());
+		// Vulkan-only: Unmap the RHI buffer.
+		DX8Wrapper::Peek_RHI_Device()->Unmap(
+			Rhi::BufferHandle{ static_cast<DX8VertexBufferClass*>(DynamicVBAccess->VertexBuffer)->Get_RHI_Handle() });
 		break;
 	case BUFFER_TYPE_DYNAMIC_SORTING:
 		break;

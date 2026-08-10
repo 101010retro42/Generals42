@@ -41,6 +41,7 @@
 #include "dx8indexbuffer.h"
 #include "dx8wrapper.h"
 #include "dx8caps.h"
+#include "rhi/rhi.h"   // Retro42: RHI-owned index buffers on the RHI
 #include "sphere.h"
 #include "thread.h"
 #include "wwmemlog.h"
@@ -56,6 +57,8 @@ static bool _DynamicDX8IndexBufferInUse=false;
 static DX8IndexBufferClass* _DynamicDX8IndexBuffer=nullptr;
 static unsigned short _DynamicDX8IndexBufferSize=DEFAULT_IB_SIZE;
 static unsigned short _DynamicDX8IndexBufferOffset=0;
+// Retro42: sentinel-handle carrier for the per-frame arena path (Rhi::kDynArenaIBId -> transient IB ring).
+static DX8IndexBufferClass* _ArenaIBCarrier=nullptr;
 
 static int _IndexBufferCount;
 static int _IndexBufferTotalIndices;
@@ -190,12 +193,13 @@ IndexBufferClass::WriteLockClass::WriteLockClass(IndexBufferClass* index_buffer_
 	index_buffer->Add_Ref();
 	switch (index_buffer->Type()) {
 	case BUFFER_TYPE_DX8:
-		DX8_Assert();
-		DX8_ErrorCode(static_cast<DX8IndexBufferClass*>(index_buffer)->Get_DX8_Index_Buffer()->Lock(
-			0,
-			index_buffer->Get_Index_Count()*sizeof(WORD),
-			(unsigned char**)&indices,
-			flags));
+		// Vulkan-only: Map the RHI buffer (whole buffer, discard).
+		{
+			const size_t sz = index_buffer->Get_Index_Count()*sizeof(WORD);
+			indices = (unsigned short*)DX8Wrapper::Peek_RHI_Device()->Map(
+				Rhi::BufferHandle{ static_cast<DX8IndexBufferClass*>(index_buffer)->Get_RHI_Handle() },
+				0, sz, /*discard*/true);
+		}
 		break;
 	case BUFFER_TYPE_SORTING:
 		indices=static_cast<SortingIndexBufferClass*>(index_buffer)->index_buffer;
@@ -216,8 +220,9 @@ IndexBufferClass::WriteLockClass::~WriteLockClass()
 	DX8_THREAD_ASSERT();
 	switch (index_buffer->Type()) {
 	case BUFFER_TYPE_DX8:
-		DX8_Assert();
-		DX8_ErrorCode(static_cast<DX8IndexBufferClass*>(index_buffer)->index_buffer->Unlock());
+		// Vulkan-only: Unmap the RHI buffer.
+		DX8Wrapper::Peek_RHI_Device()->Unmap(
+			Rhi::BufferHandle{ static_cast<DX8IndexBufferClass*>(index_buffer)->Get_RHI_Handle() });
 		break;
 	case BUFFER_TYPE_SORTING:
 		break;
@@ -241,12 +246,10 @@ IndexBufferClass::AppendLockClass::AppendLockClass(IndexBufferClass* index_buffe
 	index_buffer->Add_Ref();
 	switch (index_buffer->Type()) {
 	case BUFFER_TYPE_DX8:
-		DX8_Assert();
-		DX8_ErrorCode(static_cast<DX8IndexBufferClass*>(index_buffer)->index_buffer->Lock(
-			start_index*sizeof(unsigned short),
-			index_range*sizeof(unsigned short),
-			(unsigned char**)&indices,
-			0));
+		// Vulkan-only: Map the RHI buffer sub-range (append, no discard).
+		indices = (unsigned short*)DX8Wrapper::Peek_RHI_Device()->Map(
+			Rhi::BufferHandle{ static_cast<DX8IndexBufferClass*>(index_buffer)->Get_RHI_Handle() },
+			start_index*sizeof(unsigned short), index_range*sizeof(unsigned short), /*discard*/false);
 		break;
 	case BUFFER_TYPE_SORTING:
 		indices=static_cast<SortingIndexBufferClass*>(index_buffer)->index_buffer+start_index;
@@ -264,8 +267,9 @@ IndexBufferClass::AppendLockClass::~AppendLockClass()
 	DX8_THREAD_ASSERT();
 	switch (index_buffer->Type()) {
 	case BUFFER_TYPE_DX8:
-		DX8_Assert();
-		DX8_ErrorCode(static_cast<DX8IndexBufferClass*>(index_buffer)->index_buffer->Unlock());
+		// Vulkan-only: Unmap the RHI buffer.
+		DX8Wrapper::Peek_RHI_Device()->Unmap(
+			Rhi::BufferHandle{ static_cast<DX8IndexBufferClass*>(index_buffer)->Get_RHI_Handle() });
 		break;
 	case BUFFER_TYPE_SORTING:
 		break;
@@ -288,56 +292,36 @@ DX8IndexBufferClass::DX8IndexBufferClass(unsigned short index_count_,UsageType u
 {
 	DX8_THREAD_ASSERT();
 	WWASSERT(index_count);
-	unsigned usage_flags=
-		D3DUSAGE_WRITEONLY|
-		((usage&USAGE_DYNAMIC) ? D3DUSAGE_DYNAMIC : 0)|
-		((usage&USAGE_NPATCHES) ? D3DUSAGE_NPATCHES : 0)|
-		((usage&USAGE_SOFTWAREPROCESSING) ? D3DUSAGE_SOFTWAREPROCESSING : 0);
-	if (!DX8Wrapper::Get_Current_Caps()->Support_TnL()) {
-		usage_flags|=D3DUSAGE_SOFTWAREPROCESSING;
-	}
 
-	HRESULT ret=DX8Wrapper::_Get_D3D_Device8()->CreateIndexBuffer(
-		sizeof(WORD)*index_count,
-		usage_flags,
-		D3DFMT_INDEX16,
-		(usage&USAGE_DYNAMIC) ? D3DPOOL_DEFAULT : D3DPOOL_MANAGED,
-		&index_buffer);
+	// Vulkan-only: own an RHI buffer instead of a D3D8 index buffer.
+	Rhi::BufferDesc bd;
+	bd.size    = sizeof(WORD) * index_count;
+	bd.usage   = Rhi::BufferUsage::Index;
+	bd.dynamic = (usage & USAGE_DYNAMIC) != 0;
+	m_rhiHandle = DX8Wrapper::Peek_RHI_Device()->CreateBuffer(bd).id;
+	WWASSERT(m_rhiHandle);
+}
 
-	if (SUCCEEDED(ret)) {
-		return;
-	}
+// ----------------------------------------------------------------------------
 
-	WWDEBUG_SAY(("Index buffer creation failed, trying to release assets..."));
-
-	// Index buffer creation failed, so try releasing least used textures and flushing the mesh cache.
-
-	// Free all textures that haven't been used in the last 5 seconds
-	TextureClass::Invalidate_Old_Unused_Textures(5000);
-
-	// Invalidate the mesh cache
-	WW3D::_Invalidate_Mesh_Cache();
-
-	// Try again...
-	ret=DX8Wrapper::_Get_D3D_Device8()->CreateIndexBuffer(
-		sizeof(WORD)*index_count,
-		usage_flags,
-		D3DFMT_INDEX16,
-		(usage&USAGE_DYNAMIC) ? D3DPOOL_DEFAULT : D3DPOOL_MANAGED,
-		&index_buffer);
-
-	if (SUCCEEDED(ret)) {
-		WWDEBUG_SAY(("...Index buffer creation successful"));
-	}
-
-	// If it still fails it is fatal
-	DX8_ErrorCode(ret);
+// Retro42: ARENA carrier — no allocation; Get_RHI_Handle() returns the reserved id, resolved to the
+// per-frame transient IB ring at bind time.
+DX8IndexBufferClass::DX8IndexBufferClass(unsigned short index_count_, unsigned rhiHandle, ArenaCarrierTag)
+	:
+	IndexBufferClass(BUFFER_TYPE_DX8,index_count_)
+{
+	m_rhiHandle = rhiHandle;
 }
 
 // ----------------------------------------------------------------------------
 
 DX8IndexBufferClass::~DX8IndexBufferClass()
 {
+	// Retro42: the RHI owns the buffer (no D3D8 object to Release).
+	if (m_rhiHandle) {
+		DX8Wrapper::Peek_RHI_Device()->Destroy(Rhi::BufferHandle{ m_rhiHandle });
+		return;
+	}
 	index_buffer->Release();
 }
 
@@ -389,8 +373,10 @@ DynamicIBAccessClass::~DynamicIBAccessClass()
 {
 	REF_PTR_RELEASE(IndexBuffer);
 	if (Type==BUFFER_TYPE_DYNAMIC_DX8) {
-		_DynamicDX8IndexBufferInUse=false;
-		_DynamicDX8IndexBufferOffset+=IndexCount;
+		if (!m_arenaBacked) {   // Retro42: arena allocs own their cursor in the RHI
+			_DynamicDX8IndexBufferInUse=false;
+			_DynamicDX8IndexBufferOffset+=IndexCount;
+		}
 	}
 	else {
 		_DynamicSortingIndexArrayInUse=false;
@@ -402,6 +388,7 @@ void DynamicIBAccessClass::_Deinit()
 {
 	WWASSERT ((_DynamicDX8IndexBuffer == nullptr) || (_DynamicDX8IndexBuffer->Num_Refs() == 1));
 	REF_PTR_RELEASE(_DynamicDX8IndexBuffer);
+	REF_PTR_RELEASE(_ArenaIBCarrier);   // Retro42 arena carrier
 	_DynamicDX8IndexBufferInUse=false;
 	_DynamicDX8IndexBufferSize=DEFAULT_IB_SIZE;
 	_DynamicDX8IndexBufferOffset=0;
@@ -429,13 +416,18 @@ DynamicIBAccessClass::WriteLockClass::WriteLockClass(DynamicIBAccessClass* ib_ac
 	case BUFFER_TYPE_DYNAMIC_DX8:
 		WWASSERT(DynamicIBAccess);
 //		WWASSERT(!dynamic_dx8_index_buffer->Engine_Refs());
-		DX8_Assert();
-		DX8_ErrorCode(
-			static_cast<DX8IndexBufferClass*>(DynamicIBAccess->IndexBuffer)->Get_DX8_Index_Buffer()->Lock(
+		// Vulkan-only: Map the RHI buffer sub-range (discard at offset 0).
+		// Retro42 ARENA: a RE-Map of the same alloc must land in a FRESH arena region (see the VB side).
+		if (DynamicIBAccess->m_arenaBacked && DynamicIBAccess->m_arenaMapped) {
+			unsigned aoff = DX8Wrapper::Peek_RHI_Device()->AllocDynamicIB(DynamicIBAccess->Get_Index_Count());
+			if (aoff != 0xFFFFFFFFu) DynamicIBAccess->IndexBufferOffset = aoff;
+		}
+		DynamicIBAccess->m_arenaMapped = true;
+		Indices = (unsigned short*)DX8Wrapper::Peek_RHI_Device()->Map(
+			Rhi::BufferHandle{ static_cast<DX8IndexBufferClass*>(DynamicIBAccess->IndexBuffer)->Get_RHI_Handle() },
 			DynamicIBAccess->IndexBufferOffset*sizeof(WORD),
 			DynamicIBAccess->Get_Index_Count()*sizeof(WORD),
-			(unsigned char**)&Indices,
-			!DynamicIBAccess->IndexBufferOffset ? D3DLOCK_DISCARD : D3DLOCK_NOOVERWRITE));
+			/*discard*/ !DynamicIBAccess->IndexBufferOffset);
 		break;
 	case BUFFER_TYPE_DYNAMIC_SORTING:
 		Indices=static_cast<SortingIndexBufferClass*>(DynamicIBAccess->IndexBuffer)->index_buffer;
@@ -452,8 +444,9 @@ DynamicIBAccessClass::WriteLockClass::~WriteLockClass()
 	DX8_THREAD_ASSERT();
 	switch (DynamicIBAccess->Get_Type()) {
 	case BUFFER_TYPE_DYNAMIC_DX8:
-		DX8_Assert();
-		DX8_ErrorCode(static_cast<DX8IndexBufferClass*>(DynamicIBAccess->IndexBuffer)->Get_DX8_Index_Buffer()->Unlock());
+		// Vulkan-only: Unmap the RHI buffer.
+		DX8Wrapper::Peek_RHI_Device()->Unmap(
+			Rhi::BufferHandle{ static_cast<DX8IndexBufferClass*>(DynamicIBAccess->IndexBuffer)->Get_RHI_Handle() });
 		break;
 	case BUFFER_TYPE_DYNAMIC_SORTING:
 		break;
@@ -473,6 +466,25 @@ DynamicIBAccessClass::WriteLockClass::~WriteLockClass()
 void DynamicIBAccessClass::Allocate_DX8_Dynamic_Buffer()
 {
 	WWMEMLOG(MEM_RENDERER);
+
+	// Retro42: try the per-frame ARENA first (write-once, bind-direct, no per-draw snapshot copy);
+	// fall through to the legacy shared wrap ring on overflow / unsupported backend.
+	{
+		// Arena default-ON (GENERALSX_NOARENA=1 to disable) — see the VB side; re-Map corruption fixed.
+		static const bool s_noArena = getenv("GENERALSX_NOARENA") != nullptr;
+		auto* dev = DX8Wrapper::Peek_RHI_Device();
+		unsigned aoff = (dev && !s_noArena) ? dev->AllocDynamicIB(IndexCount) : 0xFFFFFFFFu;
+		if (aoff != 0xFFFFFFFFu) {
+			m_arenaBacked = true;
+			if (!_ArenaIBCarrier)
+				_ArenaIBCarrier = NEW_REF(DX8IndexBufferClass,
+					((unsigned short)0xFFFF, Rhi::kDynArenaIBId, DX8IndexBufferClass::ARENA_CARRIER));
+			REF_PTR_SET(IndexBuffer, (IndexBufferClass*)_ArenaIBCarrier);
+			IndexBufferOffset = aoff;   // index offset into the arena -> firstIndex at draw
+			return;
+		}
+	}
+
 	WWASSERT(!_DynamicDX8IndexBufferInUse);
 	_DynamicDX8IndexBufferInUse=true;
 
@@ -495,6 +507,10 @@ void DynamicIBAccessClass::Allocate_DX8_Dynamic_Buffer()
 			_DynamicDX8IndexBufferSize,
 			(DX8IndexBufferClass::UsageType)usage));
 		_DynamicDX8IndexBufferOffset=0;
+		// Retro42: this is THE shared wrap-around index ring — deferred backends snapshot its draws.
+		if (_DynamicDX8IndexBuffer->Get_RHI_Handle() && DX8Wrapper::Peek_RHI_Device())
+			DX8Wrapper::Peek_RHI_Device()->SetBufferRingHint(
+				Rhi::BufferHandle{ _DynamicDX8IndexBuffer->Get_RHI_Handle() }, true);
 	}
 
 	// Any room at the end of the buffer?

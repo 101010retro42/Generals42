@@ -112,7 +112,9 @@ class DynamicIBAccessClass
 
 	unsigned Type;
 	unsigned short IndexCount;
-	unsigned short IndexBufferOffset;
+	unsigned IndexBufferOffset;		// Retro42: widened past 16 bits — the per-frame arena addresses a whole frame (>65535 indices)
+	bool m_arenaBacked = false;		// Retro42: this alloc lives in the RHI per-frame arena, not the shared wrap ring
+	bool m_arenaMapped = false;		// Retro42: already write-locked once this frame — re-Map reserves a FRESH arena region (DISCARD)
 	IndexBufferClass* IndexBuffer;
 
 	void Allocate_Sorting_Dynamic_Buffer();
@@ -166,6 +168,10 @@ public:
 	};
 
 	DX8IndexBufferClass(unsigned short index_count,UsageType usage=USAGE_DEFAULT);
+	// Retro42: lightweight ARENA carrier — NO allocation; Get_RHI_Handle() returns the reserved id
+	// (Rhi::kDynArenaIBId) which the backend resolves to the per-frame transient IB ring at bind time.
+	enum ArenaCarrierTag { ARENA_CARRIER };
+	DX8IndexBufferClass(unsigned short index_count, unsigned rhiHandle, ArenaCarrierTag);
 	virtual ~DX8IndexBufferClass() override;
 
 	void Copy(unsigned int* indices,unsigned start_index,unsigned index_count);
@@ -173,8 +179,14 @@ public:
 
 	IDirect3DIndexBuffer8* Get_DX8_Index_Buffer()	{ return index_buffer; }
 
+	// Retro42: RHI-owned buffer id (Rhi::BufferHandle::id) when the RHI owns the buffer;
+	// 0 (and index_buffer==null) on the D3D8 path. Stored as a plain id so this widely-included
+	// header doesn't need rhi.h.
+	unsigned Get_RHI_Handle() const { return m_rhiHandle; }
+
 private:
-	IDirect3DIndexBuffer8*	index_buffer;		// actual dx8 index buffer
+	IDirect3DIndexBuffer8*	index_buffer;		// actual dx8 index buffer (null on the RHI)
+	unsigned				m_rhiHandle = 0;	// RHI buffer id on the RHI
 };
 
 

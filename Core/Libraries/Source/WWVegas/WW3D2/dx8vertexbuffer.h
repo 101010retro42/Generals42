@@ -135,7 +135,9 @@ class DynamicVBAccessClass
 	const FVFInfoClass& FVFInfo;
 	unsigned Type;
 	unsigned short VertexCount;
-	unsigned short VertexBufferOffset;
+	unsigned VertexBufferOffset;	// Retro42: widened past 16 bits — the per-frame arena addresses a whole frame (>65535 verts)
+	bool m_arenaBacked = false;		// Retro42: this alloc lives in the RHI per-frame arena (write-once, no snapshot), not the shared wrap ring
+	bool m_arenaMapped = false;		// Retro42: already write-locked once this frame — a re-Map must reserve a FRESH arena region (DISCARD)
 	VertexBufferClass* VertexBuffer;
 //	static VertexFormatXYZNDUV2* _Get_Sorting_Vertex_Array();
 
@@ -209,12 +211,20 @@ public:
 	};
 
 	DX8VertexBufferClass(unsigned FVF, unsigned short VertexCount, UsageType usage=USAGE_DEFAULT);
+	// Retro42: lightweight ARENA carrier — NO allocation; Get_RHI_Handle() returns the caller-supplied
+	// reserved id (Rhi::kDynArenaVBId) which the backend resolves to the per-frame transient ring at bind time.
+	enum ArenaCarrierTag { ARENA_CARRIER };
+	DX8VertexBufferClass(unsigned FVF, unsigned short VertexCount, unsigned rhiHandle, ArenaCarrierTag);
 	DX8VertexBufferClass(const Vector3* vertices, const Vector3* normals, const Vector2* tex_coords, unsigned short VertexCount,UsageType usage=USAGE_DEFAULT);
 	DX8VertexBufferClass(const Vector3* vertices, const Vector3* normals, const Vector4* diffuse, const Vector2* tex_coords, unsigned short VertexCount,UsageType usage=USAGE_DEFAULT);
 	DX8VertexBufferClass(const Vector3* vertices, const Vector4* diffuse, const Vector2* tex_coords, unsigned short VertexCount,UsageType usage=USAGE_DEFAULT);
 	DX8VertexBufferClass(const Vector3* vertices, const Vector2* tex_coords, unsigned short VertexCount,UsageType usage=USAGE_DEFAULT);
 
 	IDirect3DVertexBuffer8* Get_DX8_Vertex_Buffer() { return VertexBuffer; }
+
+	// Retro42: RHI-owned buffer id (Rhi::BufferHandle::id) when the RHI owns the buffer;
+	// 0 (and VertexBuffer==null) on the D3D8 path. Plain id so this header avoids rhi.h.
+	unsigned Get_RHI_Handle() const { return m_rhiHandle; }
 
 	void Copy(const Vector3* loc, unsigned first_vertex, unsigned count);
 	void Copy(const Vector3* loc, const Vector2* uv, unsigned first_vertex, unsigned count);
@@ -225,6 +235,7 @@ public:
 
 protected:
 	IDirect3DVertexBuffer8*		VertexBuffer;
+	unsigned					m_rhiHandle = 0;	// RHI buffer id on the RHI
 
 	void Create_Vertex_Buffer(UsageType usage);
 };
