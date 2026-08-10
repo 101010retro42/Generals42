@@ -1492,6 +1492,14 @@ Bool PhysicsBehavior::checkForOverlapCollision(Object *other)
 		damageInfo.in.m_sourceID = crusherMe->getID();
 		damageInfo.in.m_amount = 0.0f;	// yes, that's right -- we don't want to do damage, just to trigger the minor DamageFX, if any
 		crusheeOther->attemptDamage( &damageInfo );
+		// Retro42 diag: count crush events (definitive "tank ran over infantry" telemetry).
+		{
+			static const Bool s_ail = (getenv("GENERALSX_AILOG") != NULL);
+			if (s_ail)
+				fprintf(stderr, "[AILOG] CRUSH %s(%d) crushed %s(%d)\n",
+					crusherMe->getTemplate()->getName().str(), (Int)crusherMe->getID(),
+					crusheeOther->getTemplate()->getName().str(), (Int)crusheeOther->getID());
+		}
 	}
 
   const Coord3D *crusheePos = crusheeOther->getPosition();

@@ -54,6 +54,8 @@
 
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/AISmartBehavior.h"
+#include "GameLogic/AITargetScoring.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -253,7 +255,9 @@ AIUpdateInterface::AIUpdateInterface( Thing *thing, const ModuleData* moduleData
 		m_turretAI[i] = nullptr;
 	m_turretSyncFlag = TURRET_INVALID;
 	m_attitude = ATTITUDE_NORMAL;
+	m_stance = (UnsignedByte)STANCE_ENGAGE;		// refined per-template in onObjectCreated()
 	m_nextMoodCheckTime = 0;
+	m_moodScanBackoffShift = 0;
 #ifdef ALLOW_DEMORALIZE
 	m_demoralizedFramesLeft = 0;
 #endif
@@ -280,6 +284,13 @@ AIUpdateInterface::AIUpdateInterface( Thing *thing, const ModuleData* moduleData
 	m_isRecruitable = TRUE; // Things default to being recruitable.
 	m_executingWaypointQueue = FALSE;
 	m_retryPath = FALSE;
+	m_groupArrival = FALSE;
+	m_arrivalCenter.zero();
+	m_arrivalRadius = 0.0f;
+	m_arrivalFwd.x = 0.0f; m_arrivalFwd.y = 0.0f;
+	m_arrivalStallFrames = 0;
+	m_smartEvadeReadyFrame = 0;
+	m_attackFollowPathLoop = FALSE;
 	m_isInUpdate = FALSE;
 	m_fixLocoInPostProcess = FALSE;
 
@@ -628,6 +639,11 @@ void AIUpdateInterface::onObjectCreated()
 		m_stateMachine = makeStateMachine();
 		m_stateMachine->initDefaultState();
 	}
+
+	// Retro42 stances: pick the rung that reproduces what this template already does. Deferred to
+	// here (not the ctor) because the derivation reads sibling modules -- StealthUpdate, Contain --
+	// and Object only binds those after every module is constructed.
+	m_stance = (UnsignedByte)Stance::defaultStanceFor( getObject() );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1007,6 +1023,26 @@ UpdateSleepTime AIUpdateInterface::update()
 
 	m_isInUpdate = TRUE;
 
+	// GENERALSX Phase 2b: crush-evade. A crushable infantry sidesteps an enemy crusher bearing down on
+	// it (opt-in, GENERALSX_CRUSHDODGE / menu; cooldown-gated so a persistent tank still catches it).
+	// Cheap early-out when disabled / not crushable infantry.
+	SmartAI::updateCrushEvade( getObject(), m_smartEvadeReadyFrame );
+
+	// Retro42 smart-target: an already-engaged unit re-evaluates when something ELSE is shooting it.
+	// ZH otherwise never re-acquires while its target lives, so a Quad Cannon locked onto a tank keeps
+	// shooting it while rocket infantry kill it from the side. Rate-limited (every 15 frames, staggered
+	// by object id) and gated on order provenance -- a target the PLAYER picked is never overridden.
+	if (getObject() != nullptr
+	    && ((TheGameLogic->getFrame() + (UnsignedInt)getObject()->getID()) % 15) == 0
+	    && m_currentVictimID != INVALID_ID
+	    && getLastCommandSource() == CMD_FROM_AI)
+	{
+		Object* curVictim = TheGameLogic->findObjectByID( m_currentVictimID );
+		Object* better    = AITargetScoring::considerRetarget( getObject(), curVictim );
+		if (better != nullptr)
+			aiAttackObject( better, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI );
+	}
+
 	m_completedWaypoint = nullptr; // Reset so state machine update can set it if we just completed the path.
 
 	// assume we can sleep forever, unless the state machine (or turret, etc) demand otherwise
@@ -1114,6 +1150,16 @@ UpdateSleepTime AIUpdateInterface::update()
 	UpdateSleepTime tmp = doLocomotor();
 	if (tmp < subMachineSleep)
 		subMachineSleep = tmp;
+
+	// Retro42 @bugfix: re-assert the dead invariant. AIDeadState::onEnter clears MODELCONDITION_MOVING
+	// and sets DYING once, but a unit killed WITH MOMENTUM (a scattering GLA worker gunned down mid-run)
+	// gets MOVING re-set here by the locomotor/movement path on a body that still has a goal or velocity.
+	// MOVING + DYING both set -> the drawable's animation selector picks the WALK cycle, so the corpse
+	// freezes mid-stride and never plays its death (the "unit not dying" glitch, ~2-3/10 workers killed
+	// while scattering; standing-still deaths never set MOVING so they were fine). Clearing it every dead
+	// frame guarantees the death animation wins. (Live-only: headless never reproduced the re-set.)
+	if (isAiInDeadState())
+		getObject()->clearModelConditionState(MODELCONDITION_MOVING);
 
 #ifdef ALLOW_DEMORALIZE
 	RELEASE_CRASH(("If ALLOW_DEMORALIZE is ever defined, this code must be redone to do proper SLEEPY updates. (srj)"));
@@ -2227,10 +2273,19 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 						{
 							blocked = FALSE;
 							if (m_bumpSpeedLimit<FAST_AS_POSSIBLE) {
-								if (m_bumpSpeedLimit<speed*0.2f) {
-									m_bumpSpeedLimit = speed*0.2f;
+								// GENERALSX_BUMPFIX: retail shrinks m_bumpSpeedLimit x0.95 per blocked
+								// frame but recovers only x1.05 from a 0.2x floor — under intermittent
+								// contact rounding a corner (~50% blocked duty) the ratchet never climbs
+								// back and the whole queue crawls at half speed long after contact clears.
+								// Raise the floor + recovery so it outruns ~74% blocked duty.
+								// Default ON. GENERALSX_BUMPFIX=0 disables (retail 0.2 floor / x1.05 recovery).
+								static const Bool s_bumpFix = !getenv("GENERALSX_BUMPFIX") || atoi(getenv("GENERALSX_BUMPFIX")) != 0;
+								const Real bumpFloor    = s_bumpFix ? 0.35f : 0.2f;
+								const Real bumpRecovery = s_bumpFix ? 1.15f : 1.05f;
+								if (m_bumpSpeedLimit<speed*bumpFloor) {
+									m_bumpSpeedLimit = speed*bumpFloor;
 								}
-								m_bumpSpeedLimit *= 1.05f;
+								m_bumpSpeedLimit *= bumpRecovery;
 							}
 							if (speed>m_bumpSpeedLimit) {
 								speed = m_bumpSpeedLimit;
@@ -2717,6 +2772,12 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 		case AICMD_ATTACKMOVE_TO_POSITION:
 			privateAttackMoveToPosition(&parms->m_pos, parms->m_intValue, parms->m_cmdSource);
 			break;
+		case AICMD_ATTACK_FOLLOW_PATH:
+		{
+			std::vector<Coord3D> coords = parms->m_coords;
+			privateAttackFollowPath(&coords, parms->m_intValue != 0, parms->m_cmdSource);
+			break;
+		}
 		case AICMD_ATTACKFOLLOW_WAYPOINT_PATH:
 			privateAttackFollowWaypointPath(parms->m_waypoint, parms->m_intValue, FALSE, parms->m_cmdSource);
 			break;
@@ -3217,6 +3278,12 @@ void AIUpdateInterface::privateMoveAwayFromUnit( Object *unit, CommandSourceType
 		return;
 	}
 
+	// Retro42 arrival: a SETTLED unit has arrived at its slot and is immovable to its group — it
+	// refuses ALL give-way / move-away requests (moveAllies AND the collision give-way), so it does
+	// not reshuffle out of the blob once parked.
+	if (isSettled())
+		return;
+
 	// TheSuperHacker @bugfix Mauller 26/05/2025 Fix dereferencing a nullptr when a delayed ai command refers to a deleted object.
 	// This can occur when a hacker is told to move away from an object when in its hacking state and is transitioning to a movement state.
 	if (!unit)
@@ -3606,6 +3673,28 @@ void AIUpdateInterface::privateAttackMoveToPosition( const Coord3D *pos, Int max
 	Weapon* weapon = getObject()->getCurrentWeapon();
 	if (weapon)
 		weapon->setMaxShotCount(maxShotsToFire);
+}
+
+//----------------------------------------------------------------------------------------
+/**
+ * Retro42 patrol: attack-follow the given point path, looping back to the first point when
+ * loop is TRUE. Engagement en route is bounded by the guard radius (see AIAttackFollowPathState).
+ */
+void AIUpdateInterface::privateAttackFollowPath( std::vector<Coord3D>* path, Bool loop, CommandSourceType cmdSource )
+{
+	if (m_isAiDead || getObject()->isMobile() == FALSE)
+		return;
+
+	if (path->empty())
+		return;
+
+	getStateMachine()->clear();
+	const Coord3D goal = (*path)[0];
+	getStateMachine()->setGoalPosition(&goal);
+	getStateMachine()->setGoalPath( path );
+	m_attackFollowPathLoop = loop;
+	setLastCommandSource( cmdSource );
+	getStateMachine()->setState( AI_ATTACK_FOLLOW_PATH );
 }
 
 //----------------------------------------------------------------------------------------
@@ -4464,6 +4553,7 @@ void AIUpdateInterface::wakeUpAndAttemptToTarget()
 	UnsignedInt now = TheGameLogic->getFrame();
 	m_nextMoodCheckTime = now;
 	m_randomlyOffsetMoodCheck = TRUE;
+	m_moodScanBackoffShift = 0;
 }
 
 //----------------------------------------------------------------------------------------------
@@ -4475,6 +4565,7 @@ void AIUpdateInterface::resetNextMoodCheckTime()
 	UnsignedInt now = TheGameLogic->getFrame();
 	m_nextMoodCheckTime = now + TheAI->getAiData()->m_forceIdleFramesCount;
 	m_randomlyOffsetMoodCheck = TRUE;
+	m_moodScanBackoffShift = 0;
 }
 
 //----------------------------------------------------------------------------------------------
@@ -4490,6 +4581,13 @@ Bool AIUpdateInterface::canAutoAcquireWhileStealthed() const
 {
   if ( getObject() && getObject()->getStealth() && getObject()->getStealth()->isGrantedBySpecialPower() )
     return TRUE;
+
+	// Retro42 stances: Engage means "shoot on sight, I accept being revealed", so it overrides the
+	// template's cloak discipline. Hold leaves this alone -- silent while cloaked, fires once detected,
+	// which is what retail already does for Kell/Burton and is why they default to Hold.
+	if ( Stance::mayAcquireWhileStealthed( getObject() ) )
+		return TRUE;
+
   return getAIUpdateModuleData()->m_autoAcquireEnemiesWhenIdle & AAS_Idle_Stealthed;
 }
 
@@ -4509,6 +4607,14 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 	if (obj->testStatus(OBJECT_STATUS_IS_USING_ABILITY)) {
 		return nullptr;  // we are doing a special ability.  Shouldn't auto-acquire a target at this time.  jba.
 	}
+
+	// Retro42 stances: this is THE auto-acquire funnel -- idle mood scans, attack-move scans, turret
+	// mood scans and passengers shooting out of a transport all arrive here, so an Avoid unit goes
+	// quiet in one place. Explicit orders (attack, force-fire) never come through here and are obeyed
+	// as always. passengerMayFire() also checks the RIDE's stance: a hold-fire transport whose crew
+	// keeps answering with small arms is the classic way this feature leaks.
+	if (!Stance::passengerMayFire(obj))
+		return nullptr;
 
 	const AIUpdateModuleData* d = getAIUpdateModuleData();
 
@@ -4574,6 +4680,52 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 			return nullptr;
 
 		Int checkRate = d->m_moodAttackCheckRate;
+
+		// Retro42 attack-move standoff: a long-range unit that is MOVING must not discover its
+		// target on a 2-second timer.
+		//
+		// On an explicit attack order the approach state stops the unit the frame its weapon bears
+		// (the standoff early-out in AIStates.cpp). Attack-move has no approach state until a target
+		// is acquired, and acquisition is THIS poll -- so between two polls the unit simply keeps
+		// driving. At the engine default of LOGICFRAMES_PER_SECOND * 2 = 60 frames, and with none of
+		// the five long-range units overriding it, that is speed x 2s of ground given away:
+		//   Nuke Cannon / Scud 20wu/s -> 40wu    Inferno / Tomahawk 30wu/s -> 60wu
+		//   Rocket Buggy       90wu/s -> 180wu   (on a 300 range -- measured at 192wu, amovebench.sh)
+		// which dwarfs the 2-18wu of repath creep the standoff chapter fixed.
+		//
+		// No new rule -- the existing rule, sampled often enough to mean something. Scoped exactly to
+		// where the overrun happens:
+		//   - isMoving()      a stationary guard cannot overrun; leave its cadence alone
+		//   - !calledDuringIdle  idle scans are not servicing a destination
+		//   - range >= 250    the same data gate as standoff (Scud/Nuke/Inferno/Tomahawk/Buggy are
+		//                     300-450; the longest-ranged line unit is Jarmen Kell at 225), so
+		//                     ordinary armour keeps retail cadence
+		//   - not aircraft    consistent with standoff and the arrival fixes
+		//
+		// ⚠️ The gate reads the PRIMARY weapon, NOT getLargestWeaponRange(). The Gattling Tank keeps
+		// a 350-range ANTI-AIR gun in its secondary slot behind a 150-range ground gun, so "largest"
+		// swept it in with the siege units -- caught because dogs-tower-contested, which should have
+		// been untouched, moved (fFirstArrive 1036->1012, stuckUnitFrames 899->464). Primary range
+		// is 150 for the Gattling and 300-450 for all five siege units, so it separates them
+		// cleanly. Any future gate on "is this a long-range unit" has the same trap waiting.
+		// Cost is bounded to those few units while they are actually moving, and the presence-grid
+		// measurement (6ec93c680) established these scans are not a meaningful sim cost anyway.
+		// GENERALSX_NOAMOVESTANDOFF=1 reverts; GENERALSX_AMOVESCANRATE=<frames> tunes.
+		static const Bool s_amoveStandoff = (getenv("GENERALSX_NOAMOVESTANDOFF") == nullptr);
+		static const Int  s_amoveRate = getenv("GENERALSX_AMOVESCANRATE")
+			? atoi(getenv("GENERALSX_AMOVESCANRATE")) : 6;
+		static const Real s_amoveMinRange = getenv("GENERALSX_STANDOFF_MINRANGE")
+			? (Real)atof(getenv("GENERALSX_STANDOFF_MINRANGE")) : 250.0f;
+		if (s_amoveStandoff && !calledDuringIdle && checkRate > s_amoveRate && s_amoveRate > 0
+				&& SmartAI::behaviourChangesApply()
+				&& isMoving()
+				&& !obj->isKindOf(KINDOF_AIRCRAFT))
+		{
+			const Weapon *primary = obj->getWeaponInWeaponSlot(PRIMARY_WEAPON);
+			if (primary != nullptr && primary->getAttackRange(obj) >= s_amoveMinRange)
+				checkRate = s_amoveRate;
+		}
+
 		m_nextMoodCheckTime = now + checkRate;
 		if (m_randomlyOffsetMoodCheck)
 		{
@@ -4631,10 +4783,27 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 	// if we're called by AI, and are human controlled, then our AI will not
 	// allow us to pursue the target. therefore, we should ensure that we only
 	// look for targets that are already within attack range (as opposed to vision range).
-	if (calledByAI && obj->getControllingPlayer()->getPlayerType() == PLAYER_HUMAN)
+	//
+	// Retro42: retail applies this clamp ONLY to human players, so a human army and an AI army
+	// fight under different rules -- yours can only engage what it can already shoot, theirs scans at
+	// vision range and comes to you. That asymmetry makes a targeting play-test impossible to judge:
+	// you cannot tell a bad decision from a rule difference. GENERALSX_TGT_CLAMPALL=1 applies the
+	// clamp to EVERY player so both armies play by the player's rules (=0 removes it from everyone).
+	// Unset = retail. Testing aid, and possibly a fairness fix in its own right.
+	if (calledByAI)
 	{
-		flags |= AI::WITHIN_ATTACK_RANGE;
+		static const char* s_clampAll = getenv("GENERALSX_TGT_CLAMPALL");
+		const Bool isHuman = (obj->getControllingPlayer()->getPlayerType() == PLAYER_HUMAN);
+		const Bool clamp   = (s_clampAll != nullptr) ? (atoi(s_clampAll) != 0) : isHuman;
+		if (clamp)
+			flags |= AI::WITHIN_ATTACK_RANGE;
 	}
+
+	// Retro42 stances: a unit that will not walk to a target has no use for one it cannot already
+	// shoot -- it would acquire, decline to approach and drop it again every scan. Same clamp retail
+	// applies to human units, keyed on the stance instead of on who owns the unit.
+	if (!Stance::mayMoveToAttack(obj))
+		flags |= AI::WITHIN_ATTACK_RANGE;
 
 	// Instead of shroud affecting the ability to attack, it affects the ability to target.
 	// The same checks apply as the old WeaponSet check (now commented out, search for getShroudedStatus)
@@ -4646,7 +4815,24 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 		flags |= AI::UNFOGGED;
 	}
 
-	Object *newVictim = TheAI->findClosestEnemy(obj, rangeToFindWithin, flags, getAttackInfo());
+	// GENERALSX Phase 4a: self-harm avoidance. For a splash-weapon unit AUTO-acquiring, drop targets
+	// whose blast would hit our own structures/units, so it won't autonomously nuke near allies. It
+	// then picks the nearest SAFE enemy (holds only if all are unsafe). Inactive (NULL) for non-splash
+	// units or when the feature is off -> no change. Explicit force-fire uses a different path -> the
+	// player can still deliberately fire into their own base.
+	SmartAI::SplashSelfHarmFilter s_splashFilter(obj);
+	PartitionFilter* selfHarmFilter = s_splashFilter.isActive() ? &s_splashFilter : nullptr;
+	Object *newVictim = TheAI->findClosestEnemy(obj, rangeToFindWithin, flags, getAttackInfo(), selfHarmFilter);
+
+	// GENERALSX: nothing in my own range -- but is the unit next to me already fighting something I
+	// could help with? Retail leaves the rest of the line standing idle a few world-units short while
+	// one unit does all the shooting. Bounded and long-range-exempt; see findAllyEngagement().
+	//
+	// ⚠️ Kept as a plain target hand-back ON PURPOSE. Routing it through aiGuardRetaliate() (attack ->
+	// return-to-post, which sounded strictly better) was play-tested and was WORSE -- reverted at the
+	// user's call. Do not "improve" this again without a play-test.
+	if (newVictim == nullptr && calledByAI)
+		newVictim = AITargetScoring::findAllyEngagement( obj );
 
 /*
 DEBUG_LOG(("GNMT frame %d: %s %08lx (con %s %08lx) uses range %f, flags %08lx, %s finds %s %08lx",
@@ -4662,6 +4848,74 @@ DEBUG_LOG(("GNMT frame %d: %s %08lx (con %s %08lx) uses range %f, flags %08lx, %
 	newVictim
 ));
 */
+
+	// Retro42: adaptive idle-scan backoff — SUPERSEDED, now default OFF (GENERALSX_IDLEBACKOFF=1
+	// re-enables it, for A/B only).
+	//
+	// It stretched the next idle scan 2x then 4x whenever a scan found nothing, to cut the partition
+	// scans that dominate an idle sim tick. It was written believing MoodAttackCheckRate was ~0.25s,
+	// so the worst case looked like "noticed ~1s later". That is wrong: the ENGINE DEFAULT is
+	// LOGICFRAMES_PER_SECOND * 2 = 2s (see m_moodAttackCheckRate above), and only 49 templates
+	// override it (45 at 250ms, 4 at 500ms — base defenses, Humvee, Gattling). The whole ordinary
+	// army — Crusader, BattleMaster, Ranger, Redguard, Rebel, Raptor — runs on the 2s default, where
+	// 4x meant up to EIGHT seconds between scans. Nothing else wakes an idle unit: the only two
+	// callers of wakeUpAndAttemptToTarget are a stealth reveal and a transport boarding, so there is
+	// no "an enemy entered my range" event. A parked line could watch an enemy harvester drive past
+	// for 8s. (Anything that shoots is unaffected — damage retaliation is a separate path.)
+	//
+	// And it bought nothing measurable. The premise under it — that these scans are ~11% of a sim
+	// tick — does not survive measurement either. A coarse per-player presence grid was built to
+	// test that premise directly: it let findClosestEnemy PROVE "no enemy in reach" and skip the
+	// search outright, and it did skip 41% of scans in a full brutal skirmish and 51% in a
+	// 1000-idle-unit scenario, with zero false negatives over 400k+ queries. Sim speed did not move
+	// in any of three workloads (full skirmish x2 seeds: identical frame counts, wall time 58->58s
+	// and 83->82s; idle-1000: 18600 vs 18610 frames/30s with a 1.5% intra-arm spread; 60 base
+	// defenses + 240 fast-scanning units: identical to the frame, three reps). Halving the scans
+	// changes nothing because the scans were never the cost. That grid was therefore NOT kept —
+	// see harness/idlebench.sh, which is the instrument for re-testing this if anyone doubts it.
+	//
+	// So the backoff is simply off: it traded up to 8 seconds of reaction time for nothing.
+	static const Bool s_idleBackoff = (getenv("GENERALSX_IDLEBACKOFF") != nullptr
+																		 && atoi(getenv("GENERALSX_IDLEBACKOFF")) != 0);
+	if (s_idleBackoff && calledByAI && calledDuringIdle)
+	{
+		if (newVictim == nullptr)
+		{
+			if (m_moodScanBackoffShift < 2)
+				++m_moodScanBackoffShift;
+			m_nextMoodCheckTime += ((1u << m_moodScanBackoffShift) - 1u) * (UnsignedInt)d->m_moodAttackCheckRate;
+		}
+		else
+		{
+			m_moodScanBackoffShift = 0;
+		}
+	}
+
+	// Retro42 Part-2 research probe (GENERALSX_ACQLOG=1, docs/counter-battery-and-ai-range-plan.md).
+	// THIS is the scan the vision x GuardOuterModifier radius actually limits -- hunt, attack-area and
+	// squad attack all search at 9999 and are not constrained by it at all. So the census has to
+	// record not just "a mood scan happened" but how much a wider radius WOULD have added, otherwise
+	// candidate A is being argued from arithmetic instead of from the game.
+	//
+	// band  = enemies this unit could attack between its current radius and its PRIMARY weapon range
+	//         (the exact set candidate A would newly make visible)
+	// bLOS  = how many of those are also line-of-sight clear -- terrain may already eat the band that
+	//         the vision arithmetic promises
+	if (SmartAI::acqLogEnabled() && calledByAI)
+	{
+		const Weapon* primary = obj->getWeaponInWeaponSlot(PRIMARY_WEAPON);
+		const Real reach = (primary != nullptr) ? primary->getAttackRange(obj) : 0.0f;
+		Int inBand = 0, losClear = 0;
+		Real nearest = 0.0f;
+		if (reach > rangeToFindWithin)
+			AI::probeAcquireBand( obj, rangeToFindWithin, reach, inBand, losClear, nearest );
+
+		ACQ_LOG("f%d p=%d id=%d %s path=%s found=%d radius=%.0f reach=%.0f band=%d bLOS=%d nearest=%.0f\n",
+			(Int)now, (Int)(obj->getControllingPlayer() ? obj->getControllingPlayer()->getPlayerIndex() : -1),
+			(Int)obj->getID(), obj->getTemplate()->getName().str(),
+			calledDuringIdle ? "mood-idle" : "mood-move",
+			(Int)(newVictim != nullptr), rangeToFindWithin, reach, inBand, losClear, nearest);
+	}
 
 	if (newVictim)
 	{
@@ -5061,16 +5315,31 @@ void AIUpdateInterface::crc( Xfer *x )
 	* 3: Removed lastFrameMoved and repulsorCountdown; removed surrender and demoralize variables
 	* 4: Read m_curLocomotorSet from ini
 	* 5: TheSuperHackers @fix Fixed out-of-bounds xfer of m_guardTargetType
+	* 6: Retro42 added m_stance (per-unit stance)
 	*/
 // ------------------------------------------------------------------------------------------------
 void AIUpdateInterface::xfer( Xfer *xfer )
 {
   // version
-#if RETAIL_COMPATIBLE_CRC || RETAIL_COMPATIBLE_XFER_SAVE
-	const XferVersion currentVersion = 4;
-#else
-	const XferVersion currentVersion = 5;
-#endif
+	//
+	// ⭐ Retro42: version 6 UNCONDITIONALLY, i.e. NOT behind RETAIL_COMPATIBLE_CRC. The stance is
+	// simulation state -- it gates whether a unit fires and whether it moves -- so it has to be inside
+	// the CRC, not merely inside the save file. State that steers the sim but is invisible to the CRC
+	// is the worst of both worlds: two peers can run different simulations while agreeing that they
+	// match, and the desync is then silent and undebuggable. (An earlier attempt put stances in a
+	// separate save-only block to dodge the version pin. That persisted them and left the CRC blind,
+	// which is exactly the trap above -- two builds, one knowing the block and one skipping it, would
+	// diverge with matching CRCs.)
+	//
+	// What this costs, precisely: the CRC value and the save format diverge from a retail-compatible
+	// build. It does NOT change behaviour -- xfer() is pure serialization, so every bench baseline
+	// (which measures frames and positions, not CRC values) is unaffected. Older saves still load:
+	// the reads below are version-gated and 4/5 are still accepted.
+	// ⚠️ Replays recorded before this bump will fail CRC verification (GENERALSX_REPLAY_IGNORE_CRC).
+	// Interoperability with retail was already gone: our default-ON behaviour changes (harvester and
+	// dozer flee, auto-crush, crush-dodge, arrival, guard settle-facing, idle-scan backoff) desync a
+	// retail client within seconds regardless. See the retail-compatible-macros review note.
+	const XferVersion currentVersion = 6;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
 
@@ -5245,6 +5514,14 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 	}
 	xfer->xferUser(&m_turretSyncFlag, sizeof(m_turretSyncFlag));
 	xfer->xferUser(&m_attitude, sizeof(m_attitude));
+
+	// Retro42 per-unit stance. Older saves predate the ladder; onObjectCreated has already put the
+	// object on its template default, which is the rung that reproduces the saved behaviour.
+	//
+	// Being here rather than in a side block is the point: this is the same stream crc() hashes, so
+	// the stance is covered by desync detection as well as persisted.
+	if (version >= 6)
+		xfer->xferUnsignedByte(&m_stance);
 
 	xfer->xferUnsignedInt(&m_nextMoodCheckTime);
 	if (version == 1)

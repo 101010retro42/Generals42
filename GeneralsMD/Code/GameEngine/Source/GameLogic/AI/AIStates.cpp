@@ -54,6 +54,7 @@
 #include "GameLogic/AITNGuard.h"
 #include "GameLogic/AIStateMachine.h"
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/AISmartBehavior.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
@@ -726,6 +727,7 @@ AIStateMachine::AIStateMachine( Object *obj, AsciiString name ) : StateMachine( 
 
 	defineState( AI_RAPPEL_INTO,								newInstance(AIRappelState)( this ), AI_IDLE, AI_IDLE );
 	defineState( AI_BUSY,												newInstance(AIBusyState)( this ), AI_IDLE, AI_IDLE );
+	defineState( AI_ATTACK_FOLLOW_PATH,					newInstance(AIAttackFollowPathState)( this ), AI_IDLE, AI_IDLE );
 }
 
 //----------------------------------------------------------------------------------------------------------
@@ -1163,6 +1165,16 @@ Bool wantToSquishTarget( State *thisState, void* userData )
 		if (victim->getContainedBy()) {
 			return false; // can't crush guys in buildings or vehicles.
 		}
+		// Retro42 stances: deciding to CRUSH is deciding to drive into the victim, so a stance that
+		// forbids moving to attack must not take that decision -- otherwise the unit commits to a
+		// charge, is then refused the movement, and just sits there doing nothing instead of falling
+		// back to shooting. (Found by the stance bench: a Hold Overlord would not fire on a target at
+		// point-blank range, because it had silently chosen to crush it.)
+		if( !Stance::mayMoveToAttack(obj) )
+		{
+			return false;
+		}
+
 		if( obj->getAI() && (obj->getAI()->getWhichTurretForCurWeapon() != TURRET_INVALID) )
 		{
 			// I can only decide to crush-attack if I am attacking with a turreted weapon.
@@ -1175,6 +1187,12 @@ Bool wantToSquishTarget( State *thisState, void* userData )
 						}
 					}
 				}
+			}
+			// GENERALSX AUTOCRUSH (Phase 2a): extend the same crush-attack to HUMAN players (opt-in,
+			// GENERALSX_AUTOCRUSH / menu). Player tanks drive over crushable infantry instead of
+			// plinking. Same crushable/allowed guards; does not require the AI-crush INI flag.
+			if (SmartAI::shouldAutoCrush(obj, victim)) {
+				return true;
 			}
 		}
 	}
@@ -2358,6 +2376,13 @@ static Bool canPursue(Object *source, Weapon *weapon, Object *victim)
 		return false;
 	}
 
+	// Retro42 stances: chasing a fleeing victim is the purest form of "self-moves to attack".
+	// A unit under an engage order (attack / defend / patrol) still chases -- stances govern
+	// initiative, not orders.
+	if (!Stance::mayMoveToAttack(source)) {
+		return false;
+	}
+
 	// Have to have a turret to pursue.
 	WhichTurretType tur = ai->getWhichTurretForCurWeapon();
 	if (tur == TURRET_INVALID) {
@@ -2370,6 +2395,10 @@ static Bool canPursue(Object *source, Weapon *weapon, Object *victim)
 			source->canCrushOrSquish(victim) ) {
 			return true;	// Always pursue if we can squish.
 		}
+	}
+	// GENERALSX AUTOCRUSH (Phase 2a): human players pursue-to-crush too (opt-in).
+	if (SmartAI::shouldAutoCrush(source, victim)) {
+		return true;	// pursue to squish
 	}
 
 	if (weapon->isTooClose(source, victim)) {
@@ -2406,6 +2435,14 @@ Bool AIAttackApproachTargetState::computePath()
 
 	// if we're immobile we can't possibly approach the target
 	if( getMachineOwner()->isMobile() == false )
+		return false;
+
+	// Retro42 stances: this is where a unit decides to WALK to something it wants to shoot. Hold and
+	// Avoid stop here when the unit reached this on its OWN -- idle auto-acquire, or spotting
+	// something while merely moving -- which is what "stays exactly where I put it" means. Under an
+	// engage order (attack / defend / patrol / attack-move / hunt) the gate opens and the approach
+	// happens exactly as it always has.
+	if( !Stance::mayMoveToAttack( getMachineOwner() ) )
 		return false;
 
 	//CRCDEBUG_LOG(("AIAttackApproachTargetState::computePath - begin for object %d", getMachineOwner()->getID()));
@@ -2642,6 +2679,15 @@ StateReturnType AIAttackApproachTargetState::onEnter()
 		}
 	}
 
+	// Retro42 stances: a Hold/Avoid unit acting on its own does not walk to a victim, so hand
+	// straight on to AIM instead of failing. In range that means "shoot from where I stand" -- the
+	// whole point of the rung; out of range the aim state exits and we go back to looking for
+	// something we can hit from here.
+	// ⚠️ Failing out of onEnter is NOT an option: STATE_FAILURE here exits the whole attack machine
+	// (APPROACH_TARGET's failure edge is EXIT_MACHINE_WITH_FAILURE), so the unit would never fire.
+	if (!Stance::mayMoveToAttack( source ))
+		return STATE_SUCCESS;
+
 	// find a good spot to shoot from
 	//CRCDEBUG_LOG(("AIAttackApproachTargetState::onEnter() - calling computePath() for object %d", getMachineOwner()->getID()));
 	if (computePath() == false)
@@ -2696,12 +2742,78 @@ StateReturnType AIAttackApproachTargetState::updateInternal()
 #endif
 		}
 		ai->setCurrentVictim(victim);
+
+		// Retro42 standoff bench (GENERALSX_STANDOFFLOG=1): one line per approach frame per unit.
+		// The creep question is "did this frame's decision move me closer than my weapon needed", so
+		// log BOTH range predicates -- isWithinAttackRange uses the full range, while the pathfinder
+		// judges candidate goal cells with isGoalPosWithinAttackRange, which undersizes it by a
+		// quarter cell -- together with the two flags that gate the in-range early-out below.
+		// Zero cost when unset.
+		static const Bool s_standoffLog = (getenv("GENERALSX_STANDOFFLOG") != nullptr);
+		if (s_standoffLog && weapon)
+		{
+			const Coord3D* sp = source->getPosition();
+			const Coord3D* vp = victim->getPosition();
+			Real dx = vp->x - sp->x, dy = vp->y - sp->y;
+			Bool blocked = FALSE;
+			if (ai->isDoingGroundMovement() && !victim->isSignificantlyAboveTerrain())
+				blocked = TheAI->pathfinder()->isAttackViewBlockedByObstacle(source, *sp, victim, *vp);
+			fprintf(stderr, "[STANDOFF] f%d id=%d %s pos=(%.1f,%.1f) vic=%d vpos=(%.1f,%.1f) dist=%.1f rng=%.1f in=%d goalIn=%d stop=%d atkPath=%d blocked=%d path=%d\n",
+				(Int)TheGameLogic->getFrame(), (Int)source->getID(), source->getTemplate()->getName().str(),
+				sp->x, sp->y, (Int)victim->getID(), vp->x, vp->y, (Real)sqrtf(dx*dx + dy*dy),
+				weapon->getAttackRange(source),
+				(Int)weapon->isWithinAttackRange(source, victim),
+				(Int)weapon->isGoalPosWithinAttackRange(source, sp, victim, vp),
+				(Int)m_stopIfInRange, (Int)ai->isAttackPath(), (Int)blocked,
+				(Int)(ai->getPath() != nullptr));
+		}
+
 		// Attacking an object.
 		if (weapon && weapon->isContactWeapon() && weapon->isWithinAttackRange(source, victim))
 		{
 			return STATE_SUCCESS;
 		}
-		if (m_stopIfInRange && weapon && weapon->isWithinAttackRange(source, victim))
+		// Retro42 standoff: re-arm the in-range early-out. Retail recomputes m_stopIfInRange from
+		// !isAttackPath() every frame (just above), but requestAttackPath LATCHES m_isAttackPath for
+		// the whole approach and only destroyPath clears it -- so for any unit that had to walk to
+		// its victim at all, which is the normal case, this early-out was permanently disarmed. The
+		// unit then kept following a path computed while it was still out of range and only stopped
+		// at the next repath, up to MIN_RECOMPUTE_TIME (10) frames later, overrunning the spot it
+		// could already fire from by roughly speed x 10 frames.
+		//
+		// The condition below is the SAME one AIUpdateInterface::computeAttackPath already uses to
+		// answer "in range and visible -> destroyPath, you need no path at all". So this does not
+		// invent a rule; it makes the state agree with the pathfinder a repath sooner. Both reasons
+		// the retail override exists still hold: move-for-LOS is the viewBlocked test right below,
+		// and minimum range (Nuke Cannon) is inside isWithinAttackRange.
+		//
+		// SCOPED TO LONG-RANGE UNITS ONLY (user call, 2026-07-28): Scud Launcher, Rocket Buggy,
+		// Nuke Cannon, Inferno Cannon, Tomahawk. Standing off is the whole point of a siege unit;
+		// a tank is supposed to close and brawl, and holding it at the exact edge of a 150-range
+		// gun buys nothing worth changing ordinary play for. The gate is the weapon's own reach
+		// rather than a template list so it covers upgrades and anything added later: the five
+		// units above are 300-450, while the longest-ranged line unit is Jarmen Kell at 225 and
+		// the tanks sit at 150-175, so 250 splits them with room on both sides.
+		// Aircraft are excluded -- they share this state with jet attack runs and landing, the
+		// same reason they are exempt from the arrival fixes (docs/units-ai.md).
+		// GENERALSX_NOSTANDOFF=1 restores the retail behaviour; GENERALSX_STANDOFF_MINRANGE=<wu>
+		// moves the cut (0 = every unit, which is what the first measured pass did).
+		static const Bool s_standoff = (getenv("GENERALSX_NOSTANDOFF") == nullptr);
+		static const Real s_standoffMinRange = getenv("GENERALSX_STANDOFF_MINRANGE")
+			? (Real)atof(getenv("GENERALSX_STANDOFF_MINRANGE")) : 250.0f;
+		//
+		// Stop on the MARGINED predicate, not the bare one. isWithinAttackRange has zero margin, so
+		// stopping on it parks the unit exactly on the rim of its own range with no hysteresis --
+		// and the firing position this early-out replaces was chosen with isGoalPosWithinAttackRange,
+		// which jba deliberately shrinks by a quarter cell on BOTH rims "so that the goal is not
+		// teetering on the edge of firing range". Teetering is not free: a deploying unit packs and
+		// unpacks on every rim crossing, which for a Nuke Cannon is 3.3s each way. Costs a quarter
+		// cell of extra approach and buys back the hysteresis retail intended.
+		const Bool standoff = s_standoff && SmartAI::behaviourChangesApply()
+			&& weapon && !source->isKindOf(KINDOF_AIRCRAFT)
+			&& weapon->getAttackRange(source) >= s_standoffMinRange
+			&& weapon->isGoalPosWithinAttackRange(source, source->getPosition(), victim, victim->getPosition());
+		if ((m_stopIfInRange || standoff) && weapon && weapon->isWithinAttackRange(source, victim))
 		{
 			Bool viewBlocked = false;
 			if (victim && ai->isDoingGroundMovement() && !victim->isSignificantlyAboveTerrain())
@@ -3337,6 +3449,136 @@ StateReturnType AIFollowPathState::update()
 	getMachine()->setGoalPosition(&m_goalPosition);
 	// do movement
 	StateReturnType status = AIInternalMoveToState::update();
+
+	// Retro42 arrival tolerance + cascade (FINAL node only): a group-arrival unit settles
+	// "good enough" — within a slack radius of its slot, OR blocked-and-stuck near it (it has
+	// packed against already-settled allies and can't reach the exact cell). This stops the
+	// exact-cell jockeying and the overshoot; once it succeeds it goes idle => SETTLED, so
+	// moveAllies won't shove it and the blob crystallizes outward.
+	if (status == STATE_CONTINUE)
+	{
+		Object *ao = getMachineOwner();
+		AIUpdateInterface *aau = ao->getAI();
+		// AIRCRAFT never settle: JetTakeoffOrLandingState derives from AIFollowPathState, and the 2D
+		// "close enough" rules fired while a jet was still on its glide slope over the touchdown
+		// point — it switched to the taxi locomotor ~10-40wu in the AIR and sank vertically onto the
+		// tarmac (play-test 2026-07-18, "MiGs land like helicopters").
+		if (!ao->isKindOf(KINDOF_AIRCRAFT) &&
+				aau->isGroupArrivalMember() && aau->friend_getGoalPathPosition(m_index+1) == nullptr)
+		{
+			const Coord3D *slot = aau->friend_getGoalPathPosition(m_index);   // the FAR-anchor aim point in this lane
+			const Coord3D *mypos = ao->getPosition();
+			Real radius = ao->getGeometryInfo().getBoundingCircleRadius();
+			// "at rest" must be judged by ACTUAL velocity, not commanded locomotor speed: a follower
+			// jammed against the mass ahead still COMMANDS full speed (it is trying to reach its far
+			// anchor) while its physical velocity is ~0. Using locomotor speed here left 29/50 units
+			// stopped-but-never-locked. Physics velocity catches them.
+			PhysicsBehavior *ph = ao->getPhysics();
+			Bool stalled = (ph == nullptr) || (ph->getVelocityMagnitude() < 0.5f);
+
+			// (a) LANE LEADER reached the far anchor (empty ahead): park at the far edge, small tol.
+			//     This seeds each lane at the far edge so the blob fills far-to-near.
+			Bool atSlot = false;
+			if (slot) {
+				Real dx = mypos->x - slot->x, dy = mypos->y - slot->y;
+				Real tol = 1.6f * radius;
+				atSlot = (dx*dx + dy*dy) < tol*tol;
+			}
+			// (b) STUCK IN THE ZONE: at rest for a sustained spell while inside the generous
+			//     acceptance zone -> good enough, stop here. This is the "bigger zone, stop earlier"
+			//     rule and the thing that LOCKS the followers stacked behind the leaders (the exact
+			//     packed/atSlot probes only catch lane leaders). A per-unit stall timer is used
+			//     rather than the collision blocked-frames counter (which does not accumulate when a
+			//     unit simply decelerates into the back of a stopped column). The stall must be
+			//     SUSTAINED (~0.6s) so a still-advancing leader that only momentarily slows is not
+			//     caught early on the near side — which would invert the far-to-near fill order.
+			Bool stuckInZone = false;
+			{
+				const Coord3D& c = aau->getArrivalCenter();
+				Real zr = aau->getArrivalRadius();
+				Bool inZone = false;
+				if (zr > 0.0f) {
+					Real dx = mypos->x - c.x, dy = mypos->y - c.y;
+					inZone = (dx*dx + dy*dy) < zr*zr;
+				}
+				if (inZone && stalled) aau->bumpArrivalStall();
+				else                   aau->resetArrivalStall();
+				stuckInZone = inZone && (aau->getArrivalStall() > (UnsignedInt)(0.6f*LOGICFRAMES_PER_SECOND));
+			}
+			// (c) PACKED against the back of the blob: a SETTLED ally sits in my forward arc within
+			//     contact AND I am no longer ADVANCING toward my far anchor (forward velocity ~0).
+			//     Settle NOW even if I am still creeping SIDEWAYS — this is what stops the last few
+			//     tail tanks from peeling around the settled mass to chase their (deep) far anchor
+			//     instead of just parking at the near edge. The forward-velocity gate (not a full
+			//     stall) is the key: a tank that has hit the blob and started to slide around it has
+			//     near-zero forward progress the instant it contacts, so we catch it before it
+			//     commits to the detour. Probed over a 3-way forward arc so a laterally-offset
+			//     settled neighbour still counts. Only fires inside the zone.
+			Bool packed = false;
+			if (slot) {
+				const Coord3D& c = aau->getArrivalCenter();
+				Real zr = aau->getArrivalRadius();
+				Bool inZone = (zr > 0.0f) && (sqr(mypos->x - c.x) + sqr(mypos->y - c.y) < zr*zr);
+				Real sx = slot->x - mypos->x, sy = slot->y - mypos->y, sl = (Real)sqrt(sx*sx + sy*sy);
+				Real spd = ph ? ph->getVelocityMagnitude() : 0.0f;
+				if (inZone && sl > 0.01f && spd < 1.2f) {   // creeping, not driving (avoids locking mid-shove -> overlaps)
+					Real fx = sx/sl, fy = sy/sl;
+					Real fwdVel = ph ? (ph->getVelocity()->x*fx + ph->getVelocity()->y*fy) : 0.0f;
+					if (fwdVel < 0.5f) {   // and not advancing toward the far anchor
+						Real reach = 2.2f * radius;
+						const Real cs = 0.766f, sn = 0.643f;   // +/-40 deg arc
+						Real arc[3][2] = { {fx, fy}, {fx*cs - fy*sn, fx*sn + fy*cs}, {fx*cs + fy*sn, -fx*sn + fy*cs} };
+						for (int k = 0; k < 3 && !packed; ++k) {
+							Coord3D ah; ah.x = mypos->x + arc[k][0]*reach; ah.y = mypos->y + arc[k][1]*reach; ah.z = mypos->z;
+							PathfindCell *pc = TheAI->pathfinder()->getCell(ao->getLayer(), &ah);
+							if (pc) {
+								ObjectID oid = pc->getPosUnit();
+								if (oid != INVALID_ID && oid != ao->getID()) {
+									Object *ob = TheGameLogic->findObjectByID(oid);
+									if (ob && ob->getAI() && ob->getAI()->isSettled()) packed = true;
+								}
+							}
+						}
+					}
+				}
+			}
+			if (atSlot || stuckInZone || packed)
+				status = STATE_SUCCESS;
+		}
+	}
+
+	// GENERALSX_CORRIDORFIX: forward-progress for corridor lane-followers. Retail treats each
+	// lane node as a hard in-order gate, so a tank bumped PAST an intermediate node drives
+	// backward to touch it (the turn-around into oncoming), and a tank jammed on a node a
+	// stopped ally sits on retries it forever — freezing the whole convoy behind it. If the
+	// follower has already PASSED the current intermediate node (it is at least as close to the
+	// NEXT lane node as this node is) or has been blocked on it too long, treat it as reached so
+	// the advance logic below moves on to the next node instead of reversing/freezing. Never
+	// applied to the FINAL node (nextPos == null), so the unit still arrives + parks properly.
+	// Default ON (a pure correctness fix for the corridor follower). GENERALSX_CORRIDORFIX=0 disables.
+	static const Bool s_corridorFix = !getenv("GENERALSX_CORRIDORFIX") || atoi(getenv("GENERALSX_CORRIDORFIX")) != 0;
+	// AIRCRAFT are exempt from CFIX like from arrival: the jet LANDING path reuses this state, and
+	// the 2D "passed" test skipped the runwayEnd glide-slope node whenever the return approach came
+	// in from the touchdown side — the jet then flew level straight to the touchdown point and
+	// "landed" vertically from altitude (the second half of the MiG helicopter-landing bug).
+	if (s_corridorFix && status == STATE_CONTINUE && !getMachineOwner()->isKindOf(KINDOF_AIRCRAFT))
+	{
+		Object *o = getMachineOwner();
+		AIUpdateInterface *aiu = o->getAI();
+		const Coord3D *nextPos = aiu->friend_getGoalPathPosition( m_index+1 );
+		if (nextPos)   // intermediate node only — never force-skip the final destination
+		{
+			const Coord3D *curPos = aiu->friend_getGoalPathPosition( m_index );
+			Real ux = o->getPosition()->x, uy = o->getPosition()->y;
+			Real dUnitNext = sqr(nextPos->x - ux) + sqr(nextPos->y - uy);
+			Real dCurNext  = curPos ? (sqr(nextPos->x - curPos->x) + sqr(nextPos->y - curPos->y)) : 0.0f;
+			Bool passed = (dUnitNext <= dCurNext);
+			Bool jammed = (aiu->getNumFramesBlocked() > 2*LOGICFRAMES_PER_SECOND);
+			if (passed || jammed)
+				status = STATE_SUCCESS;   // fall into the advance-to-next-node logic below
+		}
+	}
+
 	// if move to has finished, move to next point on path
 	if (status == STATE_SUCCESS || status == STATE_FAILURE)
 	{
@@ -3357,6 +3599,20 @@ StateReturnType AIFollowPathState::update()
 			tooClose = false;
 			if (sqr(dx) + sqr(dy) < sqr(PATHFIND_CELL_SIZE_F)) {
 				tooClose = true;
+			}
+			// GENERALSX_CORRIDORFIX: also skip a node the unit has already PASSED — it is at least
+			// as close to the NEXT node as this node is. Otherwise, at a sharp corner where the tank
+			// overshoots a lane node, the follower briefly targets that now-behind node (a backward
+			// kink), stalling and confusing it. Skipping it means the goal is always ahead.
+			if (!tooClose && s_corridorFix && !obj->isKindOf(KINDOF_AIRCRAFT)) {
+				const Coord3D *nxt = ai->friend_getGoalPathPosition( m_index+1 );
+				if (nxt) {
+					Real ux = obj->getPosition()->x, uy = obj->getPosition()->y;
+					Real dUnitNext = sqr(nxt->x - ux) + sqr(nxt->y - uy);
+					Real dCurNext  = sqr(nxt->x - pos->x) + sqr(nxt->y - pos->y);
+					if (dUnitNext <= dCurNext)
+						tooClose = true;   // reuse the skip
+				}
 			}
 			if (tooClose) {
 				m_index++;
@@ -3681,6 +3937,308 @@ StateReturnType AIAttackMoveToState::update()
 		m_retryCount--;
 		// Sleep 3 seconds.  We can attack during these frames, just not move.
 		m_frameToSleepUntil = TheGameLogic->getFrame() + 3*LOGICFRAMES_PER_SECOND;
+	}
+	return ret;
+}
+
+//----------------------------------------------------------------------------------------------------------
+//----------------------------------------------------------------------------------------------------------
+//----------------------------------------------------------------------------------------------------------
+
+//-------------------------------------------------------------------------------------------------
+// Retro42 patrol (AI_ATTACK_FOLLOW_PATH): attack-move down a clicked point path, wrapping to the
+// first point when m_loop. Engagement is bounded by the Defend-button guard radius in BOTH
+// directions: targets are only acquired inside it, and a chase that drags the unit further than it
+// from where it left the loop is abandoned (m_engageAnchor leash).
+//-------------------------------------------------------------------------------------------------
+static Bool patrolLogEnabled()
+{
+	static const Bool s_on = (getenv("GENERALSX_AILOG") != nullptr);
+	return s_on;
+}
+AIAttackFollowPathState::AIAttackFollowPathState( StateMachine *machine ) : AIAttackMoveToState(machine)
+{
+#ifdef STATE_MACHINE_DEBUG
+	setName("AIAttackFollowPathState");
+#endif
+	m_index = 0;
+	m_dir = 1;
+	m_nextGuardScanFrame = 0;
+	m_loop = false;
+	m_engaged = false;
+	m_engageAnchor.zero();
+}
+
+// ------------------------------------------------------------------------------------------------
+void AIAttackFollowPathState::crc( Xfer *xfer )
+{
+	AIAttackMoveToState::crc(xfer);
+}
+
+// ------------------------------------------------------------------------------------------------
+void AIAttackFollowPathState::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+
+	AIAttackMoveToState::xfer( xfer );
+
+	xfer->xferInt(&m_index);
+	xfer->xferInt(&m_dir);
+	xfer->xferUnsignedInt(&m_nextGuardScanFrame);
+	xfer->xferBool(&m_loop);
+	xfer->xferCoord3D(&m_engageAnchor);
+	xfer->xferBool(&m_engaged);
+}
+
+// ------------------------------------------------------------------------------------------------
+void AIAttackFollowPathState::loadPostProcess()
+{
+	AIAttackMoveToState::loadPostProcess();
+}
+
+//----------------------------------------------------------------------------------------------------------
+/** Aim the base attack-move movement at path point m_index. */
+StateReturnType AIAttackFollowPathState::startLeg()
+{
+	AIUpdateInterface *ai = getMachineOwner()->getAI();
+
+	const Coord3D *pos = ai->friend_getGoalPathPosition( m_index );
+	if (pos == nullptr)
+		return STATE_FAILURE;
+
+	if (patrolLogEnabled())
+		fprintf(stderr, "[AILOG] patrol f%d id=%d leg=%d -> (%.0f,%.0f)\n",
+			TheGameLogic->getFrame(), (Int)getMachineOwner()->getID(), m_index, pos->x, pos->y);
+
+	// feeds the waypoint renderer, same as AIFollowPathState
+	ai->friend_setCurrentGoalPathIndex( m_index );
+	getMachine()->setGoalPosition( pos );
+	m_retryCount = ATTACK_RETRY_COUNT;
+	m_frameToSleepUntil = 0;
+	return AIMoveToState::onEnter();
+}
+
+//----------------------------------------------------------------------------------------------------------
+StateReturnType AIAttackFollowPathState::onEnter()
+{
+	Object *owner = getMachineOwner();
+	AIUpdateInterface *ai = owner->getAI();
+
+	m_index = 0;
+	m_dir = 1;
+	m_nextGuardScanFrame = 0;
+	m_loop = ai->friend_getAttackFollowPathLoop();
+	m_engaged = false;
+	m_engageAnchor.zero();
+
+	m_attackMoveMachine->clear();
+	m_attackMoveMachine->setState( AI_IDLE );
+	m_commandSrc = ai->getLastCommandSource();
+
+	return startLeg();
+}
+
+//----------------------------------------------------------------------------------------------------------
+void AIAttackFollowPathState::onExit( StateExitType status )
+{
+	AIUpdateInterface *ai = getMachineOwner()->getAI();
+	if (ai)
+		ai->friend_setCurrentGoalPathIndex( -1 );
+	AIAttackMoveToState::onExit( status );
+}
+
+//----------------------------------------------------------------------------------------------------------
+StateReturnType AIAttackFollowPathState::update()
+{
+	Object *owner = getMachineOwner();
+	AIUpdateInterface *ai = owner->getAI();
+
+	Bool forceRetargetThisFrame = false;
+	Bool shouldRepathThisFrame = false;
+
+	JetAIUpdate *jetAI = ai->getJetAIUpdate();
+	if( jetAI && jetAI->isOutOfSpecialReloadAmmo() )
+	{
+		//We need to return to base to reload!
+		return STATE_SUCCESS;
+	}
+
+	const Real guardRange = AIGuardMachine::getStdGuardRange( owner );
+
+	// guard-radius leash: a fight that has dragged us further than the defend radius from where we
+	// left the loop is abandoned — break off and walk back onto the path.
+	if (m_engaged && !m_attackMoveMachine->isInIdleState())
+	{
+		Real distSqr = sqr(owner->getPosition()->x - m_engageAnchor.x) + sqr(owner->getPosition()->y - m_engageAnchor.y);
+		if (distSqr > sqr(guardRange))
+		{
+			if (patrolLogEnabled())
+				fprintf(stderr, "[AILOG] patrol f%d id=%d LEASH break-off (%.0f > %.0f from anchor)\n",
+					TheGameLogic->getFrame(), (Int)owner->getID(), sqrtf(distSqr), guardRange);
+			m_attackMoveMachine->setState( AI_IDLE );
+			// the anchor stays ARMED (m_engaged) — it only releases when a leg completes, so the
+			// walk back can't immediately re-acquire the same out-of-circle target
+			ai->friend_setLastCommandSource( m_commandSrc );
+			shouldRepathThisFrame = true;
+		}
+	}
+
+	if (!m_attackMoveMachine->isInIdleState())
+	{
+		ai->setLocomotorGoalNone();
+		owner->clearModelConditionState(MODELCONDITION_MOVING);
+		m_attackMoveMachine->updateStateMachine();
+
+		// if the machine is now idling, then we need to attempt to get a new target.
+		// NOTE: m_engaged (the leash anchor) deliberately stays armed — a chain of kills must
+		// not re-anchor at each corpse and creep the patrol toward the enemy base; the anchor
+		// releases only when a leg completes (the unit is provably back on its route).
+		if (m_attackMoveMachine->isInIdleState()) {
+			forceRetargetThisFrame = true;
+			shouldRepathThisFrame = true;
+			ai->friend_setLastCommandSource(m_commandSrc);
+		} else {
+			return STATE_CONTINUE;
+		}
+	}
+
+	if (m_attackMoveMachine->isInIdleState())
+	{
+		// Check to see if we have created a crate we need to pick up.
+		Object* crate = ai->checkForCrateToPickup();
+		if (crate)
+		{
+			m_attackMoveMachine->setGoalObject(crate);
+			m_attackMoveMachine->setState( AI_PICK_UP_CRATE );
+			return STATE_CONTINUE;
+		}
+
+		Object* nextObjectToAttack = ai->getNextMoodTarget( !forceRetargetThisFrame, false );
+
+		// getNextMoodTarget clamps HUMAN-owned auto-acquire to WEAPON range (AI::WITHIN_ATTACK_RANGE)
+		// — the retail attack-move corridor, much narrower than the Defend circle. A patrol defends
+		// the full guard radius, so when the mood scan comes up empty, run the guard machinery's own
+		// partition scan (same filters, rate and jitter as AIGuardIdleState's lookForInnerTarget).
+		if (nextObjectToAttack == nullptr && owner->isAbleToAttack())
+		{
+			UnsignedInt now = TheGameLogic->getFrame();
+			if (m_nextGuardScanFrame == 0)
+				m_nextGuardScanFrame = now + GameLogicRandomValue(0, TheAI->getAiData()->m_guardEnemyScanRate);
+			if (now >= m_nextGuardScanFrame)
+			{
+				m_nextGuardScanFrame = now + TheAI->getAiData()->m_guardEnemyScanRate;
+				PartitionFilterRelationship					f1(owner, PartitionFilterRelationship::ALLOW_ENEMIES);
+				PartitionFilterPossibleToAttack			f2(ATTACK_NEW_TARGET, owner, CMD_FROM_AI);
+				PartitionFilterSameMapStatus				filterMapStatus(owner);
+				PartitionFilter *filters[] = { &f1, &f2, &filterMapStatus, nullptr };
+				nextObjectToAttack = ThePartitionManager->getClosestObject(owner, guardRange, FROM_CENTER_2D, filters);
+			}
+		}
+
+		if (nextObjectToAttack != nullptr)
+		{
+			// patrol only engages inside the defend circle around the unit's spot on the loop —
+			// and once an anchor is armed (mid-engagement / walking back), targets must ALSO sit
+			// inside the ANCHOR's circle, or chained kills would re-anchor at each corpse and
+			// creep the patrol all the way to the enemy base.
+			Real distSqr = sqr(owner->getPosition()->x - nextObjectToAttack->getPosition()->x)
+									 + sqr(owner->getPosition()->y - nextObjectToAttack->getPosition()->y);
+			Bool inRange = distSqr <= sqr(guardRange);
+			if (inRange && m_engaged)
+			{
+				Real anchorSqr = sqr(m_engageAnchor.x - nextObjectToAttack->getPosition()->x)
+											 + sqr(m_engageAnchor.y - nextObjectToAttack->getPosition()->y);
+				inRange = anchorSqr <= sqr(guardRange);
+			}
+			if (inRange)
+			{
+				if (!m_engaged)
+				{
+					m_engageAnchor = *owner->getPosition();
+					m_engaged = true;
+				}
+				if (patrolLogEnabled())
+					fprintf(stderr, "[AILOG] patrol f%d id=%d ENGAGE id=%d dist=%.0f (guard=%.0f anchor=%.0f,%.0f)\n",
+						TheGameLogic->getFrame(), (Int)owner->getID(), (Int)nextObjectToAttack->getID(),
+						sqrtf(distSqr), guardRange, m_engageAnchor.x, m_engageAnchor.y);
+				ai->friend_endingMove();
+				m_attackMoveMachine->setGoalObject(nextObjectToAttack);
+				m_attackMoveMachine->setState( AI_ATTACK_OBJECT );
+				ai->friend_setLastCommandSource(CMD_FROM_AI);
+				return STATE_CONTINUE;
+			}
+		}
+	}
+
+	if (m_frameToSleepUntil>TheGameLogic->getFrame()) {
+		return STATE_CONTINUE;
+	} else if (m_frameToSleepUntil == TheGameLogic->getFrame()) {
+		shouldRepathThisFrame = true;
+	}
+
+	if (shouldRepathThisFrame)
+	{
+		AIMoveToState::onEnter();
+		forceRepath();
+	}
+
+	StateReturnType ret = AIMoveToState::update();
+	if (ret != STATE_CONTINUE)
+	{
+		/* not close enough to the leg goal -> retry it, same rule as attack-move */
+		Real distSqr = sqr(owner->getPosition()->x - m_pathGoalPosition.x) + sqr(owner->getPosition()->y-m_pathGoalPosition.y);
+		if (m_retryCount >= 1 && distSqr >= sqr(static_cast<float>(ATTACK_CLOSE_ENOUGH_CELLS)*PATHFIND_CELL_SIZE_F))
+		{
+			m_retryCount--;
+			// Sleep 3 seconds.  We can attack during these frames, just not move.
+			m_frameToSleepUntil = TheGameLogic->getFrame() + 3*LOGICFRAMES_PER_SECOND;
+			return STATE_CONTINUE;
+		}
+
+		// leg reached (or as close as it gets — a permanently blocked leg is skipped rather than
+		// ending the patrol) -> advance to the next point. Traversal PING-PONGS: 1 2 3 4 3 2 1 2 ...
+		// — the patrol walks back down the same route instead of cutting across from last to first.
+		m_index += m_dir;
+		if (ai->friend_getGoalPathPosition(m_index) == nullptr)
+		{
+			if (!m_loop)
+				return ret;
+			m_dir = -m_dir;
+			m_index += 2*m_dir;	// step back inside: just past the end -> second-to-last (and mirrored at the start)
+			if (ai->friend_getGoalPathPosition(m_index) == nullptr)
+				m_index = 0;			// degenerate 1-point path: hold the point
+		}
+		const Coord3D *next = ai->friend_getGoalPathPosition(m_index);
+		if (next == nullptr)
+			return ret;
+
+		if (patrolLogEnabled())
+			fprintf(stderr, "[AILOG] patrol f%d id=%d leg=%d -> (%.0f,%.0f) pos=(%.0f,%.0f)\n",
+				TheGameLogic->getFrame(), (Int)owner->getID(), m_index, next->x, next->y,
+				owner->getPosition()->x, owner->getPosition()->y);
+
+		// leg complete = the unit is provably back on its route: release the leash anchor
+		m_engaged = false;
+
+		ai->friend_setCurrentGoalPathIndex( m_index );
+		getMachine()->setGoalPosition( next );
+		m_retryCount = ATTACK_RETRY_COUNT;
+
+		// already standing on the next point (e.g. single-point patrol): hold here a beat instead of
+		// thrashing the pathfinder with zero-length legs; target scans above keep running.
+		Real nextSqr = sqr(owner->getPosition()->x - next->x) + sqr(owner->getPosition()->y - next->y);
+		if (nextSqr < sqr(static_cast<float>(ATTACK_CLOSE_ENOUGH_CELLS)*PATHFIND_CELL_SIZE_F))
+		{
+			m_frameToSleepUntil = TheGameLogic->getFrame() + LOGICFRAMES_PER_SECOND;
+			return STATE_CONTINUE;
+		}
+
+		m_frameToSleepUntil = 0;
+		if (AIMoveToState::onEnter() == STATE_FAILURE)
+			return STATE_FAILURE;
+		return STATE_CONTINUE;
 	}
 	return ret;
 }
@@ -5187,6 +5745,25 @@ StateReturnType AIAttackFireWeaponState::onEnter()
 	}
 	Object *victim = getMachineGoalObject();
 
+	// GENERALSX Phase 4a: self-harm avoidance. Don't AUTO-fire a splash weapon if the blast would hit
+	// our own base/units (the nuke-cannon / Aurora "don't blow up your own base" case). This is the
+	// universal fire gate, so it covers artillery/aircraft that bypass normal target acquisition.
+	// Aborting the shot makes the unit hold until the target is clear of allies. EXEMPT: an explicit
+	// player order (force-fire / attack-click) -> the player can still deliberately fire into allies.
+	if (victim && ai->getLastCommandSource() != CMD_FROM_PLAYER && SmartAI::wouldFireSelfHarm(obj, victim))
+	{
+		SMARTAI_LOG("selfharm id=%d HOLD-FIRE would-splash-allies target=%d\n", (Int)obj->getID(), (Int)victim->getID());
+		return STATE_FAILURE;
+	}
+
+	// GENERALSX Phase 2a follow-up: an allied crusher is mid-crush at/near this aim point — hold
+	// auto-fire so our splash/scatter doesn't land on our own tank (play-test: supporting tanks
+	// shelled their own crusher and they killed each other). Explicit player force-fire still obeyed.
+	if (victim && ai->getLastCommandSource() != CMD_FROM_PLAYER && SmartAI::wouldFireHitFriendlyCrusher(obj, victim))
+	{
+		return STATE_FAILURE;
+	}
+
 	if (victim && obj->getTeam()->getPrototype()->getTemplateInfo()->m_attackCommonTarget) {
 		if (obj->getTeam()->getTeamTargetObject()==nullptr) {
 			obj->getTeam()->setTeamTargetObject(victim);
@@ -5869,6 +6446,13 @@ StateReturnType AIAttackSquadState::onEnter()
 	m_attackSquadMachine = newInstance(AIAttackThenIdleStateMachine)( getMachineOwner(), "AIAttackMachine"  );
 
 	Object *victim = chooseVictim();
+	// Retro42 Part-2 census: a SQUAD attack picks its victim from the squad at HUGE_DIST (or by
+	// difficulty rule), never through the acquisition radius.
+	ACQ_LOG("f%d p=%d id=%d %s path=squad found=%d radius=huge\n",
+		(Int)TheGameLogic->getFrame(),
+		(Int)(getMachineOwner()->getControllingPlayer() ? getMachineOwner()->getControllingPlayer()->getPlayerIndex() : -1),
+		(Int)getMachineOwner()->getID(), getMachineOwner()->getTemplate()->getName().str(),
+		(Int)(victim != nullptr));
 	// tell the attack machine who the victim of the attack is
 	m_attackSquadMachine->setGoalObject( victim );
 
@@ -5913,6 +6497,13 @@ StateReturnType AIAttackSquadState::update()
 
 	// choose a new target and start over.
 	Object *victim = chooseVictim();
+	// Retro42 Part-2 census: a SQUAD attack picks its victim from the squad at HUGE_DIST (or by
+	// difficulty rule), never through the acquisition radius.
+	ACQ_LOG("f%d p=%d id=%d %s path=squad found=%d radius=huge\n",
+		(Int)TheGameLogic->getFrame(),
+		(Int)(getMachineOwner()->getControllingPlayer() ? getMachineOwner()->getControllingPlayer()->getPlayerIndex() : -1),
+		(Int)getMachineOwner()->getID(), getMachineOwner()->getTemplate()->getName().str(),
+		(Int)(victim != nullptr));
 	if (!victim)
 	{
 		return STATE_SUCCESS;
@@ -7222,6 +7813,13 @@ StateReturnType AIHuntState::update()
 				// If we are doing an all hunt, try hunting without the attack priority info. jba.
 				victim = TheAI->findClosestEnemy(owner, 9999.9f, AI::CAN_ATTACK, nullptr);
 			}
+			// Retro42 Part-2 census: HUNT searches at 9999, so the AI acquisition radius never
+			// touches it. Recording that is the point -- see AIUpdate.cpp getNextMoodTarget.
+			ACQ_LOG("f%d p=%d id=%d %s path=hunt found=%d radius=9999\n",
+				(Int)TheGameLogic->getFrame(),
+				(Int)(owner->getControllingPlayer() ? owner->getControllingPlayer()->getPlayerIndex() : -1),
+				(Int)owner->getID(), owner->getTemplate()->getName().str(), (Int)(victim != nullptr));
+
 			if (owner->getTeam()->getPrototype()->getTemplateInfo()->m_attackCommonTarget)
 			{
 				// Check priorities.
@@ -7389,6 +7987,12 @@ StateReturnType AIAttackAreaState::update()
 
 		// do NOT do line of sight check - we want to find everything
 		Object *victim = TheAI->findClosestEnemy( owner, 9999.9f, AI::CAN_ATTACK, info, &polyFilter );
+		// Retro42 Part-2 census: attack-area also searches at 9999, bounded by the polygon and not
+		// by the acquisition radius.
+		ACQ_LOG("f%d p=%d id=%d %s path=area found=%d radius=9999\n",
+			(Int)TheGameLogic->getFrame(),
+			(Int)(owner->getControllingPlayer() ? owner->getControllingPlayer()->getPlayerIndex() : -1),
+			(Int)owner->getID(), owner->getTemplate()->getName().str(), (Int)(victim != nullptr));
 		m_attackMachine->setGoalObject( victim );
 
 		if (m_attackMachine->getCurrentStateID() == AI_IDLE && victim)

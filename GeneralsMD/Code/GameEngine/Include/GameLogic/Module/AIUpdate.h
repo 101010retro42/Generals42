@@ -33,6 +33,7 @@
 #include "GameLogic/AIStateMachine.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/LocomotorSet.h"
+#include "GameLogic/UnitStance.h"
 
 class AIGroup;
 class AIStateMachine;
@@ -257,6 +258,7 @@ protected:
 	virtual void privateAttackTeam( const Team *team, Int maxShotsToFire, CommandSourceType cmdSource );							///< attack the given team
 	virtual void privateAttackPosition( const Coord3D *pos, Int maxShotsToFire, CommandSourceType cmdSource );						///< attack given spot
 	virtual void privateAttackMoveToPosition( const Coord3D *pos, Int maxShotsToFire, CommandSourceType cmdSource );			///< attack move to the given location
+	virtual void privateAttackFollowPath( std::vector<Coord3D>* path, Bool loop, CommandSourceType cmdSource );			///< Retro42 patrol: attack-follow a (looping) point path
 	virtual void privateAttackFollowWaypointPath( const Waypoint *way, Int maxShotsToFire, Bool asTeam, CommandSourceType cmdSource );			///< attack move along the following waypoint path, potentially as a team
 	virtual void privateHunt( CommandSourceType cmdSource );														///< begin "seek and destroy"
 	virtual void privateRepair( Object *obj, CommandSourceType cmdSource );						///< repair the given object
@@ -342,6 +344,14 @@ public:
 	virtual ObjectID getBuildingToNotPathAround() const { return INVALID_ID; }
 
 	// AI Interface implementation -----------------------------------------------------------------------
+	// Retro42: is this a STATIC SIEGE emplacement -- a unit that must deploy to fire, has a real
+	// minimum range, and outranges its own eyes? Such a unit never moves on its own initiative, so
+	// every "how far will it come to you" number in the AI is meaningless for it and the guard band
+	// collapses to "what can I shoot from where I am planted". False for everything by default;
+	// DeployStyleAIUpdate answers it, and gates on reach so the Sentry Drone (same module, a scout)
+	// is not turned into a bunker. See docs/units-ai-standoff.md.
+	virtual Bool isStaticSiege() const { return false; }
+
 	virtual Bool isIdle() const;
 	virtual Bool isAttacking() const;
 	virtual Bool isClearingMines() const;
@@ -590,9 +600,15 @@ public:
 	void friend_setLastCommandSource( CommandSourceType source ) {m_lastCommandSource = source;}
 
 	Bool canAutoAcquire() const { return getAIUpdateModuleData()->m_autoAcquireEnemiesWhenIdle; }
+	UnsignedInt getAutoAcquireBits() const { return getAIUpdateModuleData()->m_autoAcquireEnemiesWhenIdle; }
 
   Bool canAutoAcquireWhileStealthed() const ;
 
+	// Retro42 per-unit stances (see GameLogic/UnitStance.h). Every object carries a rung, including
+	// AI- and script-owned ones, so map scripts can opt in later at zero runtime cost. Read through
+	// Stance::stanceOf()/the gate helpers rather than here — they honour GENERALSX_NOSTANCES.
+	UnitStance getStance() const { return (UnitStance)m_stance; }
+	void setStance( UnitStance s ) { m_stance = (UnsignedByte)s; }
 
 protected:
 
@@ -671,8 +687,36 @@ public:
 
 	Bool getRetryPath() {return m_retryPath;}
 
+	// Retro42 arrival: a group-move arrival member that has come to rest at its slot is SETTLED
+	// (moveAllies must not shove it — that is the destination scrum). Set at fan dispatch, cleared
+	// on any fresh individual order.
+	void setGroupArrivalMember( Bool b ) { m_groupArrival = b; }
+	Bool isGroupArrivalMember() const { return m_groupArrival; }
+	Bool isSettled() const { return m_groupArrival && isIdle(); }
+	// Retro42 arrival zone: the group destination centre + a generous acceptance radius. A member
+	// that has stalled ANYWHERE inside this zone settles "good enough" instead of grinding toward
+	// its exact far-anchor slot — this is what fills the blob far-to-near without cross-formation
+	// jockeying. m_arrivalFwd is the approach heading (fill grows from the far edge back toward it).
+	void setArrivalZone( const Coord3D& center, Real radius, const Coord2D& fwd )
+		{ m_arrivalCenter = center; m_arrivalRadius = radius; m_arrivalFwd = fwd; }
+	const Coord3D& getArrivalCenter() const { return m_arrivalCenter; }
+	Real getArrivalRadius() const { return m_arrivalRadius; }
+	const Coord2D& getArrivalForward() const { return m_arrivalFwd; }
+	// Retro42 arrival stall timer: consecutive frames the member has been at rest inside the zone.
+	// A member that has come to rest (any reason) inside the zone for a sustained spell settles
+	// "good enough" — this is what locks the followers that stack behind the leaders (the exact
+	// packed/blocked probes miss them). Reset whenever the unit is moving or outside the zone.
+	void bumpArrivalStall() { ++m_arrivalStallFrames; }
+	void resetArrivalStall() { m_arrivalStallFrames = 0; }
+	UnsignedInt getArrivalStall() const { return m_arrivalStallFrames; }
+
 	void setAllowedToChase( Bool allow ) { m_allowedToChase = allow; }
 	Bool isAllowedToChase() const { return m_allowedToChase; }
+
+	// Retro42 patrol: loop flag handed from privateAttackFollowPath to AIAttackFollowPathState::onEnter
+	// (synchronous — setState enters the state in the same call). The state xfers its own copy, so this
+	// member is transient and deliberately NOT xfer'd.
+	Bool friend_getAttackFollowPathLoop() const { return m_attackFollowPathLoop; }
 
 	// only for AIStateMachine.
 	virtual void friend_notifyStateMachineChanged();
@@ -763,6 +807,7 @@ private:
 	// AI -------------------------------------------------------------------------------------------
 	AttitudeType	m_attitude;
 	UnsignedInt		m_nextMoodCheckTime;
+	UnsignedByte	m_stance;										///< Retro42 per-unit stance (UnitStance). Set from the template in onObjectCreated; xfer'd from version 6.
 
 	// Common AI "status" effects -------------------------------------------------------------------
 #ifdef ALLOW_DEMORALIZE
@@ -792,10 +837,18 @@ private:
 	Bool				m_upgradedLocomotors;
 	Bool				m_canPathThroughUnits;			///< Can path through units.
 	Bool				m_randomlyOffsetMoodCheck;	///< If true, randomly offset the mood check rate next time, to avoid "spiking" of ai checks
+	UnsignedByte	m_moodScanBackoffShift;			///< Retro42: idle auto-acquire scan backoff — now default OFF (GENERALSX_IDLEBACKOFF re-enables for A/B; it cost up to 8s of reaction time and measured no faster). Transient pacing state — deliberately NOT xfer'd (self-corrects within seconds).
 	Bool				m_isAiDead;									///< TRUE if dead
 	Bool				m_isRecruitable;						///< TRUE if recruitable by the ai.
 	Bool				m_executingWaypointQueue;						///< if true, we are moving thru the waypoints
 	Bool				m_retryPath;								///< If true, we need to try the path a second time.  jba.
+	Bool				m_groupArrival;							///< Retro42 arrival: this unit is a group-move arrival member; once idle at its slot it is SETTLED and moveAllies won't shove it.
+	Coord3D			m_arrivalCenter;						///< Retro42 arrival: group destination centre (zone centre for the "stalled-in-zone => settle" test).
+	Real				m_arrivalRadius;						///< Retro42 arrival: generous acceptance radius; a stalled member inside it settles good-enough.
+	Coord2D			m_arrivalFwd;								///< Retro42 arrival: approach heading; the blob fills from the far edge back toward this.
+	UnsignedInt	m_arrivalStallFrames;				///< Retro42 arrival: consecutive at-rest frames inside the zone (settle when sustained).
+	UnsignedInt	m_smartEvadeReadyFrame;			///< Retro42 crush-evade (Phase 2b): frame this infantry may next dodge a crusher (cooldown).
+	Bool				m_attackFollowPathLoop;			///< Retro42 patrol: transient command→state handoff (see friend_getAttackFollowPathLoop).
 	Bool				m_allowedToChase;						///< Allowed to pursue targets.
 	Bool				m_isInUpdate;								///< If true, we are inside our update method.
 	Bool				m_fixLocoInPostProcess;

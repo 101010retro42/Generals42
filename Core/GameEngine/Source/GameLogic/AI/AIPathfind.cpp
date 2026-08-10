@@ -6422,6 +6422,26 @@ Int Pathfinder::examineNeighboringCells(PathfindCell *parentCell, PathfindCell *
 				newCostSoFar += COST_ORTHOGONAL;
 			}
 
+			// GENERALSX_PATHCLEAR: soft clearance gradient for the PER-UNIT path (findPath only;
+			// findGroundPath has its own). Retail's 1-cell "pinched" cost barely holds a path off
+			// an edge, so an individual unit hugs the inside corner and a crowd funnels. Probe the
+			// local clear diameter (findGroundPath's clearCellForDiameter) and charge for each cell
+			// that is narrower than the desired clearance, so the path prefers the centre of a
+			// channel and holds "a bit next to" the edge. Influence is naturally bounded to within
+			// ~PATHCLEAR/2 cells of an obstacle, so it bends near edges without global detours.
+			// PATHCLEAR = desired clear diameter in cells (0 = off = retail); PATHCLEARK = strength
+			// as a percent of COST_ORTHOGONAL per missing cell (default 50).
+			{
+				static const Int s_pathClear = getenv("GENERALSX_PATHCLEAR") ? atoi(getenv("GENERALSX_PATHCLEAR")) : 0;
+				if (s_pathClear > 0 && newCell->getType() == PathfindCell::CELL_CLEAR) {
+					static const Int s_pathClearK = getenv("GENERALSX_PATHCLEARK") ? atoi(getenv("GENERALSX_PATHCLEARK")) : 50;
+					Int clearDia = clearCellForDiameter(isCrusher, newCellCoord.x, newCellCoord.y, newCell->getLayer(), s_pathClear);
+					if (clearDia < s_pathClear) {
+						newCostSoFar += ((s_pathClear - clearDia) * COST_ORTHOGONAL * s_pathClearK) / 100;
+					}
+				}
+			}
+
 			newCell->setBlockedByAlly(false);
 			if (info.allyFixedCount>0) {
 #if RTS_GENERALS && RETAIL_COMPATIBLE_PATHFINDING
@@ -10323,6 +10343,13 @@ if (g_UT_startTiming) return false;
 					continue;
 				}
 
+				// Retro42 arrival: a SETTLED group-arrival unit is immovable to its group — don't
+				// shove it aside for a late arrival. This is the fix for the destination scrum:
+				// late arrivals pack against the settled blob instead of endlessly reshuffling it.
+				if (otherObj->getAI()->isSettled()) {
+					continue;
+				}
+
 #if !(RTS_GENERALS && RETAIL_COMPATIBLE_PATHFINDING)
 				if (otherObj->getAI()->isAttacking()) {
 					continue; // Don't move units that are attacking. [8/14/2003]
@@ -10781,6 +10808,24 @@ Path *Pathfinder::findAttackPath( const Object *obj, const LocomotorSet& locomot
 	Bool centerInCell;
 	getRadiusAndCenter(obj, radius, centerInCell);
 
+	// Retro42 standoff bench (GENERALSX_STANDOFFLOG=1): count every entry, so "the quick check
+	// answered" can be told apart from "findAttackPath was never called at all" -- the first probe
+	// run could not distinguish them.
+	static const Bool s_standoffLog = (getenv("GENERALSX_STANDOFFLOG") != nullptr);
+	if (s_standoffLog)
+	{
+		Coord3D gp = victim ? *victim->getPosition() : *victimPos;
+		// i0= is the reachability probe for the "add the missing i=0 case to the quick check"
+		// candidate fix: it reports whether standing still ALREADY satisfies both tests the quick
+		// check applies to its candidate positions. If this is never 1, an i=0 case could never
+		// fire and adding one would be dead code.
+		Bool i0 = weapon && weapon->isGoalPosWithinAttackRange(obj, obj->getPosition(), victim, victimPos)
+			&& !isAttackViewBlockedByObstacle(obj, *obj->getPosition(), victim, *victimPos);
+		fprintf(stderr, "[STANDOFF-FAP] f%d id=%d from=(%.1f,%.1f) goal=(%.1f,%.1f) dist=%.1f i0=%d\n",
+			(Int)TheGameLogic->getFrame(), (Int)obj->getID(), obj->getPosition()->x, obj->getPosition()->y,
+			gp.x, gp.y, sqrtf(sqr(gp.x - obj->getPosition()->x) + sqr(gp.y - obj->getPosition()->y)), (Int)i0);
+	}
+
 	// Quick check:  See if moving couple of cells towards the victim will work.
 	{
 		Coord3D curPos = *obj->getPosition();
@@ -10813,6 +10858,18 @@ Path *Pathfinder::findAttackPath( const Object *obj, const LocomotorSet& locomot
 
 			if (isAttackViewBlockedByObstacle(obj, testPos, victim, *victimPos))
 				continue;
+
+			// Retro42 standoff bench (GENERALSX_STANDOFFLOG=1): the quick check is the suspected
+			// creep source -- it only ever looks OUTWARD from i=1, so the shortest answer it can
+			// give is "half a cell closer". Log what it hands back and how much ground that costs.
+			if (s_standoffLog)
+			{
+				Real d0 = sqrtf(sqr(goalPos.x - curPos.x) + sqr(goalPos.y - curPos.y));
+				Real d1 = sqrtf(sqr(goalPos.x - testPos.x) + sqr(goalPos.y - testPos.y));
+				fprintf(stderr, "[STANDOFF-QC] f%d id=%d i=%d cur=(%.1f,%.1f) to=(%.1f,%.1f) dist %.1f -> %.1f (closed %.1f)\n",
+					(Int)TheGameLogic->getFrame(), (Int)obj->getID(), i,
+					curPos.x, curPos.y, testPos.x, testPos.y, d0, d1, d0 - d1);
+			}
 
 			// return path.
 			Path *path = newInstance(Path);

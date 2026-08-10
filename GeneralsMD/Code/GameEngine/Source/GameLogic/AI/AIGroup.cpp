@@ -552,6 +552,68 @@ void AIGroup::computeIndividualDestination( Coord3D *dest, const Coord3D *groupD
 
 static const Int PATH_DIAMETER_IN_CELLS = 6;
 
+// GENERALSX_GROUPDIA (step A, clearance-centered spine): the clearance diameter, in
+// pathfind cells, for the shared GROUP corridor traced by findGroundPath. findGroundPath
+// charges a soft cost (+0.6*(diameter-clearance) per cell) for stretches narrower than
+// this, so a LARGER value pushes the spine to hold distance from pits/walls and sit
+// centered in the free channel (the "blue line") instead of hugging the inside edge.
+// It degrades gracefully at true necks (routes through paying the penalty) rather than
+// failing. Only affects the corridor width; the fan's node spacing stays at
+// PATH_DIAMETER_IN_CELLS. Default 6 = retail.
+static Int getGroupPathDiameter()
+{
+	// Default 10 (a centred corridor that holds distance from pits/walls). Validated a net win
+	// across pinch AND open-terrain scenarios. GENERALSX_GROUPDIA overrides. 6 = retail width.
+	static const Int s_dia = getenv("GENERALSX_GROUPDIA") ? atoi(getenv("GENERALSX_GROUPDIA")) : 10;
+	return s_dia;
+}
+
+// GENERALSX_NOCORRIDOR: skip the shared-corridor column movers on a group move. Their
+// AI_FOLLOW_PATH follower discipline makes each unit fight to rejoin its assigned lane and
+// permanently freezes dense convoys (benched 6/30 frozen on the user's own plain maneuver).
+// With this on, every unit paths individually instead (retail destination selection is
+// unchanged). NOTE: this bypasses friend_computeGroundPath, so GENERALSX_GROUPDIA has no
+// effect while NOCORRIDOR is set — the two are mutually exclusive.
+static Bool groupNoCorridor()
+{
+	static const Bool s_nc = (getenv("GENERALSX_NOCORRIDOR") != nullptr);
+	return s_nc;
+}
+
+// GENERALSX_FANWIDE: widen the corridor column fan into a group-scaled band. Retail fans
+// vehicles into 2-3 columns at ~+/-15wu; this spreads them across many lanes sized to the
+// group (lanes ~= sqrt(N), capped at FANWIDE), so 30 tanks travel as a wide motorway instead
+// of a 3-lane queue. Each lane offset is CLAMPED to the local clear width (clearCellForDiameter)
+// at every corridor node, so the band fans out in open ground and smoothly CONVERGES to
+// single/double file at a bridge or wall-gap (converge, not stick) then re-fans after.
+// FANWIDE = the max lane count (0 = off = retail 2-3 columns).
+// GENERALSX_ARRIVE: group units settle into a filled blob and lock in place (SETTLED, no moveAllies
+// shoving) instead of a 1D line with a destination scrum. REDESIGNED (far-fill): each unit aims at
+// the FAR EDGE of the zone in its lane and stacks behind whoever arrives first, so the blob fills
+// far-to-near with no cross-formation jockeying; a generous acceptance zone lets stalled units park
+// early. Replaces the rigid per-unit slot grid that made rear units cross the formation (+20s
+// settle, 1.3-1.8x wander). =0 falls back to the 1D fan spread + retail arrival.
+static Bool getGroupArrival()
+{
+	// Default ON (play-test approved): the far-fill blob arrival. GENERALSX_ARRIVE=0 reverts to the
+	// 1D fan spread + retail arrival.
+	static const Bool s_on = !getenv("GENERALSX_ARRIVE") || atoi(getenv("GENERALSX_ARRIVE")) != 0;
+	return s_on;
+}
+
+static Int getFanWideLanes(Int numUnits)
+{
+	static const Bool s_hasEnv = (getenv("GENERALSX_FANWIDE") != nullptr);
+	static const Int  s_forced = s_hasEnv ? atoi(getenv("GENERALSX_FANWIDE")) : 0;
+	if (s_hasEnv) return s_forced;   // GENERALSX_FANWIDE: 0 = off (retail 3-column), N = forced lanes
+	// Auto (default): lane count scales with the group — ~5 units/lane — so 30 tanks make ~6 lanes,
+	// 40 make ~8, a handful stay tight. Capped at 12 (terrain rarely holds a wider band anyway).
+	Int lanes = (Int)((numUnits / 5.0f) + 0.5f);
+	if (lanes < 2) lanes = 2;
+	if (lanes > 12) lanes = 12;
+	return lanes;
+}
+
 //-------------------------------------------------------------------------------------------------
 // Internal function for moving a group of infantry as a column.
 //
@@ -669,7 +731,7 @@ Bool AIGroup::friend_computeGroundPath( const Coord3D *pos, CommandSourceType cm
 	}
 	if (!closeEnough) return false;
 
-	m_groundPath = TheAI->pathfinder()->findGroundPath(&center, pos, PATH_DIAMETER_IN_CELLS, false);
+	m_groundPath = TheAI->pathfinder()->findGroundPath(&center, pos, getGroupPathDiameter(), false);
 	return m_groundPath!=nullptr;
 
 }
@@ -1433,6 +1495,68 @@ Bool AIGroup::friend_moveVehicleToPos( const Coord3D *pos, CommandSourceType cmd
 
 
 
+	// GENERALSX_FANWIDE: size the band from the group and (re)store each vehicle's lateral lane
+	// offset in tmpValue, keyed by its cross-normal rank (iter is sorted along the band normal),
+	// AFTER retail's column balancing above. Continuous fraction -> a filled band rather than a
+	// few discrete columns; the clamp to local clear width happens per node in the loop below.
+	const Int fanLanes = getFanWideLanes(unitsToPath);
+	Real fanHalfWidth = 0.0f;
+	Real fanPackHalf = 1.0f;
+	Int  fanMaxDia = PATH_DIAMETER_IN_CELLS;
+	// Retro42 arrival (FAR-FILL): the old design pre-assigned each unit a rigid 2D slot, so rear
+	// units had to cross the whole formation to reach an assigned cell (+20s settle, 1.3-1.8x
+	// wander, the "reshuffling" the user saw). Instead, every member now aims at the FAR EDGE of
+	// the zone in its OWN lane and stacks up behind whoever got there first — the blob fills
+	// far-to-near, back-to-front, and nobody crosses a settled unit. arrivalDepth pushes the aim
+	// point forward along the approach heading (so the blob centres on the click); arrivalRadius is
+	// the generous "good enough, stop here" zone. Both set once the lane count is known.
+	Real arrivalDepth = 0.0f;
+	Real arrivalRadius = 0.0f;
+	// FANRAMP: distance (wu) over which the band widens from the group's current width to full,
+	// so a tightly-staged pack spreads GRADUALLY as it rolls forward instead of every unit
+	// lunging sideways to its lane at once (which makes them cross + block while unpacking).
+	static const Real fanRampDist = getenv("GENERALSX_FANRAMP") ? (Real)atoi(getenv("GENERALSX_FANRAMP")) : 150.0f;
+	if (fanLanes > 0) {
+		// FANWIDE is the requested lane count directly (capped at the unit count). Previously it
+		// was min(sqrt(N), FANWIDE), which forced a SQUARE formation — a 200-unit group got only
+		// 14 lanes no matter how high FANWIDE was, so the wide pack had to converge into a narrow
+		// band and jammed. Now the user can request a wide, shallow motorway for big groups.
+		Int lanes = fanLanes;
+		if (lanes > unitsToPath) lanes = unitsToPath;
+		if (lanes < 2) lanes = 2;
+		const Real laneSpacing = 2.0f * PATHFIND_CELL_SIZE_F;   // ~20wu between lane centres
+		fanHalfWidth = (lanes - 1) * 0.5f * laneSpacing;
+		// Position-based lanes: store each unit's CURRENT lateral offset along the band normal,
+		// so it keeps its lateral ORDER and flows straight into its lane (no crossing). packHalf
+		// = the group's current lateral half-spread, used to normalise the offsets to [-1,+1].
+		fanMaxDia = lanes * 2 + 2;                              // clearance to probe for the band
+		for (Object *u = iter->first(); u; u = iter->next()) {
+			Real l = (u->getPosition()->x - center.x)*startVectorNormal.x
+			       + (u->getPosition()->y - center.y)*startVectorNormal.y;
+			if ((Real)fabs(l) > fanPackHalf) fanPackHalf = (Real)fabs(l);
+		}
+		for (Object *u = iter->first(); u; u = iter->next()) {
+			Real l = (u->getPosition()->x - center.x)*startVectorNormal.x
+			       + (u->getPosition()->y - center.y)*startVectorNormal.y;
+			if (u->getAIUpdateInterface())
+				u->getAIUpdateInterface()->setTmpValue( (Int)l );   // current lateral offset, wu
+		}
+		// Far-fill zone geometry: depth pushes the per-lane aim point forward to the FAR edge so the
+		// blob seeds there and fills back toward the near edge (centred on the click); radius is the
+		// generous acceptance zone (a stalled unit anywhere inside it parks "good enough"). Scales
+		// with the group: deeper/wider for bigger groups. Tunable: GENERALSX_ARRDEPTH / ARRZONE.
+		if (getGroupArrival()) {
+			const Real slotSpacing = 24.0f;
+			static const Real depthMul = getenv("GENERALSX_ARRDEPTH") ? (Real)atof(getenv("GENERALSX_ARRDEPTH")) : 1.0f;
+			static const Real zoneMul  = getenv("GENERALSX_ARRZONE")  ? (Real)atof(getenv("GENERALSX_ARRZONE"))  : 1.0f;
+			// Push the far anchor forward by ~one blob RADIUS (slotSpacing*sqrt(N/pi)), so the blob —
+			// which grows BACKWARD from the far anchor — ends up CENTRED on the click rather than
+			// settling short of it. Self-centres for any group size / lane count.
+			arrivalDepth  = slotSpacing * (Real)sqrt((Real)unitsToPath / 3.14159f) * depthMul;
+			arrivalRadius = ((Real)sqrt(fanHalfWidth*fanHalfWidth + arrivalDepth*arrivalDepth) + 1.5f*slotSpacing) * zoneMul;
+		}
+	}
+
 	curIndex = 0;
 	Int columnFactor[5] = {0,0,0,0,0};
 	PathfindLayerEnum layer = TheTerrainLogic->getLayerForDestination(pos);
@@ -1440,10 +1564,23 @@ Bool AIGroup::friend_moveVehicleToPos( const Coord3D *pos, CommandSourceType cmd
 	{
 		AIUpdateInterface *ai = theUnit->getAIUpdateInterface();
 		Int tmp = ai->getTmpValue();
-		Int threeColumnDelta = tmp>>16;
-		Int columnDelta = (Short)(tmp & 0xFFFF);
- 		Int factor = columnFactor[threeColumnDelta+2];
-		columnFactor[threeColumnDelta+2] = factor+1;
+		Real fanLateralWU = 0.0f;
+		Int threeColumnDelta = 0, columnDelta = 0, factor = 0;
+		if (fanLanes > 0) {
+			fanLateralWU = (Real)tmp;   // stored lateral band offset, world units
+			// Aircraft are excluded from the far-fill arrival: the blob settle rules are 2D/ground
+			// logic, and a lingering membership broke jet LANDING paths (which reuse
+			// AIFollowPathState) — MiGs settled "close enough" mid-glide and dropped vertically.
+			if (getGroupArrival() && !theUnit->isKindOf(KINDOF_AIRCRAFT)) {
+				ai->setGroupArrivalMember(true);   // settle in the zone, no shoving (no scrum)
+				ai->setArrivalZone(*pos, arrivalRadius, endVector);   // far-fill zone (centre + radius + approach heading)
+			}
+		} else {
+			threeColumnDelta = tmp>>16;
+			columnDelta = (Short)(tmp & 0xFFFF);
+			factor = columnFactor[threeColumnDelta+2];
+			columnFactor[threeColumnDelta+2] = factor+1;
+		}
 
 		std::vector<Coord3D> path;
 		PathNode *node = startNode;
@@ -1471,6 +1608,33 @@ Bool AIGroup::friend_moveVehicleToPos( const Coord3D *pos, CommandSourceType cmd
 			cornerVector.x = nextNode->getPosition()->x - previousNode->getPosition()->x;
 			cornerVector.y = nextNode->getPosition()->y - previousNode->getPosition()->y;
 
+			if (fanLanes > 0) {
+				// Gradual spread: the band widens from the pack's current half-width to the full
+				// band, and each unit keeps its normalised lateral position, so units diverge into
+				// their lanes smoothly (no crossing at the packed start). The ramp is keyed to
+				// PROGRESS TOWARD THE GOAL, not raw distance travelled: while the corridor is
+				// detouring sideways (e.g. east around a wall-end), the group makes little goal
+				// progress, so the band stays tight and does NOT spread units backward into the
+				// wall — it only fans out once they are actually heading toward the goal. Then
+				// clamp to the local clear width so it converges at a bridge/gap and re-fans.
+				Real gdStart = (Real)sqrt((startPoint.x-pos->x)*(startPoint.x-pos->x) + (startPoint.y-pos->y)*(startPoint.y-pos->y));
+				Real gdHere  = (Real)sqrt((node->getPosition()->x-pos->x)*(node->getPosition()->x-pos->x) + (node->getPosition()->y-pos->y)*(node->getPosition()->y-pos->y));
+				Real progress = gdStart - gdHere;
+				if (progress < 0.0f) progress = 0.0f;
+				Real ramp = progress / fanRampDist;
+				if (ramp > 1.0f) ramp = 1.0f;
+				Real halfHere = fanPackHalf + (fanHalfWidth - fanPackHalf) * ramp;
+				Real lat = (fanLateralWU / fanPackHalf) * halfHere;
+				ICoord2D nc;
+				TheAI->pathfinder()->worldToCell(node->getPosition(), &nc);
+				Int cd = TheAI->pathfinder()->clearCellForDiameter(false, nc.x, nc.y, layer, fanMaxDia);
+				Real m = (cd * PATHFIND_CELL_SIZE_F) * 0.5f - PATHFIND_CELL_SIZE_F;
+				if (m < 0.0f) m = 0.0f;
+				if (lat >  m) lat =  m;
+				if (lat < -m) lat = -m;
+				dest.x += lat * cornerVectorNormal.x;
+				dest.y += lat * cornerVectorNormal.y;
+			} else {
 			Real offset = PATHFIND_CELL_SIZE_F*1.5f;
 			dest.x += offset * columnDelta * cornerVectorNormal.x;
 			dest.y += offset * columnDelta * cornerVectorNormal.y;
@@ -1480,6 +1644,7 @@ Bool AIGroup::friend_moveVehicleToPos( const Coord3D *pos, CommandSourceType cmd
 			} else {
 				dest.x -= 0.5f*PATHFIND_CELL_SIZE_F * cornerVectorNormal.x;
 				dest.y -= 0.5f*PATHFIND_CELL_SIZE_F * cornerVectorNormal.y;
+			}
 			}
 
 			Coord2D curVector;
@@ -1504,17 +1669,38 @@ Bool AIGroup::friend_moveVehicleToPos( const Coord3D *pos, CommandSourceType cmd
 		}
 
 		Coord3D dest = *pos;
-		if (threeColumnDelta<-3) threeColumnDelta=-3;
-		if (threeColumnDelta>3) threeColumnDelta=3;
 		Real offset = PATHFIND_CELL_SIZE_F*3.2f;
 		if (unitsToPath<5) {
 			offset = PATHFIND_CELL_SIZE_F*1.5f;
 		}
-		dest.x += offset * threeColumnDelta * endVectorNormal.x;
-		dest.y += offset * threeColumnDelta * endVectorNormal.y;
-		if (factor&1) {
-			dest.x += PATHFIND_CELL_SIZE_F * endVectorNormal.x;
-			dest.y += PATHFIND_CELL_SIZE_F * endVectorNormal.y;
+		if (fanLanes > 0) {
+			// Lane lateral offset (same for arrival and ARRIVE=0): the unit keeps its lateral order
+			// and flows straight into its lane, clamped to the local clear width at the goal.
+			Real lat = (fanLateralWU / fanPackHalf) * fanHalfWidth;
+			ICoord2D nc; TheAI->pathfinder()->worldToCell(pos, &nc);
+			Int cd = TheAI->pathfinder()->clearCellForDiameter(false, nc.x, nc.y, layer, fanMaxDia);
+			Real mm = (cd * PATHFIND_CELL_SIZE_F) * 0.5f - PATHFIND_CELL_SIZE_F;
+			if (mm < 0.0f) mm = 0.0f;
+			if (lat >  mm) lat =  mm;
+			if (lat < -mm) lat = -mm;
+			dest.x += lat * endVectorNormal.x;
+			dest.y += lat * endVectorNormal.y;
+			// arrival FAR-FILL: push the aim point to the far edge along the approach heading, so the
+			// lane leader drives deep and the rest stack behind it (fills far-to-near, no crossing).
+			// The generous arrival zone (see AIFollowPathState) lets each stack member park early.
+			if (getGroupArrival()) {
+				dest.x += arrivalDepth * endVector.x;
+				dest.y += arrivalDepth * endVector.y;
+			}
+		} else {
+			if (threeColumnDelta<-3) threeColumnDelta=-3;
+			if (threeColumnDelta>3) threeColumnDelta=3;
+			dest.x += offset * threeColumnDelta * endVectorNormal.x;
+			dest.y += offset * threeColumnDelta * endVectorNormal.y;
+			if (factor&1) {
+				dest.x += PATHFIND_CELL_SIZE_F * endVectorNormal.x;
+				dest.y += PATHFIND_CELL_SIZE_F * endVectorNormal.y;
+			}
 		}
 #if 0
 		LocomotorPriority movePriority = LOCO_MOVES_MIDDLE;
@@ -1609,8 +1795,16 @@ void AIGroup::groupMoveToPosition( const Coord3D *p_posIn, Bool addWaypoint, Com
     isFormation = false;
   }
 
+	// Retro42 arrival: a fresh group order clears every member's "settled" state; the vehicle fan
+	// re-sets it for units it dispatches. So re-ordering un-settles them, and only the current
+	// fan arrival is protected from moveAllies shoving.
+	if (!addWaypoint) {
+		for (std::list<Object *>::iterator si = m_memberList.begin(); si != m_memberList.end(); ++si)
+			if ((*si)->getAIUpdateInterface()) (*si)->getAIUpdateInterface()->setGroupArrivalMember(false);
+	}
 
-	if (!addWaypoint && !isFormation) {
+
+	if (!addWaypoint && !isFormation && !groupNoCorridor()) {
 		friend_computeGroundPath(pos, cmdSource);
 		didInfantry = friend_moveInfantryToPos(pos, cmdSource);
 		didVehicles = friend_moveVehicleToPos(pos, cmdSource);
@@ -2337,6 +2531,73 @@ void AIGroup::groupAttackMoveToPosition( const Coord3D *pos, Int maxShotsToFire,
 			else
 				ai->aiMoveToPosition( pos, cmdSource );
 		}
+	}
+}
+
+/**
+ * Retro42 patrol: each member independently attack-follows the clicked point path (looping).
+ */
+void AIGroup::groupAttackFollowPath( const std::vector<Coord3D>* path, Bool loop, CommandSourceType cmdSource )
+{
+	std::list<Object *>::iterator i;
+	for( i = m_memberList.begin(); i != m_memberList.end(); ++i )
+	{
+		AIUpdateInterface *ai = (*i)->getAIUpdateInterface();
+		if (ai)
+		{
+			std::vector<Coord3D> memberPath = *path;	// the ai command consumes the vector
+			ai->aiAttackFollowPath( &memberPath, loop, cmdSource );
+		}
+	}
+}
+
+/**
+ * Retro42 stances: put the whole selection on one rung. `stance` is an absolute UnitStance, or -1
+ * to cycle.
+ *
+ * The cycle rule itself lives in Stance::nextRung so the client can name the resulting rung on
+ * screen without a second copy of it.
+ *
+ * There is no per-unit-class filtering here on purpose: every unit has all three rungs. For some
+ * units two rungs happen to mean the same thing (a GLA Worker cannot crush, so its Engage is its
+ * retreat behaviour) and that is fine -- it beats a control that silently does nothing for half of
+ * a mixed selection.
+ */
+void AIGroup::groupSetStance( Int stance, CommandSourceType cmdSource )
+{
+	std::list<Object *>::iterator i;
+
+	if (stance < 0)
+	{
+		Int common = -1;
+		Bool mixed = FALSE;
+		for( i = m_memberList.begin(); i != m_memberList.end(); ++i )
+		{
+			AIUpdateInterface *ai = (*i)->getAIUpdateInterface();
+			if (!ai)
+				continue;
+			const Int s = (Int)ai->getStance();
+			if (common < 0)
+				common = s;
+			else if (common != s)
+			{
+				mixed = TRUE;
+				break;
+			}
+		}
+		if (common < 0)
+			return;										// nothing in the group has an AI to put on a rung
+		stance = (Int)Stance::nextRung( (UnitStance)common, mixed );
+	}
+
+	if (stance < 0 || stance >= (Int)STANCE_COUNT)
+		return;
+
+	for( i = m_memberList.begin(); i != m_memberList.end(); ++i )
+	{
+		AIUpdateInterface *ai = (*i)->getAIUpdateInterface();
+		if (ai)
+			ai->setStance( (UnitStance)stance );
 	}
 }
 
@@ -3116,6 +3377,16 @@ void AIGroup::queueUpgrade( const UpgradeTemplate *upgrade )
 	if (!upgrade)
 		return;
 
+	// Retro42: object upgrades are per-building, so queue on EVERY eligible member (each building
+	// gets its own, e.g. Control Rods on each power plant). Player upgrades are player-wide — one
+	// research upgrades your whole army — so queue on just ONE member, chosen as the least-loaded
+	// eligible building (ties broken by lowest ObjectID so it stays deterministic across clients).
+	// That way successive player upgrades spread across idle production buildings and research in
+	// parallel, instead of all piling onto the first barracks while the others sit idle.
+	const Bool isObjectUpgrade = ( upgrade->getUpgradeType() == UPGRADE_TYPE_OBJECT );
+	Object *bestPlayerTarget = nullptr;
+	UnsignedInt bestCount = 0;
+
 	std::list<Object *>::iterator i;
 	for( i = m_memberList.begin(); i != m_memberList.end(); ++i )
 	{
@@ -3128,10 +3399,17 @@ void AIGroup::queueUpgrade( const UpgradeTemplate *upgrade )
 		{
 			continue;
 		}
-		if( upgrade->getUpgradeType() == UPGRADE_TYPE_OBJECT )
+		if( isObjectUpgrade )
 		{
 			if( thisMember->hasUpgrade( upgrade )  || !thisMember->affectedByUpgrade( upgrade ) )
 				continue;
+		}
+		else
+		{
+			// player-wide upgrade already researched or in production — nothing to queue
+			Player *owner = thisMember->getControllingPlayer();
+			if( owner && ( owner->hasUpgradeComplete( upgrade ) || owner->hasUpgradeInProduction( upgrade ) ) )
+				return;
 		}
 
 		// Ever think to check if this thing can actually build the upgrade to "stop cheaters"?
@@ -3146,9 +3424,30 @@ void AIGroup::queueUpgrade( const UpgradeTemplate *upgrade )
 		if ( pu->canQueueUpgrade( upgrade ) == CANMAKE_QUEUE_FULL )
 			continue;//So we don't charge them for something that we can't build... happy happy
 
+		if( isObjectUpgrade )
+		{
+			// per-building: queue the upgrade "research" on each eligible member
+			pu->queueUpgrade( upgrade );
+		}
+		else
+		{
+			// player-wide: remember the least-loaded eligible building; queue once after the loop
+			UnsignedInt count = pu->getProductionCount();
+			if( bestPlayerTarget == nullptr || count < bestCount ||
+					( count == bestCount && thisMember->getID() < bestPlayerTarget->getID() ) )
+			{
+				bestPlayerTarget = thisMember;
+				bestCount = count;
+			}
+		}
+	}
 
-		// queue the upgrade "research"
-		pu->queueUpgrade( upgrade );
+	// player-wide upgrade: queue it on the single least-loaded building we chose above
+	if( !isObjectUpgrade && bestPlayerTarget != nullptr )
+	{
+		ProductionUpdateInterface *pu = bestPlayerTarget->getProductionUpdateInterface();
+		if( pu != nullptr )
+			pu->queueUpgrade( upgrade );
 	}
 }
 
