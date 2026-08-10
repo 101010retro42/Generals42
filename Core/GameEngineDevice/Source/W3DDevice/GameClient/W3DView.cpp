@@ -182,6 +182,7 @@ W3DView::W3DView()
 
 	//Enhancements from CNC3 WST 4/15/2003. JSC Integrated 5/20/03.
 	m_scriptedState = 0;
+	m_introHandoffState = 0;
 	m_CameraArrivedAtWaypointOnPathFlag = false;	// Scripts for polling camera reached targets
 	m_isCameraSlaved = false;						// This is for 3DSMax camera playback
 	m_useRealZoomCam = false;						// true;	//WST 10/18/2002
@@ -192,6 +193,8 @@ W3DView::W3DView()
 	m_cameraAreaConstraints.zero();
 	m_recalcCamera = false;
 
+	m_terrainWindowCells = 0;
+	m_terrainWindowShrinkFrames = 0;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -677,7 +680,7 @@ Real W3DView::getCameraOffsetZ() const
 	}
 #endif
 
-	return m_pos.z + TheGlobalData->m_maxCameraHeight;
+	return m_pos.z + ((TheGameLogic && TheGameLogic->isInShellGame()) ? TheGlobalData->m_stockMaxCameraHeight : TheGlobalData->m_maxCameraHeight);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1582,6 +1585,11 @@ void W3DView::update()
 		didScriptedMovement = true;
 	}
 
+	// Retro42: once the challenge intro's scripted camera has started, advance the handoff state so the
+	// intro's return-to-base lookAt (which follows) knows to snap the yaw to default. See lookAt().
+	if (m_introHandoffState == 1 && isDoingScriptedCamera())
+		m_introHandoffState = 2;
+
 	//
 	// Process camera shake
 	//
@@ -1699,6 +1707,28 @@ void W3DView::update()
   // Give the terrain a chance to refresh animating (Seismic) regions, if any.
   TheTerrainVisual->updateSeismicSimulations();
 #endif
+
+	// Retro42 diag (GENERALSX_CAMLOG=1): dump the final tactical-camera state each frame. Used to pin
+	// down the Generals'-Challenge intro->gameplay handoff, where the camera shows a wrong angle/side for
+	// a split second before settling. Frames where the scripted/user-control state changes are marked '*'.
+	{
+		static const Bool s_camLog = (getenv("GENERALSX_CAMLOG") != nullptr);
+		if (s_camLog)
+		{
+			static ScriptedState s_prevScripted = 0xffffffffu;
+			static Int s_prevUser = -1;
+			const Real r2d = 57.29578f;
+			const Bool changed = (m_scriptedState != s_prevScripted) || ((Int)m_isUserControlled != s_prevUser);
+			fprintf(stderr, "[CAMLOG]%s f%d pos(%.1f,%.1f) ang=%.1f pitch=%.1f zoom=%.3f scripted=0x%x userCtrl=%d\n",
+				changed ? " *" : "  ",
+				TheGameLogic ? (Int)TheGameLogic->getFrame() : -1,
+				m_pos.x, m_pos.y, m_angle * r2d, m_pitch * r2d, m_zoom,
+				(unsigned)m_scriptedState, (Int)m_isUserControlled);
+			fflush(stderr);
+			s_prevScripted = m_scriptedState;
+			s_prevUser = (Int)m_isUserControlled;
+		}
+	}
 
 	Region3D axisAlignedRegion;
 	getAxisAlignedViewRegion(axisAlignedRegion);
@@ -2171,6 +2201,13 @@ void W3DView::forceRedraw()
 //-------------------------------------------------------------------------------------------------
 void W3DView::setAngle( Real radians )
 {
+	{
+		// Retro42 diag (GENERALSX_CAMLOG=1)
+		static const Bool s_camLog = (getenv("GENERALSX_CAMLOG") != nullptr);
+		if (s_camLog)
+			fprintf(stderr, "[CAMLOG] >>setAngle f%d ang=%.1f (was %.1f)\n",
+				TheGameLogic ? (Int)TheGameLogic->getFrame() : -1, radians * 57.29578f, m_angle * 57.29578f), fflush(stderr);
+	}
 	View::setAngle( radians );
 
 	stopDoingScriptedCamera();
@@ -2245,8 +2282,13 @@ void W3DView::setCameraHeightAboveGroundLimitsToDefault(Real heightScale)
 		aspectRatioScale = fabs(( 1 - ( baseAspectRatio - currentAspectRatio) ));
 	}
 
-	m_maxHeightAboveGround = TheGlobalData->m_maxCameraHeight * aspectRatioScale * heightScale;
-	m_minHeightAboveGround = TheGlobalData->m_minCameraHeight * aspectRatioScale;
+	// Retro42: the shell-map menu keeps the designed stock framing; the player's camera
+	// preferences apply to real games only (user call).
+	const Bool inShell = TheGameLogic && TheGameLogic->isInShellGame();
+	const Real maxCam = inShell ? TheGlobalData->m_stockMaxCameraHeight : TheGlobalData->m_maxCameraHeight;
+	const Real minCam = inShell ? TheGlobalData->m_stockMinCameraHeight : TheGlobalData->m_minCameraHeight;
+	m_maxHeightAboveGround = maxCam * aspectRatioScale * heightScale;
+	m_minHeightAboveGround = minCam * aspectRatioScale;
 
 	if (m_minHeightAboveGround > m_maxHeightAboveGround)
 		m_maxHeightAboveGround = m_minHeightAboveGround;
@@ -2259,7 +2301,7 @@ void W3DView::setDefaultView(Real pitch, Real angle, Real maxHeight)
 	// MDC - we no longer want to rotate maps (design made all of them right to begin with)
 	//	m_defaultAngle = angle * M_PI/180.0f;
 	setDefaultPitch(pitch);
-	m_maxHeightAboveGround = TheGlobalData->m_maxCameraHeight*maxHeight;
+	m_maxHeightAboveGround = ((TheGameLogic && TheGameLogic->isInShellGame()) ? TheGlobalData->m_stockMaxCameraHeight : TheGlobalData->m_maxCameraHeight) * maxHeight;
 	if (m_minHeightAboveGround > m_maxHeightAboveGround)
 		m_maxHeightAboveGround = m_minHeightAboveGround;
 }
@@ -2628,6 +2670,13 @@ void W3DView::screenToTerrain( const ICoord2D *screen, Coord3D *world )
 //-------------------------------------------------------------------------------------------------
 void W3DView::lookAt( const Coord3D *o )
 {
+	{
+		// Retro42 diag (GENERALSX_CAMLOG=1)
+		static const Bool s_camLog = (getenv("GENERALSX_CAMLOG") != nullptr);
+		if (s_camLog)
+			fprintf(stderr, "[CAMLOG] >>lookAt  f%d target(%.1f,%.1f) fromPos(%.1f,%.1f) ang=%.1f\n",
+				TheGameLogic ? (Int)TheGameLogic->getFrame() : -1, o->x, o->y, m_pos.x, m_pos.y, m_angle * 57.29578f), fflush(stderr);
+	}
 	Coord3D pos = *o;
 
 // no, don't call the super-lookAt, since it will munge our coords
@@ -2677,6 +2726,21 @@ void W3DView::lookAt( const Coord3D *o )
 
 	removeScriptedState(Scripted_Rotate | Scripted_CameraLock | Scripted_MoveOnWaypointPath);
 	m_CameraArrivedAtWaypointOnPathFlag = false;
+
+	// Retro42: challenge intro->gameplay camera handoff. The intro cinematic ends by repositioning the
+	// camera to the player base via this lookAt while a non-default yaw is still latched (cinematic angle);
+	// the game only resets the yaw ~13 frames later, so the base renders "from the wrong side" for a split
+	// second. Snap the yaw to default HERE, on the same frame as the reposition, so the correct gameplay
+	// view appears immediately. Scoped tight: only in a challenge game (armed in GameLogic::startNewGame),
+	// only after the intro cinematic actually ran (state 2), only while the player isn't in control, and
+	// only once. GENERALSX_NOCAMHANDOFF disables it for A/B.
+	if (m_introHandoffState == 2 && !m_isUserControlled)
+	{
+		static const Bool s_noHandoff = (getenv("GENERALSX_NOCAMHANDOFF") != nullptr);
+		if (!s_noHandoff)
+			setAngleToDefault();
+		m_introHandoffState = 0;
+	}
 
 	m_recalcCamera = true;
 }
@@ -3450,6 +3514,14 @@ void W3DView::stopDoingScriptedCamera()
 }
 
 // ------------------------------------------------------------------------------------------------
+// Retro42: arm the challenge intro->gameplay camera handoff (see the m_introHandoffState note in the
+// header and the reset in lookAt()). Called from GameLogic::startNewGame for challenge games only.
+void W3DView::armIntroCameraHandoff()
+{
+	m_introHandoffState = 1;
+}
+
+// ------------------------------------------------------------------------------------------------
 Bool W3DView::hasScriptedState(ScriptedState state) const
 {
 	return (m_scriptedState & state) != 0;
@@ -3727,32 +3799,170 @@ void W3DView::Add_Camera_Shake (const Coord3D & position,float radius,float dura
 	CameraShakerSystem.Add_Camera_Shake(vpos,radius,duration,power);
 }
 
+// Retro42: size the terrain draw window from the camera's actual ground footprint instead of the
+// binary 37-degree pitch threshold. The legacy rule ignored camera height and FOV, so a raised
+// MaxCameraHeight (Camera Settings menu) could outgrow the NORMAL-size window — undrawn black
+// wedges at the screen edges — and any pitch sweep across 37 degrees flapped the window between
+// its two sizes (each flip = VB realloc + shroud reset + full re-tessellation).
+//
+// The requirement is the diameter of the four frustum-corner ground hits, which makes it invariant
+// under camera yaw (no resizes while rotating). The hits are pre-scaled about the pivot as if the
+// camera were at the configured max zoom-out, so wheel zoom never resizes either — the window only
+// responds to pitch and settings changes, quantized to vertex-buffer-tile steps with immediate grow
+// and delayed shrink.
+Int W3DView::calcTerrainWindowCells(Real terrainScale)
+{
+	static const Bool s_camWinLog = (getenv("GENERALSX_CAMWINLOG") != nullptr);
+	static const Int s_capOverride = getenv("GENERALSX_CAMWINCAP") ? atoi(getenv("GENERALSX_CAMWINCAP")) : 0;
+	const Int MARGIN_CELLS = 8;					// covers centering slop in updateCenter's two algorithms
+	const Int STEP_CELLS = VERTEX_BUFFER_TILE_LENGTH;	// resize granularity, aligned to VB tiles
+	const Int SHRINK_DELAY_FRAMES = 60;			// requirement must hold this long before the window shrinks
+
+	const Int floorCells = static_cast<Int>(WorldHeightMap::NORMAL_DRAW_WIDTH * terrainScale);
+	const Int capCells = (s_capOverride > 0) ? s_capOverride
+		: static_cast<Int>(WorldHeightMap::LOW_ANGLE_DRAW_WIDTH * terrainScale);
+
+	// Ray setup mirrors HeightMapRenderObjClass::updateCenter's accurate path: cast the four
+	// frustum corner rays from the real camera (captures FOV, aspect and FXPitch for free) to the
+	// plane at the terrain's minimum height. Rays at or above the horizon get capped at a finite
+	// slant so near-horizon pitches produce a bounded (cap-clamped) requirement.
+	const Real planeZ = TheTerrainRenderObject->getMinHeight();
+	const Matrix3D &cameraMatrix = m_3DCamera->Get_Transform();
+	const Vector3 cameraLoc = m_3DCamera->Get_Position();
+	const ViewportClass &viewport = m_3DCamera->Get_Viewport();
+	Vector2 vpMin, vpMax;
+	m_3DCamera->Get_View_Plane(vpMin, vpMax);
+	const Real xscale = vpMax.X - vpMin.X;
+	const Real yscale = vpMax.Y - vpMin.Y;
+	const Real zmod = -1.0f;	// view plane distance is always 1.0 from the camera
+	const Real rayCap = 2.0f * capCells * MAP_XY_FACTOR;
+
+	// Zoom-invariance: scale the ground hits about the pivot by the height ratio to the configured
+	// max zoom-out (exact for a plane by similar triangles — zooming moves the camera along fixed
+	// rays away from the pivot).
+	const Real camAbovePlane = std::max(cameraLoc.Z - planeZ, 1.0f);
+	const Real extraZoomOut = std::max(m_maxHeightAboveGround - m_currentHeightAboveGround, 0.0f);
+	const Real zoomOutScale = std::min(1.0f + extraZoomOut / camAbovePlane, 4.0f);
+
+	Vector2 hits[4];
+	Int numHits = 0;
+	for (Int i = 0; i < 2; i++)
+	{
+		for (Int j = 0; j < 2; j++)
+		{
+			const Real xmod = (-i + 0.5f + viewport.Min.X) * zmod * xscale;
+			const Real ymod = (j - 0.5f - viewport.Min.Y) * zmod * yscale;
+			Vector3 dir(
+				zmod * cameraMatrix[0][2] + xmod * cameraMatrix[0][0] + ymod * cameraMatrix[0][1],
+				zmod * cameraMatrix[1][2] + xmod * cameraMatrix[1][0] + ymod * cameraMatrix[1][1],
+				zmod * cameraMatrix[2][2] + xmod * cameraMatrix[2][0] + ymod * cameraMatrix[2][1]);
+			dir.Normalize();
+
+			Real t = rayCap;
+			if (dir.Z < -0.001f)
+			{
+				const Real tPlane = (planeZ - cameraLoc.Z) / dir.Z;
+				if (tPlane > 0.0f && tPlane < rayCap)
+					t = tPlane;
+			}
+			hits[numHits].X = m_pos.x + (cameraLoc.X + dir.X * t - m_pos.x) * zoomOutScale;
+			hits[numHits].Y = m_pos.y + (cameraLoc.Y + dir.Y * t - m_pos.y) * zoomOutScale;
+			numHits++;
+		}
+	}
+
+	Real diameterSqr = 0.0f;
+	for (Int a = 0; a < numHits; a++)
+	{
+		for (Int b = a + 1; b < numHits; b++)
+		{
+			const Real dx = hits[a].X - hits[b].X;
+			const Real dy = hits[a].Y - hits[b].Y;
+			diameterSqr = std::max(diameterSqr, dx * dx + dy * dy);
+		}
+	}
+
+	const Int reqCells = static_cast<Int>(ceilf((sqrtf(diameterSqr) / MAP_XY_FACTOR + MARGIN_CELLS) * terrainScale));
+	Int desired;
+	if (reqCells <= floorCells)
+		desired = floorCells;	// exact legacy NORMAL-window parity at retail-default settings
+	else
+		desired = std::min(1 + STEP_CELLS * ((reqCells - 2) / STEP_CELLS + 1), capCells);
+
+	const Int previous = m_terrainWindowCells;
+	if (m_terrainWindowCells <= 0 || desired > m_terrainWindowCells)
+	{
+		m_terrainWindowCells = desired;	// grow immediately: the wedge would be visible this frame
+		m_terrainWindowShrinkFrames = 0;
+	}
+	else if (desired <= m_terrainWindowCells - STEP_CELLS)
+	{
+		if (++m_terrainWindowShrinkFrames >= SHRINK_DELAY_FRAMES)
+		{
+			m_terrainWindowCells = desired;
+			m_terrainWindowShrinkFrames = 0;
+		}
+	}
+	else
+	{
+		m_terrainWindowShrinkFrames = 0;
+	}
+
+	if (s_camWinLog && m_terrainWindowCells != previous)
+	{
+		fprintf(stderr, "[CAMWIN] f%d window %d -> %d (req=%d floor=%d cap=%d zoomOutScale=%.2f pitch=%.1f)\n",
+			TheGameLogic ? (Int)TheGameLogic->getFrame() : -1,
+			previous, m_terrainWindowCells, reqCells, floorCells, capCells,
+			zoomOutScale, asin(fabs(m_3DCamera->Get_Forward_Dir().Z)) * 57.29578f);
+		fflush(stderr);
+	}
+
+	return m_terrainWindowCells;
+}
+
 void W3DView::updateTerrain()
 {
 	DEBUG_ASSERTCRASH(TheTerrainRenderObject != nullptr, ("TheTerrainRenderObject is null"));
 
 	RefRenderObjListIterator *it = W3DDisplay::m_3DScene->createLightsIterator();
 	const Vector3 cameraPivot(m_pos.x, m_pos.y, m_pos.z);
-	const Real cameraPitch = asin(fabs(m_3DCamera->Get_Forward_Dir().Z));
+	static const Bool s_footprintWindow =
+		!(getenv("GENERALSX_CAMWIN") && atoi(getenv("GENERALSX_CAMWIN")) == 0);
+	const Real terrainScale = TheGlobalData->m_terrainDrawDistanceScale;
 	Int drawWidth;
 	Int drawHeight;
 
-	if (cameraPitch > ViewDefaultLowPitchRadians)
+	// Retro42: cinematic cameras (the shell-map menu and scripted sequences like the Challenge
+	// intros) sweep pitch and height far outside gameplay ranges; resizing the window mid-cinematic
+	// would hitch (VB realloc + shroud reset), so pin the large window while one is active
+	// (setTerrainDrawSize clamps to the map). Also fixes the "menu sides blink" (pinned window for shell-map/scripted cameras).
+	if ((TheGameLogic && TheGameLogic->isInShellGame()) || isDoingScriptedCamera())
 	{
-		drawWidth = WorldHeightMap::NORMAL_DRAW_WIDTH;
-		drawHeight = WorldHeightMap::NORMAL_DRAW_HEIGHT;
+		drawWidth = static_cast<Int>(WorldHeightMap::LOW_ANGLE_DRAW_WIDTH * terrainScale);
+		drawHeight = static_cast<Int>(WorldHeightMap::LOW_ANGLE_DRAW_HEIGHT * terrainScale);
+		m_terrainWindowCells = 0;	// recompute fresh when a gameplay camera returns
+		m_terrainWindowShrinkFrames = 0;
+	}
+	else if (s_footprintWindow)
+	{
+		drawWidth = drawHeight = calcTerrainWindowCells(terrainScale);
 	}
 	else
 	{
-		// TheSuperHackers @tweak xezon 31/12/2025 Increases visible terrain area when lowering the camera pitch.
-		// Note: The default camera pitch in Generals was 37.5, which we prefer to keep the normal draw size for.
-		drawWidth = WorldHeightMap::LOW_ANGLE_DRAW_WIDTH;
-		drawHeight = WorldHeightMap::LOW_ANGLE_DRAW_HEIGHT;
-	}
-
-	const Real terrainScale = TheGlobalData->m_terrainDrawDistanceScale;
-	if (terrainScale != 1.0f)
-	{
+		// Legacy sizing (GENERALSX_CAMWIN=0): binary pitch threshold, ignores camera height/FOV.
+		const Real cameraPitch = asin(fabs(m_3DCamera->Get_Forward_Dir().Z));
+		if (cameraPitch > ViewDefaultLowPitchRadians)
+		{
+			drawWidth = WorldHeightMap::NORMAL_DRAW_WIDTH;
+			drawHeight = WorldHeightMap::NORMAL_DRAW_HEIGHT;
+		}
+		else
+		{
+			// TheSuperHackers @tweak xezon 31/12/2025 Increases visible terrain area when lowering the camera pitch.
+			// Note: The default camera pitch in Generals was 37.5, which we prefer to keep the normal draw size for.
+			drawWidth = WorldHeightMap::LOW_ANGLE_DRAW_WIDTH;
+			drawHeight = WorldHeightMap::LOW_ANGLE_DRAW_HEIGHT;
+		}
 		drawWidth = static_cast<Int>(drawWidth * terrainScale);
 		drawHeight = static_cast<Int>(drawHeight * terrainScale);
 	}

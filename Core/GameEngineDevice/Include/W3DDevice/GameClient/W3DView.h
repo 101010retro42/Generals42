@@ -170,6 +170,7 @@ public:
 
 	virtual Bool isDoingScriptedCamera() override;
 	virtual void stopDoingScriptedCamera() override;
+	virtual void armIntroCameraHandoff() override;
 
 	virtual void setAngle( Real radians ) override;									///< Rotate the view around the vertical axis to the given angle (yaw)
 	virtual void setPitch( Real radians ) override;									///< Rotate the view around the horizontal axis to the given angle (pitch)
@@ -267,6 +268,13 @@ private:
 
 	ScriptedState m_scriptedState; ///< Flags for scripted camera movements. Use functions addScriptedState, removeScriptedState for write.
 
+	// Retro42: Generals'-Challenge intro->gameplay camera handoff state. The challenge map's intro
+	// cinematic ends by repositioning the camera to the player base via lookAt() while a non-default yaw is
+	// still latched; the yaw isn't reset until ~13 frames later, so the base renders "from the wrong side"
+	// for a split second. We snap the yaw to default AT that handoff lookAt instead. 0=off, 1=armed at
+	// challenge start, 2=intro cinematic camera has run (next non-user lookAt is the handoff).
+	Int m_introHandoffState;
+
 	TRotateCameraInfo m_rcInfo;
 	TPitchCameraInfo m_pcInfo;
 	TZoomCameraInfo m_zcInfo;
@@ -295,6 +303,9 @@ private:
 	Bool m_cameraAreaConstraintsValid; ///< If false, recalculates the camera area constraints in the next render update
 	Bool m_recalcCameraConstraintsAfterScrolling; ///< Recalculates the camera area constraints after the user has moved the camera
 	Bool m_recalcCamera; ///< Recalculates the camera transform in the next render update
+
+	Int m_terrainWindowCells; ///< Footprint-driven terrain draw window edge (cells); 0 = compute fresh next updateTerrain
+	Int m_terrainWindowShrinkFrames; ///< Consecutive updates the footprint requirement stayed a full step below the current window
 
 	Real getHeightAroundPos(Real x, Real y, Real terrainSampleSize = TERRAIN_SAMPLE_SIZE) const;
 	Real getCameraOffsetZ() const;
@@ -328,6 +339,7 @@ private:
 	void getAxisAlignedViewRegion(Region3D &axisAlignedRegion);	///< Find 3D Region enclosing all possible drawables.
 	void calcDeltaScroll(Coord2D &screenDelta);
 	void updateTerrain();
+	Int calcTerrainWindowCells(Real terrainScale); ///< terrain window edge from the camera's ground footprint (quantized, with hysteresis)
 
 	// (gth) C&C3 animation controlled camera feature
 	Bool				m_isCameraSlaved;

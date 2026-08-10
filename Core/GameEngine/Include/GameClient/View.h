@@ -180,6 +180,10 @@ public:
 
 	virtual Bool isDoingScriptedCamera() = 0;
 	virtual void stopDoingScriptedCamera() = 0;
+	// Retro42: arm the Generals'-Challenge intro->gameplay camera handoff (see W3DView::lookAt). Snaps the
+	// yaw to default at the intro's return-to-base lookAt so the base never renders at the leftover
+	// cinematic angle for a split second. No-op on non-tactical views.
+	virtual void armIntroCameraHandoff() {}
 
 	virtual void setAngle( Real radians );															///< Rotate the view around the vertical axis to the given angle (yaw)
 	virtual Real getAngle() { return m_angle; }										///< Return current camera angle

@@ -663,6 +663,16 @@ GlobalData::GlobalData()
 	m_bilinearTerrainTex = FALSE;
 	m_trilinearTerrainTex = FALSE;
 	m_multiPassTerrain = FALSE;
+	// Retro42 diag (GENERALSX_DBG_MULTIPASS=1): force the multi-PASS terrain path (retail uses the
+	// single-pass multi-stage path on capable hardware) — lets DXVK act as the oracle for the
+	// multipass blend semantics the RHI port is based on.
+	if (getenv("GENERALSX_DBG_MULTIPASS")) m_multiPassTerrain = TRUE;
+	// Retro42 diag (GENERALSX_DBG_3WAY_WHITE=1): draw 3-way blend tiles as untextured white (the engine's
+	// own debug mode) — shows whether the extra-blend GEOMETRY draws at all on the RHI.
+	if (getenv("GENERALSX_DBG_3WAY_WHITE")) m_use3WayTerrainBlends = 2;
+	// Retro42 diag (GENERALSX_DBG_NOSHROUD=1): disable fog-of-war/shroud -- makes ALL enemy units
+	// radar-eligible immediately (minimap blip debugging without needing scouted enemies).
+	if (getenv("GENERALSX_DBG_NOSHROUD")) m_shroudOn = FALSE;
 	m_adjustCliffTextures = FALSE;
 	m_stretchTerrain = FALSE;
 	m_useHalfHeightMap = FALSE;
@@ -869,6 +879,8 @@ GlobalData::GlobalData()
 #endif
 	m_minCameraHeight = 100.0f;
 	m_maxCameraHeight = 300.0f;
+	m_stockMinCameraHeight = 100.0f;
+	m_stockMaxCameraHeight = 300.0f;
 	m_terrainDrawDistanceScale = 1.0f;
 	m_terrainHeightAtEdgeOfMap = 0.0f;
 
@@ -1217,6 +1229,22 @@ void GlobalData::parseGameDataDefinition( INI* ini )
 	TheWritableGlobalData->m_clientRetaliationModeEnabled = optionPref.getRetaliationModeEnabled();
 	TheWritableGlobalData->m_doubleClickAttackMove = optionPref.getDoubleClickAttackMoveEnabled();
 	TheWritableGlobalData->m_keyboardScrollFactor = optionPref.getScrollFactor();
+	// Retro42: the Camera Settings (Extras) screen writes these to Options.ini but the
+	// startup path never applied them back — they reset to GameData.ini defaults on every
+	// launch. Apply them here alongside the other option prefs. (Getters fall back to the
+	// current global — i.e. the GameData.ini value — when the key is absent.)
+	// Retro42: keep the shipped clamps around first — the shell-map menu is framed with the
+	// stock values regardless of the player's camera preferences (see W3DView).
+	TheWritableGlobalData->m_stockMaxCameraHeight = TheWritableGlobalData->m_maxCameraHeight;
+	TheWritableGlobalData->m_stockMinCameraHeight = TheWritableGlobalData->m_minCameraHeight;
+	TheWritableGlobalData->m_maxCameraHeight = optionPref.getMaxCameraHeight();
+	TheWritableGlobalData->m_minCameraHeight = optionPref.getMinCameraHeight();
+	TheWritableGlobalData->m_cameraPitch = optionPref.getCameraPitch();
+	// Retro42: roomier start-of-match framing to go with the modern zoom range (stock 232 was
+	// authored for 800x600). Not preference-exposed — a fixed floor.
+	if (TheWritableGlobalData->m_cameraHeight < 280.0f)
+		TheWritableGlobalData->m_cameraHeight = 280.0f;
+	TheWritableGlobalData->m_terrainDrawDistanceScale = optionPref.getTerrainDrawDistanceScale();
 	TheWritableGlobalData->m_drawScrollAnchor = optionPref.getDrawScrollAnchor();
 	TheWritableGlobalData->m_moveScrollAnchor = optionPref.getMoveScrollAnchor();
 	TheWritableGlobalData->m_defaultIP = optionPref.getLANIPAddress();

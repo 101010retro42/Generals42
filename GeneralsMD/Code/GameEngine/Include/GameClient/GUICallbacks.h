@@ -54,6 +54,7 @@ extern WindowMsgHandledType SinglePlayerMenuInput( GameWindow *window, UnsignedI
 
 // Options Menu -----------------------------------------------------------------------------------
 extern void OptionsMenuInit( WindowLayout *layout, void *userData );
+extern void OptionsMenuSetPreference( const char *key, const AsciiString &value ); ///< overlay-save sync — see OptionsMenu.cpp
 extern void OptionsMenuUpdate( WindowLayout *layout, void *userData );
 extern void OptionsMenuShutdown( WindowLayout *layout, void *userData );
 extern WindowMsgHandledType OptionsMenuSystem( GameWindow *window, UnsignedInt msg, WindowMsgData mData1, WindowMsgData mData2 );

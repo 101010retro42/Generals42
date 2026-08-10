@@ -150,6 +150,11 @@ void W3DGadgetHorizontalSliderImageDraw( GameWindow *window,
 
 	SliderData *s = (SliderData *)window->winGetUserData();
 
+	// Retro42: a slider whose draw data leaves these slots as NoImage (null) must not
+	// crash the renderer — draw nothing instead (the crash class: hand-authored .wnd files).
+	if( fillSquare == nullptr || blankSquare == nullptr || s == nullptr )
+		return;
+
 	Real xMulti = INT_TO_REAL(TheDisplay->getWidth()) / DEFAULT_DISPLAY_WIDTH;
 
 	// figure out how many boxes we draw for this slider
@@ -178,7 +183,7 @@ void W3DGadgetHorizontalSliderImageDraw( GameWindow *window,
 	origin.x += blankness/2;
 
 	Int i;
-	if( BitIsSet( instData->getState(), WIN_STATE_HILITED ) )
+	if( highlightSquare && BitIsSet( instData->getState(), WIN_STATE_HILITED ) )
 	{
 		ICoord2D backgroundStart, backgroundEnd;
 		backgroundStart.y = origin.y + highlightOffset.y;

@@ -38,10 +38,16 @@
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/Gadget.h"
 #include "GameClient/GadgetSlider.h"
+#include "GameClient/GadgetCheckBox.h"
 #include "GameClient/GadgetPushButton.h"
+#include "GameClient/GadgetStaticText.h"
 #include "GameClient/KeyDefs.h"
+#include "GameClient/LookAtXlat.h"
 #include "GameClient/WindowLayout.h"
 #include "GameClient/Display.h"
+#include "GameClient/View.h"
+#include "GameLogic/GameLogic.h"
+#include "WWMath/wwmath.h"
 
 // Widget IDs and pointers
 static NameKeyType sliderMaxCameraHeightID = NAMEKEY_INVALID;
@@ -55,6 +61,7 @@ static GameWindow *sliderMinCameraHeight = nullptr;
 static GameWindow *sliderCameraPitch = nullptr;
 static GameWindow *sliderScrollSpeed = nullptr;
 static GameWindow *sliderDrawDistance = nullptr;
+static GameWindow *checkPitchDrag = nullptr;
 
 static OptionPreferences *pref = nullptr;
 
@@ -85,6 +92,35 @@ void ExtrasMenuInit(WindowLayout *layout, void *userData)
 	sliderScrollSpeed = TheWindowManager->winGetWindowFromId(nullptr, sliderScrollSpeedID);
 	sliderDrawDistance = TheWindowManager->winGetWindowFromId(nullptr, sliderDrawDistanceID);
 
+	// The .wnd loader treats TEXT fields as localization keys (missing ones render as
+	// "MISSING: ..."), so set our literal texts at runtime instead.
+	static const struct { const char *name; const WideChar *text; } s_texts[] = {
+		{ "ExtrasMenu.wnd:LabelTitle",            L"Camera Settings" },
+		{ "ExtrasMenu.wnd:LabelMaxCameraHeight",  L"Max Camera Height:" },
+		{ "ExtrasMenu.wnd:LabelMinCameraHeight",  L"Min Camera Height:" },
+		{ "ExtrasMenu.wnd:LabelCameraPitch",      L"Camera Pitch:" },
+		{ "ExtrasMenu.wnd:LabelScrollSpeed",      L"Scroll Speed:" },
+		{ "ExtrasMenu.wnd:LabelDrawDistance",     L"Terrain Draw Distance:" },
+		{ "ExtrasMenu.wnd:LabelPitchDrag",        L"MMB Pitch Drag:" },
+		{ "ExtrasMenu.wnd:ButtonDefaults",        L"Defaults" },
+		{ "ExtrasMenu.wnd:ButtonAccept",          L"Accept" },
+		{ "ExtrasMenu.wnd:ButtonBack",            L"Back" },
+	};
+	for (size_t i = 0; i < sizeof(s_texts) / sizeof(s_texts[0]); ++i) {
+		GameWindow *w = TheWindowManager->winGetWindowFromId(nullptr,
+			TheNameKeyGenerator->nameToKey(s_texts[i].name));
+		if (w) {
+			UnicodeString t;
+			t.set(s_texts[i].text);
+			if (BitIsSet(w->winGetStyle(), GWS_STATIC_TEXT))
+				GadgetStaticTextSetText(w, t);
+			else
+				w->winSetText(t);
+		}
+	}
+
+	if (pref)
+		delete pref;
 	pref = NEW OptionPreferences;
 
 	// Populate sliders from current settings
@@ -108,6 +144,11 @@ void ExtrasMenuInit(WindowLayout *layout, void *userData)
 		Int val = (Int)(pref->getTerrainDrawDistanceScale() * 100.0f);
 		GadgetSliderSetPosition(sliderDrawDistance, val);
 	}
+
+	checkPitchDrag = TheWindowManager->winGetWindowFromId(nullptr,
+		TheNameKeyGenerator->nameToKey("ExtrasMenu.wnd:CheckPitchDrag"));
+	if (checkPitchDrag)
+		GadgetCheckBoxSetChecked(checkPitchDrag, pref->getMiddleMousePitchDrag());
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -123,11 +164,26 @@ void ExtrasMenuShutdown(WindowLayout *layout, void *userData)
 	sliderCameraPitch = nullptr;
 	sliderScrollSpeed = nullptr;
 	sliderDrawDistance = nullptr;
+	checkPitchDrag = nullptr;
 
 	if (pref) {
 		delete pref;
 		pref = nullptr;
 	}
+
+	// Opened as an overlay owned by the options screen (NOT a shell screen — pushing
+	// onto the shell made the shell re-init the main menu on pop); the owner destroys us.
+}
+
+//-------------------------------------------------------------------------------------------------
+// Write a key into our pref AND the owning Options screen's live map. The options screen loaded
+// its own Options.ini snapshot when it opened, and UserPreferences::write() dumps the whole map —
+// without this sync its Accept would silently restore every value we just saved (user-visible as
+// "unchecked the box, came back, it's checked again").
+static void savePref(const char *key, const AsciiString &value)
+{
+	(*pref)[AsciiString(key)] = value;
+	OptionsMenuSetPreference(key, value);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -143,7 +199,7 @@ static void saveExtras()
 		TheWritableGlobalData->m_maxCameraHeight = (Real)val;
 		AsciiString prefString;
 		prefString.format("%d", val);
-		(*pref)["MaxCameraHeight"] = prefString;
+		savePref("MaxCameraHeight", prefString);
 	}
 
 	val = GadgetSliderGetPosition(sliderMinCameraHeight);
@@ -151,7 +207,7 @@ static void saveExtras()
 		TheWritableGlobalData->m_minCameraHeight = (Real)val;
 		AsciiString prefString;
 		prefString.format("%d", val);
-		(*pref)["MinCameraHeight"] = prefString;
+		savePref("MinCameraHeight", prefString);
 	}
 
 	val = GadgetSliderGetPosition(sliderCameraPitch);
@@ -159,7 +215,7 @@ static void saveExtras()
 		TheWritableGlobalData->m_cameraPitch = (Real)val;
 		AsciiString prefString;
 		prefString.format("%d", val);
-		(*pref)["CameraPitch"] = prefString;
+		savePref("CameraPitch", prefString);
 	}
 
 	val = GadgetSliderGetPosition(sliderScrollSpeed);
@@ -167,15 +223,44 @@ static void saveExtras()
 		TheWritableGlobalData->m_keyboardScrollFactor = val / 100.0f;
 		AsciiString prefString;
 		prefString.format("%d", val);
-		(*pref)["ScrollFactor"] = prefString;
+		savePref("ScrollFactor", prefString);
 	}
 
 	val = GadgetSliderGetPosition(sliderDrawDistance);
 	if (val > 0) {
-		TheWritableGlobalData->m_terrainDrawDistanceScale = val / 100.0f;
+		// stored as a FLOAT scale (1.0-2.0) — getTerrainDrawDistanceScale() clamps to that
+		// range, so storing the raw slider integer (100-200) would read back clamped to 2.0.
+		Real scale = val / 100.0f;
+		TheWritableGlobalData->m_terrainDrawDistanceScale = scale;
 		AsciiString prefString;
-		prefString.format("%d", val);
-		(*pref)["TerrainDrawDistanceScale"] = prefString;
+		prefString.format("%.2f", scale);
+		savePref("TerrainDrawDistanceScale", prefString);
+	}
+
+	if (checkPitchDrag) {
+		Bool pitchDragEnabled = GadgetCheckBoxIsChecked(checkPitchDrag);
+		{
+			static const bool s_uilog = getenv("GENERALSX_UILOG") != nullptr;
+			if (s_uilog)
+				fprintf(stderr, "UILOG: saveExtras pitchDrag checked=%d\n", (int)pitchDragEnabled);
+		}
+		savePref("MiddleMousePitchDrag", AsciiString(pitchDragEnabled ? "yes" : "no"));
+		// Live-apply to the input translator (it caches the pref at startup). Unlike the camera
+		// pushes below this is safe at the shell too — it only gates future MMB drags.
+		if (TheLookAtTranslator)
+			TheLookAtTranslator->setMiddleMousePitchDrag(pitchDragEnabled);
+	}
+
+	// Push the new camera limits/pitch into the LIVE view so the change is felt without
+	// starting a new match (the view caches these at init — View.cpp:99). The height-limit
+	// reset re-reads m_maxCameraHeight/m_minCameraHeight from the global we just set.
+	// ONLY in an actual game: at the main menu TheTacticalView is the SHELLMAP's scripted
+	// intro camera — forcing pitch/height there mangles the animated background.
+	if (TheTacticalView && TheGameLogic && TheGameLogic->isInGame()
+			&& !TheGameLogic->isInShellGame()) {
+		TheTacticalView->setCameraHeightAboveGroundLimitsToDefault();
+		TheTacticalView->setDefaultPitch(DEG_TO_RADF(TheWritableGlobalData->m_cameraPitch));
+		TheTacticalView->setPitchToDefault();
 	}
 }
 
@@ -192,6 +277,8 @@ static void setDefaults()
 		GadgetSliderSetPosition(sliderScrollSpeed, 100);
 	if (sliderDrawDistance)
 		GadgetSliderSetPosition(sliderDrawDistance, 105);
+	if (checkPitchDrag)
+		GadgetCheckBoxSetChecked(checkPitchDrag, TRUE);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -201,7 +288,6 @@ WindowMsgHandledType ExtrasMenuSystem(GameWindow *window, UnsignedInt msg,
 	static NameKeyType buttonBack = NAMEKEY_INVALID;
 	static NameKeyType buttonDefaults = NAMEKEY_INVALID;
 	static NameKeyType buttonAccept = NAMEKEY_INVALID;
-
 	switch (msg) {
 
 		case GWM_CREATE:
@@ -227,19 +313,27 @@ WindowMsgHandledType ExtrasMenuSystem(GameWindow *window, UnsignedInt msg,
 			GameWindow *control = (GameWindow *)mData1;
 			Int controlID = control->winGetWindowId();
 
+			{
+				static const bool s_uilog = getenv("GENERALSX_UILOG") != nullptr;
+				if (s_uilog)
+					fprintf(stderr, "UILOG: ExtrasMenuSystem GBM_SELECTED id=%d (back=%d defaults=%d accept=%d)\n",
+						controlID, (int)buttonBack, (int)buttonDefaults, (int)buttonAccept);
+			}
+
 			if (controlID == buttonBack) {
-				TheShell->pop();
+				window->winHide(TRUE);
 			}
 			else if (controlID == buttonAccept) {
 				saveExtras();
 				if (pref) {
 					pref->write();
 				}
-				TheShell->pop();
+				window->winHide(TRUE);
 			}
 			else if (controlID == buttonDefaults) {
 				setDefaults();
 			}
+			// the pitch-drag CHECKBOX toggles its own state; read at Accept
 			break;
 		}
 
@@ -256,6 +350,22 @@ WindowMsgHandledType ExtrasMenuInput(GameWindow *window, UnsignedInt msg,
 {
 	switch (msg) {
 
+		// modal: clicks that miss the panel's controls land on the full-screen parent —
+		// swallow them so they can't reach the options screen underneath
+		case GWM_LEFT_DOWN:
+		case GWM_LEFT_UP:
+		{
+			static const bool s_uilog = getenv("GENERALSX_UILOG") != nullptr;
+			if (s_uilog)
+				fprintf(stderr, "UILOG: ExtrasMenuInput swallow msg=%x pos=%d,%d\n", msg,
+					(int)(mData1 & 0xffff), (int)((mData1 >> 16) & 0xffff));
+		}
+		case GWM_LEFT_DRAG:
+		case GWM_LEFT_DOUBLE_CLICK:
+		case GWM_RIGHT_DOWN:
+		case GWM_RIGHT_UP:
+			return MSG_HANDLED;
+
 		case GWM_CHAR:
 		{
 			UnsignedByte key = mData1;
@@ -266,7 +376,7 @@ WindowMsgHandledType ExtrasMenuInput(GameWindow *window, UnsignedInt msg,
 				case KEY_ESC:
 				{
 					if (BitIsSet(state, KEY_STATE_UP)) {
-						TheShell->pop();
+						window->winHide(TRUE);
 					}
 					return MSG_HANDLED;
 				}

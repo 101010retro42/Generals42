@@ -360,6 +360,19 @@ ScreenEdgeScrollMode OptionPreferences::getScreenEdgeScrollMode() const
 	return mode;
 }
 
+// Retro42: MMB drag pitches as well as rotates (modern-RTS orbit). Default ON.
+Bool OptionPreferences::getMiddleMousePitchDrag() const
+{
+	OptionPreferences::const_iterator it = find("MiddleMousePitchDrag");
+	if (it == end())
+		return TRUE;
+
+	if (stricmp(it->second.str(), "yes") == 0)
+		return TRUE;
+
+	return FALSE;
+}
+
 Bool OptionPreferences::usesSystemMapDir()
 {
 	OptionPreferences::const_iterator it = find("UseSystemMapDir");
@@ -419,11 +432,11 @@ Int OptionPreferences::getIdealStaticGameDetail()
 
 Int OptionPreferences::getStaticGameDetail()
 {
-	OptionPreferences::const_iterator it = find("StaticGameLOD");
-	if (it == end())
-		return TheGameLODManager->getStaticLODLevel();
-
-	return TheGameLODManager->getStaticGameLODIndex(it->second);
+	// Retro42: quality is not selectable in this port — every machine that runs it maxes the
+	// 2003 detail system, so the answer is always VeryHigh (saved lower values are ignored,
+	// which also heals profiles written before this decision). The options combo is greyed
+	// out; full removal of the selector is planned.
+	return STATIC_GAME_LOD_VERY_HIGH;
 }
 
 Bool OptionPreferences::getSendDelay()
@@ -880,7 +893,7 @@ Real OptionPreferences::getMaxCameraHeight() const
 {
 	OptionPreferences::const_iterator it = find("MaxCameraHeight");
 	if (it == end())
-		return TheGlobalData->m_maxCameraHeight;
+		return 500.0f;   // Retro42: modern default (play-tested); stock GameData.ini ships 310
 
 	Real val = (Real)atof(it->second.str());
 	if (val < 100.0f)
@@ -894,7 +907,7 @@ Real OptionPreferences::getMinCameraHeight() const
 {
 	OptionPreferences::const_iterator it = find("MinCameraHeight");
 	if (it == end())
-		return TheGlobalData->m_minCameraHeight;
+		return 100.0f;   // Retro42: modern default (play-tested); stock GameData.ini ships 120
 
 	Real val = (Real)atof(it->second.str());
 	if (val < 50.0f)
@@ -925,6 +938,12 @@ Real OptionPreferences::getTerrainDrawDistanceScale() const
 		return TheGlobalData->m_terrainDrawDistanceScale;
 
 	Real val = (Real)atof(it->second.str());
+	// Legacy Options.ini stored this as a raw percent slider value ("105" meaning 1.05x); the
+	// new format stores the scale directly ("1.05"). A stale legacy value would clamp to the
+	// 2.0 maximum below — doubling the terrain draw window (and with it the shoreline pass's
+	// tile count, ~10x on big water maps). Treat anything above the legal maximum as percent.
+	if (val > 2.0f)
+		val = val / 100.0f;
 	if (val < 1.0f)
 		val = 1.0f;
 	if (val > 2.0f)

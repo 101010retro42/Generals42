@@ -114,6 +114,13 @@ void LookAtTranslator::stopScrolling()
 //-----------------------------------------------------------------------------
 Bool LookAtTranslator::canScrollAtScreenEdge() const
 {
+	// Retro42 DIAG: pin the camera for deterministic capture. In a headless/captured run the cursor sits
+	// at a screen corner and edge-scrolls the map every frame, so a frame-N screenshot lands on a different
+	// view each run. GENERALSX_NO_EDGESCROLL=1 disables edge scrolling so the camera stays at the saved spot.
+	static const bool s_noEdgeScroll = getenv("GENERALSX_NO_EDGESCROLL") != nullptr;
+	if (s_noEdgeScroll)
+		return false;
+
 	if (!TheMouse->isCursorCaptured())
 		return false;
 
@@ -149,6 +156,14 @@ LookAtTranslator::LookAtTranslator() :
 
 	OptionPreferences prefs;
 	m_screenEdgeScrollMode = prefs.getScreenEdgeScrollMode();
+
+	// Retro42: MMB drag pitches as well as rotates (modern-RTS orbit). Persisted via the
+	// Camera Settings menu (Options.ini MiddleMousePitchDrag, default on); GENERALSX_MMBPITCH=0/1
+	// overrides the saved setting for A/B feel testing.
+	if (const char* env = getenv("GENERALSX_MMBPITCH"))
+		m_mmbPitchDragEnabled = (atoi(env) != 0);
+	else
+		m_mmbPitchDragEnabled = prefs.getMiddleMousePitchDrag();
 
 	DEBUG_ASSERTCRASH(!TheLookAtTranslator, ("Already have a LookAtTranslator - why do you need two?"));
 	TheLookAtTranslator = this;
@@ -283,11 +298,23 @@ GameMessageDisposition LookAtTranslator::translateGameMessage(const GameMessage 
 		//-----------------------------------------------------------------------------
 		case GameMessage::MSG_RAW_MOUSE_MIDDLE_BUTTON_DOWN:
 		{
+			// Retro42: never grab the shell-map menu camera. Its look is set once by script and
+			// then parked in user-control mode, so an MMB drag over the menu BACKGROUND (no window
+			// consumes raw mouse there) would rotate/pitch the vista and nothing ever restores it.
+			// Pre-existing loophole with rotate; trivial to hit once MMB also pitches.
+			if (TheGameLogic && TheGameLogic->isInShellGame())
+				break;
+
 			const UnsignedInt now = timeGetTime();
 			m_lastMouseMoveTimeMsec = now;
 			m_middleButtonDownTimeMsec = now;
 
 			m_isRotating = true;
+			// Retro42: modern-RTS orbit — mouse up/down pitches while MMB is held (the drag block
+			// below predates this and was only reachable via a debug keybind). Quick-click home
+			// reset is unaffected (didMove counts dy).
+			if (m_mmbPitchDragEnabled)
+				m_isPitching = true;
 			m_anchor = msg->getArgument( 0 )->pixel;
 			m_anchorAngle = TheTacticalView->getAngle();
 			m_originalAnchor = msg->getArgument( 0 )->pixel;
@@ -305,15 +332,21 @@ GameMessageDisposition LookAtTranslator::translateGameMessage(const GameMessage 
 			const UnsignedInt PIXEL_OFFSET = 5;
 
 			m_isRotating = false;
+			m_isPitching = false;
 			Int dx = m_currentPos.x-m_originalAnchor.x;
 			if (dx<0) dx = -dx;
 			Int dy = m_currentPos.y-m_originalAnchor.y;
+			// Retro42 @bugfix: dy was compared signed, so a purely upward drag never counted as
+			// movement and could fire the home reset. Matters now that MMB drags are vertical.
+			if (dy<0) dy = -dy;
 			Bool didMove = dx>PIXEL_OFFSET || dy>PIXEL_OFFSET;
 
 			const UnsignedInt elapsedMsec = now - m_middleButtonDownTimeMsec;
 
 			// if middle button is "clicked", reset to "home" orientation
-			if (!didMove && elapsedMsec < CLICK_DURATION_MSEC)
+			// (not at the shell menu — see MIDDLE_BUTTON_DOWN; a stray reset would move the vista)
+			if (!didMove && elapsedMsec < CLICK_DURATION_MSEC
+					&& !(TheGameLogic && TheGameLogic->isInShellGame()))
 			{
 				TheTacticalView->userResetPivotToGround();
 				TheTacticalView->userSetAngleToDefault();
@@ -360,6 +393,22 @@ GameMessageDisposition LookAtTranslator::translateGameMessage(const GameMessage 
 				}
 			}
 
+			// rotate the view up/down
+			// Retro42: must run BEFORE the yaw block — both re-anchor m_anchor, and this one
+			// needs the previous move's y. Incremental (not anchor-absolute like yaw) on purpose:
+			// at the pitch clamps an absolute mapping would leave a dead zone until the mouse
+			// backtracked past the clamp point; incremental re-anchoring reverses instantly.
+			if (m_isPitching)
+			{
+				static const Real s_pitchScale = getenv("GENERALSX_MMBPITCH_SCALE")
+					? (Real)atof(getenv("GENERALSX_MMBPITCH_SCALE")) : 0.01f;
+				static const Real s_pitchSign =
+					(getenv("GENERALSX_MMBPITCH_INVERT") && atoi(getenv("GENERALSX_MMBPITCH_INVERT")) != 0) ? -1.0f : 1.0f;
+				const Real angle = s_pitchSign * s_pitchScale * (m_currentPos.y - m_anchor.y);
+				TheTacticalView->userSetPitch( TheTacticalView->getPitch() - angle );
+				m_anchor = msg->getArgument( 0 )->pixel;
+			}
+
 			// rotate the view
 			if (m_isRotating)
 			{
@@ -376,15 +425,6 @@ GameMessageDisposition LookAtTranslator::translateGameMessage(const GameMessage 
 				}
 
 				TheTacticalView->userSetAngle(targetAngle);
-				m_anchor = msg->getArgument( 0 )->pixel;
-			}
-
-			// rotate the view up/down
-			if (m_isPitching)
-			{
-				constexpr const Real Scale = 0.01f;
-				const Real angle = Scale * (m_currentPos.y - m_anchor.y);
-				TheTacticalView->userSetPitch( TheTacticalView->getPitch() - angle );
 				m_anchor = msg->getArgument( 0 )->pixel;
 			}
 
