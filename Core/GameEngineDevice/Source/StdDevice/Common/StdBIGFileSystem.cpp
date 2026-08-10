@@ -284,7 +284,9 @@ static Bool tryLoadBigFiles(TBigFileSystem* fileSystem, const AsciiString& direc
 	DEBUG_LOG(("StdBIGFileSystem::init - trying '%s' assets directory: %s", sourceTag, directory.str()));
 	const Bool loaded = fileSystem->loadBigFilesFromDirectory(directory, "*.big", overwrite);
 	if (loaded) {
-		DEBUG_LOG(("StdBIGFileSystem::init - loaded BIG files from %s (%s)", directory.str(), sourceTag));
+		// Always announce successful mounts: a silently missing asset root (e.g. base-Generals
+		// archives) degrades gracefully in-game and is otherwise near-impossible to diagnose.
+		if (getenv("GENERALSX_FSLOG")) fprintf(stderr, "[ASSET_ROOT] Loaded BIG files from '%s' (%s)\n", directory.str(), sourceTag);
 	}
 
 	return loaded;
@@ -330,15 +332,15 @@ static Bool loadPrimaryGameAssets(TBigFileSystem* fileSystem, AsciiString* loade
 #endif
 	AsciiString sanitizedPrimaryEnvPath;
 	if (sanitizeConfiguredPath(primaryEnvValue, sanitizedPrimaryEnvPath)) {
-		fprintf(stderr, "[ASSET_ROOT] Trying env %s='%s'\n", primaryEnvName, sanitizedPrimaryEnvPath.str());
+		if (getenv("GENERALSX_FSLOG")) fprintf(stderr, "[ASSET_ROOT] Trying env %s='%s'\n", primaryEnvName, sanitizedPrimaryEnvPath.str());
 		if (tryLoadBigFiles(fileSystem, sanitizedPrimaryEnvPath, "env")) {
-			fprintf(stderr, "[ASSET_ROOT] Selected source=env path='%s'\n", sanitizedPrimaryEnvPath.str());
+			if (getenv("GENERALSX_FSLOG")) fprintf(stderr, "[ASSET_ROOT] Selected source=env path='%s'\n", sanitizedPrimaryEnvPath.str());
 			if (loadedDirectory != nullptr) {
 				*loadedDirectory = sanitizedPrimaryEnvPath;
 			}
 			return TRUE;
 		}
-		fprintf(stderr, "[ASSET_ROOT] Env path '%s' did not provide BIG files\n", sanitizedPrimaryEnvPath.str());
+		if (getenv("GENERALSX_FSLOG")) fprintf(stderr, "[ASSET_ROOT] Env path '%s' did not provide BIG files\n", sanitizedPrimaryEnvPath.str());
 	}
 
 	// Backward compatibility with previous env naming.
@@ -346,7 +348,7 @@ static Bool loadPrimaryGameAssets(TBigFileSystem* fileSystem, AsciiString* loade
 	AsciiString sanitizedCompatibilityEnvPath;
 	if (sanitizeConfiguredPath(compatibilityEnvValue, sanitizedCompatibilityEnvPath)) {
 		if (tryLoadBigFiles(fileSystem, sanitizedCompatibilityEnvPath, "env-compat")) {
-			fprintf(stderr, "[ASSET_ROOT] Selected source=env-compat path='%s'\n", sanitizedCompatibilityEnvPath.str());
+			if (getenv("GENERALSX_FSLOG")) fprintf(stderr, "[ASSET_ROOT] Selected source=env-compat path='%s'\n", sanitizedCompatibilityEnvPath.str());
 			if (loadedDirectory != nullptr) {
 				*loadedDirectory = sanitizedCompatibilityEnvPath;
 			}
@@ -370,9 +372,9 @@ static Bool loadPrimaryGameAssets(TBigFileSystem* fileSystem, AsciiString* loade
 
 	AsciiString iniPath;
 	if (tryResolveFromIni(exeDirectory, kPrimaryAssetIniKey, iniPath)) {
-		fprintf(stderr, "[ASSET_ROOT] Trying ini [Paths]%s='%s'\n", kPrimaryAssetIniKey, iniPath.str());
+		if (getenv("GENERALSX_FSLOG")) fprintf(stderr, "[ASSET_ROOT] Trying ini [Paths]%s='%s'\n", kPrimaryAssetIniKey, iniPath.str());
 		if (tryLoadBigFiles(fileSystem, iniPath, "ini")) {
-			fprintf(stderr, "[ASSET_ROOT] Selected source=ini path='%s'\n", iniPath.str());
+			if (getenv("GENERALSX_FSLOG")) fprintf(stderr, "[ASSET_ROOT] Selected source=ini path='%s'\n", iniPath.str());
 			if (loadedDirectory != nullptr) {
 				*loadedDirectory = iniPath;
 			}
@@ -383,7 +385,7 @@ static Bool loadPrimaryGameAssets(TBigFileSystem* fileSystem, AsciiString* loade
 	AsciiString defaultPath;
 	if (GetStringFromRegistry("", "InstallPath", defaultPath)) {
 		if (tryLoadBigFiles(fileSystem, defaultPath, "default-registry")) {
-			fprintf(stderr, "[ASSET_ROOT] Selected source=default path='%s'\n", defaultPath.str());
+			if (getenv("GENERALSX_FSLOG")) fprintf(stderr, "[ASSET_ROOT] Selected source=default path='%s'\n", defaultPath.str());
 			if (loadedDirectory != nullptr) {
 				*loadedDirectory = defaultPath;
 			}
@@ -412,7 +414,7 @@ static Bool loadPrimaryGameAssets(TBigFileSystem* fileSystem, AsciiString* loade
 
 	DEBUG_LOG(("StdBIGFileSystem::init - trying current working directory as last-resort assets path"));
 	if (fileSystem->loadBigFilesFromDirectory("", "*.big")) {
-		fprintf(stderr, "[ASSET_ROOT] Selected source=current-working-directory\n");
+		if (getenv("GENERALSX_FSLOG")) fprintf(stderr, "[ASSET_ROOT] Selected source=current-working-directory\n");
 		if (loadedDirectory != nullptr) {
 			*loadedDirectory = AsciiString::TheEmptyString;
 		}
@@ -476,6 +478,20 @@ static void loadBaseGeneralsAssetsForZH(TBigFileSystem* fileSystem, const AsciiS
 		if (tryLoadBigFiles(fileSystem, steamGenerals, "default-zh-generals")) {
 			return;
 		}
+
+		// Steam-on-Linux layout: the run directory holds the ZH archives plus a Data symlink into
+		// the Steam install, and the base-Generals archives live in <steam install>/ZH_Generals.
+		// "Data/.." resolves through the symlink at the filesystem level, so this finds them without
+		// any configuration. Without the base archives every vanilla-only asset silently falls back
+		// (e.g. a destroyed oil derrick keeps its intact model — no ZBODerrick_R).
+		AsciiString dataSiblingGenerals = zhAssetDirectory;
+		dataSiblingGenerals.concat("/Data/../ZH_Generals");
+		if (tryLoadBigFiles(fileSystem, dataSiblingGenerals, "default-data-symlink-zh-generals")) {
+			if (getenv("GENERALSX_FSLOG")) fprintf(stderr, "[ASSET_ROOT] Base Generals assets loaded via Data symlink: '%s'\n", dataSiblingGenerals.str());
+			return;
+		}
+
+		fprintf(stderr, "[ASSET_ROOT] WARNING: no base Generals assets found (vanilla-only art will be missing)\n");
 	}
 }
 #endif

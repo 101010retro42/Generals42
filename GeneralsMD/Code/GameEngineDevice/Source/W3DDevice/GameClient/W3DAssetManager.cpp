@@ -44,6 +44,8 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include <always.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include "W3DDevice/GameClient/W3DAssetManager.h"
 #include "proto.h"
 #include "rendobj.h"
@@ -659,43 +661,39 @@ TextureClass * W3DAssetManager::Recolor_Texture_One_Time(TextureClass *texture, 
 	if (!texture->Is_Initialized())
 		TextureLoader::Request_Foreground_Loading(texture);
 
-	SurfaceClass::SurfaceDescription desc;
-	SurfaceClass *newsurf, *oldsurf;
-	texture->Get_Level_Description(desc);
+	// Retro42: the live texture is uploaded compressed with no CPU readback, so the surface
+	// copy below can't read source pixels (and DXT formats report bpp 0 -> the skip path). Decode the
+	// source file fresh into a CPU A8R8G8B8 surface, recolor THAT, and build the texture from it. The
+	// name[3] key selects the remap mode exactly like the D3D path ('D' = palette in top row, 'A' =
+	// alpha house-color mask, e.g. the zhca_* faction emblems).
+	// Vulkan-only: decode the source file into a CPU surface, recolor it, build the texture.
+	{
+		SurfaceClass* srcsurf = TextureLoader::Load_CPU_Surface(texture->Get_Full_Path());
+		if (!srcsurf)
+			return nullptr;
 
-	Int psize;
-	psize=Get_Bytes_Per_Pixel(desc.Format);
-	DEBUG_ASSERTCRASH( psize == 2 || psize == 4, ("Can't Recolor Texture %s", name) );
+		if (*(name+3) == 'D' || *(name+3) == 'd')
+			Remap_Palette(srcsurf, color, true, false);
+		else if (*(name+3) == 'A' || *(name+3) == 'a')
+			Remap_Palette(srcsurf, color, false, true);
 
-	oldsurf=texture->Get_Surface_Level();
+		TextureClass* newtex = NEW_REF(TextureClass, (srcsurf, MIP_LEVELS_1));
+		newtex->Get_Filter().Set_Mag_Filter(texture->Get_Filter().Get_Mag_Filter());
+		newtex->Get_Filter().Set_Min_Filter(texture->Get_Filter().Get_Min_Filter());
+		newtex->Get_Filter().Set_Mip_Mapping(texture->Get_Filter().Get_Mip_Mapping());
+		newtex->Get_Filter().Set_U_Addr_Mode(texture->Get_Filter().Get_U_Addr_Mode());
+		newtex->Get_Filter().Set_V_Addr_Mode(texture->Get_Filter().Get_V_Addr_Mode());
 
-	newsurf=NEW_REF(SurfaceClass,(desc.Width,desc.Height,desc.Format));
-	newsurf->Copy(0,0,0,0,desc.Width,desc.Height,oldsurf);
+		char newname[512];
+		Munge_Texture_Name(newname, ARRAY_SIZE(newname), name, color);
+		newtex->Set_Texture_Name(newname);
 
-	if (*(name+3) == 'D' || *(name+3) == 'd')
-		Remap_Palette(newsurf,color, true, false );	//texture only contains a palette stored in top row.
-	else
-	if (*(name+3) == 'A' || *(name+3) == 'a')
-		Remap_Palette(newsurf,color, false, true );	//texture only contains a palette stored in top row.
+		TextureHash.Insert(newtex->Get_Texture_Name(), newtex);
+		newtex->Add_Ref();
 
-	TextureClass * newtex=NEW_REF(TextureClass,(newsurf,(MipCountType)texture->Get_Mip_Level_Count()));
-	newtex->Get_Filter().Set_Mag_Filter(texture->Get_Filter().Get_Mag_Filter());
-	newtex->Get_Filter().Set_Min_Filter(texture->Get_Filter().Get_Min_Filter());
-	newtex->Get_Filter().Set_Mip_Mapping(texture->Get_Filter().Get_Mip_Mapping());
-	newtex->Get_Filter().Set_U_Addr_Mode(texture->Get_Filter().Get_U_Addr_Mode());
-	newtex->Get_Filter().Set_V_Addr_Mode(texture->Get_Filter().Get_V_Addr_Mode());
-
-	char newname[512];
-	Munge_Texture_Name(newname, ARRAY_SIZE(newname), name, color);
-	newtex->Set_Texture_Name(newname);
-
-	TextureHash.Insert(newtex->Get_Texture_Name(), newtex);
-	newtex->Add_Ref();
-
-	REF_PTR_RELEASE(oldsurf);
-	REF_PTR_RELEASE(newsurf);
-
-	return newtex;
+		REF_PTR_RELEASE(srcsurf);
+		return newtex;
+	}
 }
 
 #ifdef DUMP_PERF_STATS
@@ -1537,6 +1535,11 @@ TextureClass * W3DAssetManager::Recolor_Texture_One_Time(TextureClass *texture, 
 	SurfaceClass *newsurf, *oldsurf, *smallsurf;
 	texture->Get_Level_Description(desc);
 
+	// Retro42: same DXT guard as the int-color overload above —
+	// Get_Bytes_Per_Pixel returns 0 for compressed formats, which would corrupt the
+	// surface copy / hue-shift below. Skip recolouring for DXT textures.
+	if (Get_Bytes_Per_Pixel(desc.Format) != 2 && Get_Bytes_Per_Pixel(desc.Format) != 4) return nullptr;
+
 	// if texture is monochrome and no value shifting
 	// return nullptr
 	smallsurf=texture->Get_Surface_Level((TextureClass::MipCountType)texture->Get_Mip_Level_Count()-1);
@@ -1547,29 +1550,30 @@ TextureClass * W3DAssetManager::Recolor_Texture_One_Time(TextureClass *texture, 
 	}
 	REF_PTR_RELEASE(smallsurf);
 
-	oldsurf=texture->Get_Surface_Level();
+	// Vulkan-only: decode the source file into a CPU surface, hue-shift it, build the texture.
+	{
+		SurfaceClass* srcsurf = TextureLoader::Load_CPU_Surface(texture->Get_Full_Path());
+		if (!srcsurf) return nullptr;
+		
+		srcsurf->Hue_Shift(hsv_shift);
 
-	newsurf=NEW_REF(SurfaceClass,(desc.Width,desc.Height,desc.Format));
-	newsurf->Copy(0,0,0,0,desc.Width,desc.Height,oldsurf);
-	newsurf->Hue_Shift(hsv_shift);
-	TextureClass * newtex=NEW_REF(TextureClass,(newsurf,(TextureClass::MipCountType)texture->Get_Mip_Level_Count()));
-	newtex->Set_Mag_Filter(texture->Get_Mag_Filter());
-	newtex->Set_Min_Filter(texture->Get_Min_Filter());
-	newtex->Set_Mip_Mapping(texture->Get_Mip_Mapping());
-	newtex->Set_U_Addr_Mode(texture->Get_U_Addr_Mode());
-	newtex->Set_V_Addr_Mode(texture->Get_V_Addr_Mode());
+		TextureClass* newtex = NEW_REF(TextureClass, (srcsurf, MIP_LEVELS_1));
+		newtex->Set_Mag_Filter(texture->Get_Mag_Filter());
+		newtex->Set_Min_Filter(texture->Get_Min_Filter());
+		newtex->Set_Mip_Mapping(texture->Get_Mip_Mapping());
+		newtex->Set_U_Addr_Mode(texture->Get_U_Addr_Mode());
+		newtex->Set_V_Addr_Mode(texture->Get_V_Addr_Mode());
 
-	char newname[512];
-	Munge_Texture_Name(newname, name, hsv_shift);
-	newtex->Set_Texture_Name(newname);
+		char newname[512];
+		Munge_Texture_Name(newname, name, hsv_shift);
+		newtex->Set_Texture_Name(newname);
 
-	TextureHash.Insert(newtex->Get_Texture_Name(), newtex);
-	newtex->Add_Ref();
+		TextureHash.Insert(newtex->Get_Texture_Name(), newtex);
+		newtex->Add_Ref();
 
-	REF_PTR_RELEASE(oldsurf);
-	REF_PTR_RELEASE(newsurf);
-
-	return newtex;
+		REF_PTR_RELEASE(srcsurf);
+		return newtex;
+	}
 }
 
 TextureClass * W3DAssetManager::Find_Texture(const char * name, const Vector3 &hsv_shift)

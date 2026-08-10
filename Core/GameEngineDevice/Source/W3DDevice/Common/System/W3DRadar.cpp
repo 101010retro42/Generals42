@@ -927,6 +927,12 @@ void W3DRadar::init()
 	m_overlayTexture = MSGNEW("TextureClass") TextureClass( m_textureWidth, m_textureHeight,
 																			 m_overlayTextureFormat, MIP_LEVELS_1 );
 	DEBUG_ASSERTCRASH( m_overlayTexture, ("W3DRadar: Unable to allocate overlay texture") );
+	// Retro42 @bugfix: the overlay is composed by TWO renderObjectList() passes (enemy/neutral
+	// objects, then local units), each doing its own Get_Surface_Level()+Lock/Unlock. Without a
+	// persistent mirror the second pass starts from a fresh zeroed buffer and its full-surface
+	// upload WIPES the first pass — enemy blips never reached the screen on the RHI backends
+	// (own units drew last and survived). Same class of bug as the shroud texture below.
+	m_overlayTexture->Set_Persistent_Surface( true );
 
 	// set filter type for the overlay texture, try it and see if you like it, I don't ;)
 //	m_overlayTexture->Set_Min_Filter( TextureFilterClass::FILTER_TYPE_NONE );
@@ -938,6 +944,11 @@ void W3DRadar::init()
 	DEBUG_ASSERTCRASH( m_shroudTexture, ("W3DRadar: Unable to allocate shroud texture") );
 	m_shroudTexture->Get_Filter().Set_Min_Filter( TextureFilterClass::FILTER_TYPE_DEFAULT );
 	m_shroudTexture->Get_Filter().Set_Mag_Filter( TextureFilterClass::FILTER_TYPE_DEFAULT );
+	// Retro42: the shroud is updated read-modify-write (only changed cells are pushed each frame),
+	// so it needs a persistent CPU mirror — otherwise Get_Surface_Level() hands back a fresh zeroed
+	// buffer each update and the unchanged shrouded cells get wiped to transparent (unexplored areas
+	// then show the terrain instead of black).
+	m_shroudTexture->Set_Persistent_Surface( true );
 
 	//
 	// create images used for rendering and set them up with the textures
@@ -1514,7 +1525,9 @@ void W3DRadar::draw( Int pixelX, Int pixelY, Int width, Int height )
 	TheDisplay->drawImage( m_terrainImage, ul.x, ul.y, lr.x, lr.y );
 
 	// refresh the overlay texture once every so many frames
-	if( TheGameClient->getFrame() % OVERLAY_REFRESH_RATE == 0 )
+	// Retro42 @tweak 10/07/2026 Also gate on the logic step: this runs per render frame,
+	// so at high render rates the texture rebuilt on every render frame of the matching logic frame.
+	if( TheGameLogic->hasUpdated() && TheGameClient->getFrame() % OVERLAY_REFRESH_RATE == 0 )
 	{
 		updateObjectTexture(m_overlayTexture);
 	}

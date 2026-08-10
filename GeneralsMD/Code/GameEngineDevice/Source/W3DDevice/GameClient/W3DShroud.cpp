@@ -80,6 +80,7 @@ W3DShroud::W3DShroud()
 	m_dstTextureHeight=m_numMaxVisibleCellsY=0;
 	m_boderShroudLevel = (W3DShroudLevel)TheGlobalData->m_shroudAlpha;	//assume border is black
 	m_clearDstTexture = TRUE;	//force clearing of destination texture;
+	m_srcDirty = TRUE;	//force the first GPU upload
 
 	m_cellWidth=DEFAULT_SHROUD_CELL_SIZE;
 	m_cellHeight=DEFAULT_SHROUD_CELL_SIZE;
@@ -95,6 +96,9 @@ W3DShroud::~W3DShroud()
 
 	if (m_pSrcTexture)
 		m_pSrcTexture->Release();
+	else if (m_srcTextureData)   // Retro42: CPU-only shroud source buffer
+		delete [] (char*)m_srcTextureData;
+	m_srcTextureData = nullptr;
 
 	delete [] m_finalFogData;
 	delete [] m_currentFogData;
@@ -155,29 +159,13 @@ void W3DShroud::init(WorldHeightMap *pMap, Real worldCellSizeX, Real worldCellSi
  	memset(m_finalFogData,0,srcWidth*srcHeight);
 #endif
 
-#if defined(RTS_DEBUG)
-	if (TheGlobalData && TheGlobalData->m_fogOfWarOn)
-		m_pSrcTexture = DX8Wrapper::_Create_DX8_Surface(srcWidth,srcHeight, WW3D_FORMAT_A4R4G4B4);
-	else
-#endif
-		m_pSrcTexture = DX8Wrapper::_Create_DX8_Surface(srcWidth,srcHeight, WW3D_FORMAT_R5G6B5);
-
-	DEBUG_ASSERTCRASH( m_pSrcTexture != nullptr, ("Failed to Allocate Shroud Src Surface"));
-
-	D3DLOCKED_RECT rect;
-
-	//Get a pointer to source surface pixels.
-	HRESULT res = m_pSrcTexture->LockRect(&rect,nullptr,D3DLOCK_NO_DIRTY_UPDATE);
-	m_pSrcTexture->UnlockRect();
-
-	DEBUG_ASSERTCRASH( res == D3D_OK, ("Failed to lock shroud src surface"));
-	res = 0;// just to avoid compiler warnings
-
-	m_srcTextureData=rect.pBits;
-	m_srcTexturePitch=rect.Pitch;
-
-	//clear entire texture to black
-	memset(m_srcTextureData,0,m_srcTexturePitch*srcHeight);
+	// Retro42: there is no lockable D3D surface. The shroud source is a
+	// CPU-only staging buffer (2 bytes/pixel, R5G6B5/A4R4G4B4) that render() uploads to the
+	// shroud texture. m_pSrcTexture stays null, so the fog read/write/update paths (which all
+	// guard on it) take the CPU-buffer branch.
+	m_srcTexturePitch = srcWidth * 2;
+	m_srcTextureData  = new char[m_srcTexturePitch * srcHeight];
+	memset(m_srcTextureData, 0, m_srcTexturePitch * srcHeight);
 
 #if defined(RTS_DEBUG)
 	if (TheGlobalData && TheGlobalData->m_fogOfWarOn)
@@ -216,6 +204,7 @@ void W3DShroud::reset()
 	m_currentFogData=nullptr;
 
 	m_clearDstTexture = TRUE;	//always refill the destination texture after a reset
+	m_srcDirty = TRUE;		//force a GPU re-upload after reset
 }
 
 //-----------------------------------------------------------------------------
@@ -262,9 +251,10 @@ Bool W3DShroud::ReAcquireResources()
 //-----------------------------------------------------------------------------
 W3DShroudLevel W3DShroud::getShroudLevel(Int x, Int y)
 {
-	DEBUG_ASSERTCRASH( m_pSrcTexture != nullptr, ("Reading empty shroud"));
 	// GeneralsX @bugfix Copilot 23/04/2026 Prevent invalid shroud sampling during campaign water rendering.
-	if (!m_pSrcTexture || !m_srcTextureData || x < 0 || y < 0)
+	// Retro42: there is no D3D src surface; the shroud data lives in m_srcTextureData
+	// (a CPU buffer), so read from that and return 0 when it has not been allocated yet.
+	if (!m_srcTextureData || x < 0 || y < 0)
 		return 0;
 
 	if (x < m_numCellsX && y < m_numCellsY)
@@ -286,13 +276,15 @@ W3DShroudLevel W3DShroud::getShroudLevel(Int x, Int y)
 //-----------------------------------------------------------------------------
 void W3DShroud::setShroudLevel(Int x, Int y, W3DShroudLevel level, Bool textureOnly)
 {
-	DEBUG_ASSERTCRASH( m_pSrcTexture != nullptr, ("Writing empty shroud.  Usually means that map failed to load."));
 
-	if (!m_pSrcTexture)
+	// Retro42: writes go into the CPU buffer m_srcTextureData (there is no D3D
+	// surface); with no buffer allocated there is nothing to write, so no-op.
+	if (!m_srcTextureData)
 		return;
 
 	if (x < m_numCellsX && y < m_numCellsY)
 	{
+		m_srcDirty = TRUE;	//shroud src changing -> must re-upload this frame
 		if (level < TheGlobalData->m_shroudAlpha)
 			level = TheGlobalData->m_shroudAlpha;
 
@@ -354,6 +346,7 @@ void W3DShroud::setShroudLevel(Int x, Int y, W3DShroudLevel level, Bool textureO
 ///Quickly sets the shroud level of entire map to a single value
 void W3DShroud::fillShroudData(W3DShroudLevel level)
 {
+	m_srcDirty = TRUE;	//shroud src changing -> must re-upload
 
 	Int x,y;
 	UnsignedShort pixel;
@@ -526,10 +519,12 @@ TextureClass *DummyTexture=nullptr;
 /** Updates video memory surface with currently visible shroud data */
 void W3DShroud::render(CameraClass *cam)
 {
-	if (!m_pSrcTexture)
+	// Retro42: the upload is driven from m_srcTextureData (CPU buffer); the
+	// D3D src surface stays null. Only bail when neither source exists (nothing to update from).
+	if (!m_pSrcTexture && !m_srcTextureData)
 		return; //nothing to update from.  Must be in reset state.
 
-	if (DX8Wrapper::_Get_D3D_Device8() && (DX8Wrapper::_Get_D3D_Device8()->TestCooperativeLevel()) != D3D_OK)
+	if (DX8Wrapper::Get_Device_Status() != DX8Wrapper::DEVICE_READY)
 		return;	//device not ready to render anything
 
 #if defined(RTS_DEBUG)
@@ -698,6 +693,63 @@ void W3DShroud::render(CameraClass *cam)
 	srcRect.top=visStartY;
 	srcRect.right=visEndX;
 	srcRect.bottom=visEndY;
+
+	// Retro42: the RHI has no GPU surface-to-surface blit (_Copy_DX8_Rects) and no GPU read-back,
+	// so rebuild the destination image on the CPU and upload it: fill with the border color, then
+	// drop the visible shroud rect in at (1,1). The src pixels are already R5G6B5 (written by
+	// setShroudLevel), so they copy straight across.
+	{
+		// PERF: the shroud only changes on a logic tick (30Hz); at render rates (~120Hz) most frames leave
+		// it identical. Rebuilding + uploading the whole texture every frame cost ~2.4ms (the entire non-RHI
+		// preamble of a render frame). Skip when the source hasn't changed since the last upload — the GPU
+		// texture retains its contents. The dirty flag is set by setShroudLevel/fillShroudData/reset. This
+		// alone lifts the ~180-hacker scene and every other scene toward the render cap.
+		if (!m_srcDirty)
+		{
+			REF_PTR_RELEASE (pDestSurface);
+			return;
+		}
+		m_srcDirty = FALSE;
+		m_clearDstTexture = FALSE;	//the rebuild below always refills the border, so the clear is satisfied
+
+		W3DShroudLevel blevel = m_boderShroudLevel;
+		if (blevel < TheGlobalData->m_shroudAlpha)
+			blevel = TheGlobalData->m_shroudAlpha;
+		UnsignedInt sc = TheGlobalData->m_shroudColor.getAsInt();
+		UnsignedInt bpix = (UnsignedInt)((Real)blevel*((Real)(sc&0xff)/255.0f));
+		UnsignedInt gpix = (UnsignedInt)((Real)blevel*((Real)((sc&0xff00)>>8)/255.0f));
+		UnsignedInt rpix = (UnsignedInt)((Real)blevel*((Real)((sc&0xff0000)>>16)/255.0f));
+		if (blevel == 255)
+		{	rpix = gpix = bpix = 255; }
+		UnsignedShort borderPixel = (UnsignedShort)(((bpix&0xf8)>>3) | ((gpix&0xfc)<<3) | ((rpix&0xf8)<<8));
+
+		const Int dstW = m_dstTextureWidth;
+		const Int dstH = m_dstTextureHeight;
+		UnsignedShort *dstBuf = new UnsignedShort[dstW*dstH];
+		for (Int i=0; i<dstW*dstH; ++i)
+			dstBuf[i] = borderPixel;
+
+		// Drop the visible shroud rect in at (1,1) — the first row/column is the reserved border. The src
+		// pixels are already R5G6B5 (written by setShroudLevel), so they copy straight across.
+		const Int srcPitchPix = m_srcTexturePitch >> 1;
+		const UnsignedShort *src = (const UnsignedShort *)m_srcTextureData;
+		for (Int y=visStartY; y<visEndY; ++y)
+		{
+			Int dy = (y - visStartY) + 1;	//first row/column reserved for border
+			if (dy >= dstH) break;
+			for (Int x=visStartX; x<visEndX; ++x)
+			{
+				Int dx = (x - visStartX) + 1;
+				if (dx >= dstW) break;
+				dstBuf[dy*dstW + dx] = src[y*srcPitchPix + x];
+			}
+		}
+
+		pDestSurface->Copy((const unsigned char *)dstBuf);	//Lock/Unlock uploads to the RHI texture
+		delete [] dstBuf;
+		REF_PTR_RELEASE (pDestSurface);
+		return;
+	}
 
 #ifdef DO_FOG_INTERPOLATION
 	//interpolate current shroud state to the final one

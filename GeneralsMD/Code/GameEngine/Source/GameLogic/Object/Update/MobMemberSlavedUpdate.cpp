@@ -134,11 +134,19 @@ UpdateSleepTime MobMemberSlavedUpdate::update()
 		return UPDATE_SLEEP_NONE;
 	}
 
+	// GENERALSX_AILOG: the two kill sites below are the only engine-initiated mob-member deaths.
+	// Logging them separates "leash failsafe fired" from damage deaths when diagnosing members
+	// that seem to die randomly.
+	static const bool s_aiLog = getenv("GENERALSX_AILOG") != nullptr;
+
 	Object *master = TheGameLogic->findObjectByID( m_slaver );
 	if( master == nullptr )
 	{
 		stopSlavedEffects();
 
+		if (s_aiLog)
+			fprintf(stderr, "[AILOG] mobmember id=%d KILL nexus-gone pos=(%.0f,%.0f)\n",
+				(int)me->getID(), me->getPosition()->x, me->getPosition()->y);
 		//TheGameLogic->destroyObject( me );
 		me->kill();
 		return UPDATE_SLEEP_NONE;	// you cannot return SLEEP_FOREVER unless you make yourself sleepy...
@@ -248,8 +256,19 @@ UpdateSleepTime MobMemberSlavedUpdate::update()
 		{
 			++ m_catchUpCrisisTimer; // I'm way too far from the nexus this frame
 
+			if (s_aiLog && (m_catchUpCrisisTimer == 1 || (m_catchUpCrisisTimer % 10) == 0))
+				fprintf(stderr, "[AILOG] mobmember id=%d crisis tick=%d/%d dist=%.0f pos=(%.0f,%.0f) nexus=(%.0f,%.0f)\n",
+					(int)me->getID(), m_catchUpCrisisTimer, data->m_catchUpCrisisBailTime,
+					sqrtf(catchUpRadiusSquared), me->getPosition()->x, me->getPosition()->y,
+					master->getPosition()->x, master->getPosition()->y);
+
 			if ( m_catchUpCrisisTimer > data->m_catchUpCrisisBailTime)
 			{
+				if (s_aiLog)
+					fprintf(stderr, "[AILOG] mobmember id=%d KILL leash dist=%.0f ticks=%d pos=(%.0f,%.0f) nexus=(%.0f,%.0f)\n",
+						(int)me->getID(), sqrtf(catchUpRadiusSquared), m_catchUpCrisisTimer,
+						me->getPosition()->x, me->getPosition()->y,
+						master->getPosition()->x, master->getPosition()->y);
 				me->kill();
 				return UPDATE_SLEEP_NONE;
 
