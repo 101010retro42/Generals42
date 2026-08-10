@@ -33,7 +33,9 @@
 #include "always.h"
 #include "Threads.h"
 #include "Utils.h"
+#ifdef _WIN32
 #include <process.h>
+#endif
 
 
 ///////////////////////////////////////////////////////////////////////////////////////////
@@ -73,6 +75,7 @@ WWAudioThreadsClass::~WWAudioThreadsClass ()
 HANDLE
 WWAudioThreadsClass::Create_Delayed_Release_Thread (LPVOID param)
 {
+#ifdef _WIN32
 	//
 	//	If the thread isn't already running, then
 	//
@@ -80,6 +83,7 @@ WWAudioThreadsClass::Create_Delayed_Release_Thread (LPVOID param)
 		m_hDelayedReleaseEvent	= ::CreateEvent (nullptr, FALSE, FALSE, nullptr);
 		m_hDelayedReleaseThread = (HANDLE)::_beginthread (Delayed_Release_Thread_Proc, 0, param);
 	}
+#endif
 
 	return m_hDelayedReleaseThread;
 }
@@ -95,6 +99,7 @@ WWAudioThreadsClass::End_Delayed_Release_Thread (DWORD timeout)
 {
 	m_IsShuttingDown = true;
 
+#ifdef _WIN32
 	//
 	//	If the thread is running, then wait for it to finish
 	//
@@ -105,6 +110,7 @@ WWAudioThreadsClass::End_Delayed_Release_Thread (DWORD timeout)
 		m_hDelayedReleaseEvent	= (HANDLE)-1;
 		m_hDelayedReleaseThread	= (HANDLE)-1;
 	}
+#endif
 }
 
 
@@ -192,6 +198,7 @@ WWAudioThreadsClass::Flush_Delayed_Release_Objects ()
 void __cdecl
 WWAudioThreadsClass::Delayed_Release_Thread_Proc (LPVOID /*param*/)
 {
+#ifdef _WIN32
 	const DWORD base_timeout = 2000;
 	DWORD timeout = base_timeout + rand () % 1000;
 
@@ -245,6 +252,7 @@ WWAudioThreadsClass::Delayed_Release_Thread_Proc (LPVOID /*param*/)
 		//
 		timeout = base_timeout + rand () % 1000;
 	}
+#endif
 
 	Flush_Delayed_Release_Objects ();
 }

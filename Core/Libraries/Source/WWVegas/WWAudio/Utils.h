@@ -62,6 +62,10 @@
 //	MMSLockClass
 //
 /////////////////////////////////////////////////////////////////////////////
+#if !defined(_WIN32)
+#include <threads_compat.h>
+#endif
+
 class MMSLockClass
 {
 	public:

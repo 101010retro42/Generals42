@@ -60,7 +60,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/TerrainLogic.h"
 
-#include "Common/File.h"
+#include "Common/file.h"
 #include "VideoDevice/FFmpeg/FFmpegFile.h"
 
 extern "C" {
@@ -199,6 +199,13 @@ void MiniAudioManager::reset()
 
 	AudioManager::reset();
 	stopAllAudioImmediately();
+	// Retro42 @bugfix: a reset must leave the device UNPAUSED (Miles semantics). pauseAudio() stops the whole
+	// ma_sound_group and nothing restarts it across a game reset — restart-from-pause-menu left
+	// every group stopped (silent new game). Defensive companion to the GameLogic::reset() fix.
+	ma_sound_group_start(&m_soundGroup);
+	ma_sound_group_start(&m_sound3DGroup);
+	ma_sound_group_start(&m_speechGroup);
+	ma_sound_group_start(&m_musicGroup);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -319,18 +326,30 @@ void MiniAudioManager::playAudioEvent(AudioEventRTS *event)
 		break;
 	}
 
+	// Retro42 @note: some audio events are intentionally defined with no sound in the retail data
+	// (e.g. RadarEvent has an empty 'Sounds =', RepairSparks/Stealth*Sound have their
+	// sounds commented out). generateFilename() yields an empty string for these, which
+	// is an expected no-op, not an error — return quietly so the failure log below stays
+	// meaningful for genuinely missing files.
+	if (fileToPlay.isEmpty()) {
+		releasePlayingAudio(audio);
+		return;
+	}
+
 	// Use FFmpeg to decode the file into PCM, then feed to miniaudio.
 	// This avoids miniaudio's built-in decoders which hang on MP3 via VFS.
 	File *file = TheFileSystem->openFile(fileToPlay.str());
 	if (!file) {
-		DEBUG_LOG(("MiniAudio: Failed to open file: %s\n", fileToPlay.str()));
+		DEBUG_LOG(("MiniAudio: Failed to open file: event='%s' type=%d file='%s'\n",
+			event->getEventName().str(), info->m_soundType, fileToPlay.str()));
 		releasePlayingAudio(audio);
 		return;
 	}
 
 	FFmpegFile *ffmpegFile = NEW FFmpegFile();
 	if (!ffmpegFile->open(file)) {
-		DEBUG_LOG(("MiniAudio: Failed to open FFmpeg file: %s\n", fileToPlay.str()));
+		DEBUG_LOG(("MiniAudio: Failed to open FFmpeg file: event='%s' type=%d file='%s'\n",
+			event->getEventName().str(), info->m_soundType, fileToPlay.str()));
 		delete ffmpegFile;
 		releasePlayingAudio(audio);
 		return;
@@ -376,7 +395,8 @@ void MiniAudioManager::playAudioEvent(AudioEventRTS *event)
 	ffmpegFile = NULL;
 
 	if (pcmData.empty() || sampleRate == 0 || bytesPerSample == 0) {
-		DEBUG_LOG(("MiniAudio: No audio data decoded from: %s\n", fileToPlay.str()));
+		DEBUG_LOG(("MiniAudio: No audio data decoded from: event='%s' type=%d file='%s'\n",
+			event->getEventName().str(), info->m_soundType, fileToPlay.str()));
 		releasePlayingAudio(audio);
 		return;
 	}
@@ -412,7 +432,8 @@ void MiniAudioManager::playAudioEvent(AudioEventRTS *event)
 	ma_sound *sound = (ma_sound *)malloc(sizeof(ma_sound));
 	result = ma_sound_init_from_data_source(&m_engine, audioBuffer, flags, groupToUse, sound);
 	if (result != MA_SUCCESS) {
-		DEBUG_LOG(("MiniAudio: Failed to init sound: %d for '%s'\n", result, fileToPlay.str()));
+		DEBUG_LOG(("MiniAudio: Failed to init sound: %d for event='%s' type=%d file='%s'\n",
+			result, event->getEventName().str(), info->m_soundType, fileToPlay.str()));
 		ma_audio_buffer_uninit(audioBuffer);
 		free(audioBuffer);
 		free(sound);
@@ -860,6 +881,12 @@ void MiniAudioManager::notifyOfAudioCompletion(UnsignedInt audioCompleted, Unsig
 {
 	PlayingAudio *playing = findPlayingAudioFrom(audioCompleted, flags);
 	if (!playing) return;
+	handleAudioCompletion(playing);
+}
+
+//-------------------------------------------------------------------------------------------------
+void MiniAudioManager::handleAudioCompletion(PlayingAudio *playing)
+{
 	if (!playing->m_audioEventRTS || !playing->m_audioEventRTS->getAudioEventInfo()) return;
 
 	if (getDisallowSpeech() && playing->m_audioEventRTS->getAudioEventInfo()->m_soundType == AT_Streaming)
@@ -951,9 +978,15 @@ void MiniAudioManager::releaseHandleForBink(void)
 }
 
 //-------------------------------------------------------------------------------------------------
-UnsignedInt MiniAudioManager::getNum2DSamples(void) const { return 0; }
-UnsignedInt MiniAudioManager::getNum3DSamples(void) const { return 0; }
-UnsignedInt MiniAudioManager::getNumStreams(void) const { return 0; }
+// Retro42 @bugfix These were stubbed to 0, which made SoundManager::canPlayNow()
+// believe there were never any free 2D/3D channels (m_numPlaying < 0 is impossible), so
+// every non-interrupting, non-critical sound — notably all speech/streaming events routed
+// through the 2D path — was culled before reaching playAudioEvent. miniaudio mixes an
+// arbitrary number of sounds, so we expose the engine's configured channel budget from
+// the audio settings, matching the OpenAL/Miles backends' intent.
+UnsignedInt MiniAudioManager::getNum2DSamples(void) const { return getAudioSettings()->m_sampleCount2D; }
+UnsignedInt MiniAudioManager::getNum3DSamples(void) const { return getAudioSettings()->m_sampleCount3D; }
+UnsignedInt MiniAudioManager::getNumStreams(void) const { return getAudioSettings()->m_sampleCount2D; }
 
 //-------------------------------------------------------------------------------------------------
 Bool MiniAudioManager::doesViolateLimit(AudioEventRTS *event) const
@@ -1160,6 +1193,19 @@ void MiniAudioManager::processPlayingList(void)
 
 		// Check if sound has finished playing
 		if (playing->m_sound && !ma_sound_is_playing(playing->m_sound)) {
+			// Retro42: notify the engine of the NATURAL completion before releasing — retail Miles
+			// drove this from the AIL stream callback. Without it notifyOfAudioCompletion never runs,
+			// so the disallowSpeech latch set by an uninterruptible speech (allowOverlap=0, e.g. every
+			// Generals-Challenge intro line) stays TRUE forever and ALL later speech — the rest of the
+			// intro, in-match taunts, campaign lines — is silently dropped at addAudioEvent. It also
+			// revives the AC_LOOP restart path for looping streams. Stop-requested sounds above must
+			// NOT notify (stops are deferred; the latch may already belong to the replacement speech).
+			// (Direct call — the virtual takes a 32-bit handle that can't carry a 64-bit ma_sound*.)
+			handleAudioCompletion(playing);
+			if (playing->m_sound && ma_sound_is_playing(playing->m_sound)) {
+				++it;	//the completion handler restarted it (looping audio) — keep it in the list
+				continue;
+			}
 			it = m_playingSounds.erase(it);
 			releasePlayingAudio(playing);
 			continue;

@@ -104,6 +104,9 @@ public:
 
 	virtual void notifyOfAudioCompletion(UnsignedInt audioCompleted, UnsignedInt flags);
 	virtual PlayingAudio *findPlayingAudioFrom(UnsignedInt audioCompleted, UnsignedInt flags);
+	// Retro42: completion logic callable with the PlayingAudio directly — the virtual above keys on
+	// a 32-bit handle (retail AIL semantics) which cannot round-trip a 64-bit ma_sound pointer.
+	void handleAudioCompletion(PlayingAudio *playing);
 
 	virtual UnsignedInt getProviderCount(void) const;
 	virtual AsciiString getProviderName(UnsignedInt providerNum) const;
