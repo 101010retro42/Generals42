@@ -266,6 +266,21 @@ public:
 	Object *findClosestEnemy( const Object *me, Real range, UnsignedInt qualifiers,
 		const AttackPriorityInfo *info=nullptr, PartitionFilter *optionalFilter=nullptr);
 
+	/**
+		Retro42 RESEARCH PROBE (GENERALSX_ACQLOG=1) — docs/counter-battery-and-ai-range-plan.md,
+		Part 2. "Would a wider acquisition radius actually find the AI anything?"
+
+		Counts enemies this unit could attack in the (narrowRange, wideRange] BAND — i.e. exactly what
+		widening the radius would newly make visible — and how many of those are also line-of-sight
+		clear, because terrain LOS may already eat the band that the vision arithmetic promises.
+
+		READ-ONLY BY CONSTRUCTION: no scoring, no ledger claim, no RNG, no state written. It must NOT
+		route through findClosestEnemy, which books a target claim in the Phase-C ledger and would
+		perturb the very sim it is measuring.
+	*/
+	static void probeAcquireBand( const Object *me, Real narrowRange, Real wideRange,
+		Int& outInBand, Int& outLosClear, Real& outNearest );
+
 	Object *findClosestRepulsor( const Object *me, Real range);
 
 	Object *findClosestAlly( const Object *me, Real range, UnsignedInt qualifiers);
@@ -410,6 +425,7 @@ enum AICommandType CPP_11(: Int)	// Stored in save file, do not reorder/renumber
 	AICMD_EVACUATE_INSTANTLY,
 	AICMD_EXIT_INSTANTLY,
 	AICMD_GUARD_RETALIATE,
+	AICMD_ATTACK_FOLLOW_PATH,		///< Retro42 patrol: attack-follow a (looping) point path. Appended at END — enum is stored in save files.
 };
 
 struct AICommandParms
@@ -619,6 +635,15 @@ public:
 		AICommandParms parms(AICMD_ATTACKMOVE_TO_POSITION, cmdSource);
 		parms.m_pos = *pos;
 		parms.m_intValue = maxShotsToFire;
+		aiDoCommand(&parms);
+	}
+
+	// Retro42 patrol: attack-follow the clicked point path, looping when loop is TRUE.
+	void aiAttackFollowPath( std::vector<Coord3D>* path, Bool loop, CommandSourceType cmdSource )
+	{
+		AICommandParms parms(AICMD_ATTACK_FOLLOW_PATH, cmdSource);
+		stl::move_or_swap(parms.m_coords, *path);
+		parms.m_intValue = loop ? 1 : 0;
 		aiDoCommand(&parms);
 	}
 
@@ -924,6 +949,8 @@ public:
 	void groupAttackTeam( const Team *team, Int maxShotsToFire, CommandSourceType cmdSource );							///< attack the given team
 	void groupAttackPosition( const Coord3D *pos, Int maxShotsToFire, CommandSourceType cmdSource );						///< attack given spot
 	void groupAttackMoveToPosition( const Coord3D *pos, Int maxShotsToFire, CommandSourceType cmdSource );	///< Attack move to the location
+	void groupAttackFollowPath( const std::vector<Coord3D>* path, Bool loop, CommandSourceType cmdSource );	///< Retro42 patrol: attack-follow a (looping) point path
+	void groupSetStance( Int stance, CommandSourceType cmdSource );	///< Retro42 stances: set the group's rung (or -1 to cycle)
 	void groupHunt( CommandSourceType cmdSource );														///< begin "seek and destroy"
 	void groupRepair( Object *obj, CommandSourceType cmdSource );						///< repair the given object
 	void groupResumeConstruction( Object *obj, CommandSourceType cmdSource );	///< resume construction on the object

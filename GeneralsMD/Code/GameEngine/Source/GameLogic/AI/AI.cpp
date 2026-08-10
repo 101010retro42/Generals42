@@ -44,6 +44,9 @@
 #include "GameLogic/SidesList.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Weapon.h"
+#include "GameLogic/AITargetScoring.h"
+#include "GameLogic/Armor.h"
+#include "GameLogic/AISmartBehavior.h"
 
 extern void addIcon(const Coord3D *pos, Real width, Int numFramesDuration, RGBColor color);
 
@@ -546,8 +549,30 @@ private:
 public:
 	PartitionFilterWithinAttackRange(const Object* obj) : m_obj(obj) { }
 
+	/**
+		Retro42: a small buffer past weapon range (GENERALSX_TGT_RANGEBUFFER, 1.0 = retail).
+
+		Retail clamps a HUMAN player's auto-acquire to exactly weapon range, which produces the
+		annoyance the player described: you have a whole army in contact and only the one unit whose
+		range just reaches is firing, while everyone else stands there. A hard cut-off at exactly
+		maxRange is also arbitrary -- a step forward would put them in range. Buffering the ACQUIRE
+		test (not the firing test -- the weapon still has to close to shoot) lets the rest of the line
+		commit to the same engagement instead of idling a few world-units short.
+
+		Only active while the smart-target feature is on, so retail behaviour stays untouched.
+	*/
+	static Real rangeBuffer()
+	{
+		static const Real s_buf = getenv("GENERALSX_TGT_RANGEBUFFER")
+			? (Real)atof(getenv("GENERALSX_TGT_RANGEBUFFER")) : 1.15f;
+		return (s_buf < 1.0f) ? 1.0f : s_buf;
+	}
+
 	virtual Bool allow(Object* objOther) override
 	{
+		const Bool useBuffer = AITargetScoring::isEnabledFor( m_obj );
+		const Real buf = useBuffer ? rangeBuffer() : 1.0f;
+
 		for (Int i = 0; i < WEAPONSLOT_COUNT;	i++ )
 		{
 			// ignore empty slots.
@@ -556,8 +581,14 @@ public:
 				continue;
 
 			if (w->isWithinAttackRange(m_obj, objOther))
-			{
 				return true;
+
+			if (buf > 1.0f)
+			{
+				const Real reach = w->getAttackRange(m_obj) * buf;
+				if (ThePartitionManager->getDistanceSquared(m_obj, objOther, FROM_BOUNDINGSPHERE_2D)
+				    <= reach * reach)
+					return true;
 			}
 		}
 		return false;
@@ -585,6 +616,47 @@ static void priorityFunc(Object *obj, void *userData)
 	}
 }
 
+
+//-----------------------------------------------------------------------------
+/**
+ * Retro42 research probe -- see the declaration in AI.h. What would a WIDER acquisition radius
+ * newly find? Deliberately hand-rolled rather than routed through findClosestEnemy: that function
+ * books a claim in the Phase-C target ledger, which would perturb the sim this is measuring.
+ */
+/*static*/ void AI::probeAcquireBand( const Object *me, Real narrowRange, Real wideRange,
+	Int& outInBand, Int& outLosClear, Real& outNearest )
+{
+	outInBand   = 0;
+	outLosClear = 0;
+	outNearest  = 0.0f;
+
+	if (me == nullptr || wideRange <= narrowRange)
+		return;
+
+	PartitionFilterLiveMapEnemies    filterObvious(me);
+	PartitionFilterPossibleToAttack  filterAttack(ATTACK_NEW_TARGET, me, CMD_FROM_AI);
+	PartitionFilterStealthedAndUndetected filterStealth(me, false);
+	PartitionFilter* filters[] = { &filterObvious, &filterAttack, &filterStealth, nullptr };
+
+	PartitionFilterLineOfSight filterLOS(me);
+
+	ObjectIterator* iter = ThePartitionManager->iterateObjectsInRange(
+		me, wideRange, FROM_BOUNDINGSPHERE_2D, filters, ITER_FASTEST );
+	MemoryPoolObjectHolder holder(iter);
+
+	for (Object* cand = iter->first(); cand != nullptr; cand = iter->next())
+	{
+		const Real d = sqrtf( ThePartitionManager->getDistanceSquared( me, cand, FROM_BOUNDINGSPHERE_2D ) );
+		if (d <= narrowRange)
+			continue;                       // the narrow scan already had this one -- not a gain
+
+		++outInBand;
+		if (outNearest == 0.0f || d < outNearest)
+			outNearest = d;
+		if (filterLOS.allow( cand ))
+			++outLosClear;
+	}
+}
 
 //-----------------------------------------------------------------------------
 /**
@@ -678,10 +750,126 @@ Object *AI::findClosestEnemy( const Object *me, Real range, UnsignedInt qualifie
 
 	filters[numFilters] = nullptr;
 
+	// Retro42 smart target picking (GENERALSX_SMARTTGT=0 reverts to retail on both paths below).
+	// This is THE chokepoint: idle mood scans, attack-move, patrol, guard and turrets/base defenses all
+	// funnel here, so one insertion covers the whole game. See docs/smart-target-picking-design.md.
+	//
+	// PERF: retail's fast path early-outs on distance; the scored path cannot. We deliberately iterate
+	// UNSORTED (ITER_FASTEST) and track a running best -- O(n) with no sort -- instead of borrowing
+	// retail's ITER_SORTED_NEAR_TO_FAR, whose sort is the real cost at 100+ units. That loses the
+	// near-to-far early exit, so ties must be broken explicitly (below) rather than by arrival order.
+	if (AITargetScoring::isEnabledFor( me ))
+	{
+		const Bool haveScriptInfo = (info != nullptr && info != TheScriptEngine->getDefaultAttackInfo());
+
+		AITargetScanContext ctx;
+		AITargetScoring::buildScanContext( me, ctx );
+
+		Object* bestObj      = nullptr;
+		Int     bestScore    = 0;
+		Int     bestBasePri  = 0;
+		Real    bestDistSqr  = 0.0f;
+		ObjectID bestID      = INVALID_ID;
+
+		ObjectIterator* it = ThePartitionManager->iterateObjectsInRange(me, range, FROM_BOUNDINGSPHERE_2D, filters, ITER_FASTEST);
+		MemoryPoolObjectHolder hold(it);
+		for (Object* cand = it->first(); cand; cand = it->next())
+		{
+			// Scripted per-map priorities keep their retail meaning and still dominate: our terms are
+			// added on top of this number, in the same units. Campaign behaviour must not change.
+			Int basePriority = AITargetScoring::TGT_DEFAULT_BASE_PRIORITY;
+			if (haveScriptInfo)
+			{
+				basePriority = info->getPriority( cand->getTemplate() );
+				if (basePriority == 0)
+					continue;   // retail rule: never attack a 0-priority target
+
+				// retail's garrison peek -- a building inherits the highest priority of who is inside
+				ContainModuleInterface* contain = cand->getContain();
+				if (contain)
+				{
+					TPriorityInfo pi;
+					pi.priority = basePriority;
+					pi.info     = info;
+					contain->iterateContained( priorityFunc, &pi, false );
+					if (pi.priority > basePriority)
+						basePriority = pi.priority;
+				}
+			}
+
+			Real distSqr = 0.0f;
+			const Int score = AITargetScoring::scoreTarget( ctx, cand, basePriority, distSqr );
+
+			// Tie-break chain, in order: score, then raw priority (retail's own secondary rule), then
+			// NEAREST, then ObjectID. Distance is the meaningful tiebreak -- the distance term is
+			// integer-quantised, so many candidates share a score -- and resolving it by distance is
+			// what retail did implicitly via sorted iteration. The ObjectID step is purely a
+			// determinism backstop for exact ties (symmetric spawns in the test scenarios).
+			Bool better = FALSE;
+			if (bestObj == nullptr)
+				better = TRUE;
+			else if (score != bestScore)
+				better = (score > bestScore);
+			else if (basePriority != bestBasePri)
+				better = (basePriority > bestBasePri);
+			else if (distSqr != bestDistSqr)
+				better = (distSqr < bestDistSqr);
+			else
+				better = (cand->getID() < bestID);
+
+			if (better)
+			{
+				bestObj     = cand;
+				bestScore   = score;
+				bestBasePri = basePriority;
+				bestDistSqr = distSqr;
+				bestID      = cand->getID();
+			}
+		}
+
+		if (bestObj != nullptr)
+		{
+			// PHASE C: book what I am about to commit to this target, so the next unit to scan sees it
+			// and spreads instead of piling on. A CRUSHER books the target's full health -- a committed
+			// crush is lethal on arrival, and the point is to stop everyone else wasting shots on
+			// infantry that is about to be flattened (tank guns do 10% to infantry: a slow, pointless
+			// kill when a crush is instant).
+			Real committing = 0.0f;
+			Bool crushClaim = FALSE;
+			const AITargetProfile* bp = AITargetScoring::getProfile( bestObj->getTemplate() );
+			if (bp != nullptr && bp->m_armor != nullptr && ctx.m_myDamage > 0.0f)
+				committing = bp->m_armor->adjustDamage( ctx.m_myDamageType, ctx.m_myDamage ) * ctx.m_myShotsPerClaim;
+
+			if (me->getCrusherLevel() > 0 && me->canCrushOrSquish( bestObj, TEST_CRUSH_OR_SQUISH )
+			    && bestObj->getBodyModule() != nullptr)
+			{
+				committing = bestObj->getBodyModule()->getHealth();
+				crushClaim = TRUE;
+			}
+
+			AITargetScoring::claimTarget( bestObj->getID(), committing, me->getID(), crushClaim );
+
+			SMARTAI_LOG("SMARTTGT %s id=%d picks %s id=%d score=%d dist=%.0f\n",
+				me->getTemplate()->getName().str(), (Int)me->getID(),
+				bestObj->getTemplate()->getName().str(), (Int)bestObj->getID(),
+				bestScore, (Real)sqrt(bestDistSqr));
+		}
+		return bestObj;
+	}
+
 	if (info == nullptr || info == TheScriptEngine->getDefaultAttackInfo())
 	{
 		// No additional attack info, so just return the closest one.
 		Object* o = ThePartitionManager->getClosestObject( me, range, FROM_BOUNDINGSPHERE_2D, filters );
+
+		// Log retail's pick too, so the two targeting modes can be compared decision-by-decision and
+		// not just by who survives. Same line shape as SMARTTGT; costs nothing when AILOG is unset.
+		if (o != nullptr)
+		{
+			SMARTAI_LOG("RETAILTGT %s id=%d picks %s id=%d\n",
+				me->getTemplate()->getName().str(), (Int)me->getID(),
+				o->getTemplate()->getName().str(), (Int)o->getID());
+		}
 		return o;
 	}
 
@@ -820,6 +1008,16 @@ Real AI::getAdjustedVisionRangeForObject(const Object *object, Int factorsToCons
 	}
 
 	UnsignedInt moodMatrixVal = ai->getMoodMatrixValue();
+
+	// ⚠️ Retro42 static siege: for a unit that never moves on its own, "how far will I come to
+	// you" is not a meaningful number, so the inner (acquire) and outer (chase) radii collapse into
+	// ONE: what can I shoot from where I am planted. Retail derives both from VISION -- for a Nuke
+	// Cannon that is acquire at 180x1.8=324 and chase to 180x2.2=396, i.e. it hunts 46wu past its own
+	// reach while refusing to acquire the last 26wu of it. Both wrong, and in opposite directions.
+	// (This mirrors the retail rule immediately below, where a CONTAINED unit also swaps its scaled
+	// vision for its weapon range -- same idea, for a unit that likewise cannot reposition.)
+	if (ai->isStaticSiege())
+		return object->getLargestWeaponRange();
 
 	if (factorsToConsider & AI_VISIONFACTOR_OWNERTYPE)
 	{
