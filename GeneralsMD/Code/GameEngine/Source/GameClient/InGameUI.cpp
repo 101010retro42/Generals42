@@ -1152,6 +1152,7 @@ InGameUI::InGameUI()
 
 	m_replayWindow = nullptr;
 	m_messagesOn = TRUE;
+	m_hideMessagesThisFrame = FALSE;
 
 	// TheSuperHackers @info the default font, size and positions of the various counters were chosen based on GenTools implementation
 	m_networkLatencyString = nullptr;
@@ -1415,6 +1416,15 @@ void InGameUI::init()
 //-------------------------------------------------------------------------------------------------
 void InGameUI::setRadiusCursor(RadiusCursorType cursorType, const SpecialPowerTemplate* specPowTempl, WeaponSlotType weaponSlot)
 {
+	// Retro42 diag (GENERALSX_UILOG=1): trace radius-cursor transitions (the "defend circle"
+	// lifecycle) — every call that changes the type, with the logic frame.
+	{
+		static const Bool s_uilog = (getenv("GENERALSX_UILOG") != nullptr);
+		if (s_uilog && cursorType != m_curRcType)
+			fprintf(stderr, "[UILOG] setRadiusCursor f%d %d->%d\n",
+				TheGameLogic ? (Int)TheGameLogic->getFrame() : -1, (Int)m_curRcType, (Int)cursorType);
+	}
+
 	if (cursorType == m_curRcType)
 		return;
 
@@ -1429,7 +1439,9 @@ void InGameUI::setRadiusCursor(RadiusCursorType cursorType, const SpecialPowerTe
 	{
 		if( ThePlayerList && ThePlayerList->getLocalPlayer() && specPowTempl != nullptr )
 		{
-			obj = ThePlayerList->getLocalPlayer()->findMostReadyShortcutSpecialPowerOfType( specPowTempl->getSpecialPowerType() );
+			// Retro42 @bugfix: match on the specific template, not just the type (captured
+			// enemy superweapons share the type but not the template)
+			obj = ThePlayerList->getLocalPlayer()->findMostReadyShortcutSpecialPowerForTemplate( specPowTempl );
 		}
 	}
 	else
@@ -1539,11 +1551,34 @@ void InGameUI::handleRadiusCursor()
   		m_curRadiusCursor.setPosition( m_duringDoubleClickAttackMoveGuardHintStashedPosition );	//world space position of center of decal
 
     }
+    else if( pos.x == 0.0f && pos.y == 0.0f && pos.z == 0.0f )
+    {
+      // Retro42 @bugfix: a pick with no terrain under the cursor (sky / off-map — easy to hit now
+      // that the camera can pitch freely) returns world (0,0,0). Retail parked the radius circle at
+      // the map corner, which renders as "the defend circle sits at the top of the screen". Hide it
+      // until the cursor is back over terrain (update() restores opacity on the next valid pick).
+      m_curRadiusCursor.setOpacity( 0.0f );
+    }
     else
     {
   		m_curRadiusCursor.setPosition(pos);	//world space position of center of decal
       m_curRadiusCursor.update();
     }
+
+		// Retro42 diag (GENERALSX_UILOG=1): trace where the radius cursor decal is being placed vs
+		// the mouse — for the "defend circle renders at the top of the screen" investigation.
+		{
+			static const Bool s_uilog = (getenv("GENERALSX_UILOG") != nullptr);
+			static UnsignedInt s_lastLogFrame = 0;
+			UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
+			if (s_uilog && now != s_lastLogFrame && (now % 15) == 0)
+			{
+				s_lastLogFrame = now;
+				fprintf(stderr, "[UILOG] radiuscursor f%d type=%d mouse=(%d,%d) world=(%.0f,%.0f,%.0f) pinned=%d\n",
+					now, (Int)m_curRcType, mouseIO->pos.x, mouseIO->pos.y, pos.x, pos.y, pos.z,
+					(Int)(TheGlobalData->m_doubleClickAttackMove && m_duringDoubleClickAttackMoveGuardHintTimer > 0));
+			}
+		}
 
   }
 }
@@ -1689,7 +1724,10 @@ void InGameUI::handleBuildPlacements()
 		// delay time between checks or we need to come up with a way of recording what is
 		// valid and what isn't or "fudge" the results to feel "ok"
 		//
-		if( TheGameClient->getFrame() & 0x1 )
+		// Retro42 @tweak 10/07/2026 Also gate on the logic step: this runs per render
+		// frame, so at high render rates the expensive pathfind check ran on every render frame of
+		// every other logic frame instead of ~15 times a second.
+		if( TheGameLogic->hasUpdated() && (TheGameClient->getFrame() & 0x1) )
 		{
 			TheTerrainVisual->removeAllBibs();
 
@@ -1915,11 +1953,20 @@ void InGameUI::update()
 	if( m_militarySubtitle )		// if we have a subtitle, work on it
 	{
 		// if the timeis frozen by a script, then we still want the text to display
+		// Retro42 @bugfix 10/07/2026 These stamps are in logic frames; this runs per
+		// render frame while the logic clock is frozen, so accumulate fractional frames to keep
+		// the authored subtitle typing speed at any render rate.
 		if(TheScriptEngine->isTimeFrozenScript())
 		{
-			m_militarySubtitle->lifetime--;
-			m_militarySubtitle->blockBeginFrame--;
-			m_militarySubtitle->incrementOnFrame--;
+			static Real s_frozenTimeAccumulator = 0.0f;
+			s_frozenTimeAccumulator += TheFramePacer->getBaseOverUpdateFpsRatio();
+			while (s_frozenTimeAccumulator >= 1.0f)
+			{
+				s_frozenTimeAccumulator -= 1.0f;
+				m_militarySubtitle->lifetime--;
+				m_militarySubtitle->blockBeginFrame--;
+				m_militarySubtitle->incrementOnFrame--;
+			}
 		}
 		// if it's time to remove the subtitle, Then remove it
 		if((Int)m_militarySubtitle->lifetime < (Int)currLogicFrame)
@@ -2167,6 +2214,9 @@ void InGameUI::reset()
 
 	// remove any pending GUI command
 	setGUICommand( nullptr );
+
+	// Retro42 patrol: drop any half-collected Defend+Alt path
+	clearPendingPatrolPoints();
 
 	// remove any build available status
 	placeBuildAvailable( nullptr, nullptr );
@@ -2828,7 +2878,15 @@ void InGameUI::createCommandHint( const GameMessage *msg )
 //#endif
 
 
-	setRadiusCursorNone();
+	// Retro42 @bugfix: don't tear the radius cursor down just to re-create it below. In GUI
+	// command mode (e.g. Defend) this hint evaluation runs several times per frame once Alt-
+	// waypoint hints alternate with command hints (the patrol gesture), and the per-eval
+	// destroy/recreate churn left the decal absent at decal-draw time — the defend circle
+	// vanished (or stranded at a stale spot). Keeping the same-type cursor alive lets
+	// setRadiusCursor's early-out hold one stable decal; every other path still clears/re-sets.
+	if( !(m_mouseMode == MOUSEMODE_GUI_COMMAND && m_pendingGUICommand &&
+				m_pendingGUICommand->getRadiusCursorType() == m_curRcType) )
+		setRadiusCursorNone();
   if ( TheGlobalData->m_doubleClickAttackMove )
   {
     if ( --m_duringDoubleClickAttackMoveGuardHintTimer > 0 )
@@ -3772,7 +3830,9 @@ void InGameUI::postDraw()
 {
 
 	// render our display strings for the messages if on
-	if( m_messagesOn )
+	// (m_hideMessagesThisFrame keeps transient chatter out of a screenshot -- see
+	// setMessagesHiddenForFrame; it is re-evaluated every frame, so it cannot stick)
+	if( m_messagesOn && !m_hideMessagesThisFrame )
 	{
 		Int i, x, y;
 		Color dropColor;

@@ -55,6 +55,15 @@ enum CommandStatus
 	COMMAND_COMPLETE
 };
 
+// Retro42 patrol: Defend button + Alt-clicks collects a looping patrol path, committed when Alt
+// is released. Default ON; GENERALSX_NOPATROL=1 restores the retail Defend button. The pending
+// points live on TheInGameUI so the waypoint renderer can preview them while clicking.
+static Bool patrolPathEnabled()
+{
+	static const Bool s_disabled = (getenv("GENERALSX_NOPATROL") != nullptr && atoi(getenv("GENERALSX_NOPATROL")) != 0);
+	return !s_disabled;
+}
+
 // PUBLIC /////////////////////////////////////////////////////////////////////////////////////////
 
 PickAndPlayInfo::PickAndPlayInfo()
@@ -364,6 +373,39 @@ GameMessageDisposition GUICommandTranslator::translateGameMessage(const GameMess
 	{
 
 		//---------------------------------------------------------------------------------------------
+		case GameMessage::MSG_META_BEGIN_WAYPOINTS:
+		{
+			// Retro42 patrol: Alt pressed while a GUI command is pending — start a fresh gesture so
+			// points from an earlier abandoned Defend+Alt sequence can never leak into this one.
+			TheInGameUI->clearPendingPatrolPoints();
+			break;	// keep the message: CommandXlat sets waypoint mode from it
+		}
+
+		//---------------------------------------------------------------------------------------------
+		case GameMessage::MSG_META_END_WAYPOINTS:
+		{
+			// Retro42 patrol: Alt released — commit the collected Defend+Alt path as a looping patrol.
+			const std::vector<Coord3D>& patrolPoints = TheInGameUI->getPendingPatrolPoints();
+			if( !patrolPoints.empty() )
+			{
+				if( command->getCommandType() == GUI_COMMAND_GUARD && TheInGameUI->getSelectCount() > 0 )
+				{
+					GameMessage *patrolMsg = TheMessageStream->appendMessage( GameMessage::MSG_DO_ATTACK_FOLLOW_PATH );
+					for( size_t p = 0; p < patrolPoints.size(); ++p )
+						patrolMsg->appendLocationArgument( patrolPoints[p] );
+					patrolMsg->appendIntegerArgument( 1 );	// patrol the path (ping-pong traversal)
+
+					pickAndPlayUnitVoiceResponse( TheInGameUI->getAllSelectedDrawables(), GameMessage::MSG_DO_GUARD_POSITION );
+
+					TheInGameUI->setPreventLeftClickDeselectionInAlternateMouseModeForOneClick( TRUE );
+					TheInGameUI->setGUICommand( nullptr );
+				}
+				TheInGameUI->clearPendingPatrolPoints();
+			}
+			break;	// keep the message: CommandXlat clears waypoint mode from it
+		}
+
+		//---------------------------------------------------------------------------------------------
 		case GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_DOWN:
 		{
 
@@ -430,6 +472,16 @@ GameMessageDisposition GUICommandTranslator::translateGameMessage(const GameMess
 					//---------------------------------------------------------------------------------------
 					case GUI_COMMAND_GUARD:
 					{
+						// Retro42 patrol: Defend + Alt-held clicks collect a looping patrol path; the
+						// command stays pending until Alt is released (MSG_META_END_WAYPOINTS commits it).
+						if( patrolPathEnabled() && TheInGameUI->isInWaypointMode() && TheInGameUI->getSelectCount() > 0 )
+						{
+							Coord3D world;
+							TheTacticalView->screenToTerrain( &mouse, &world );
+							TheInGameUI->addPendingPatrolPoint( world );
+							commandStatus = COMMAND_INCOMPLETE;
+							break;
+						}
 						commandStatus = doGuardCommand( command, GUARDMODE_NORMAL, &mouse );
 						break;
 					}

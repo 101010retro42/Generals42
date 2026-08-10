@@ -66,6 +66,16 @@ void RadiusDecalTemplate::createRadiusDecal(const Coord3D& pos, Real radius, con
 	// it is now considered nonEmpty, regardless of the state of m_decal, etc
 	result.m_empty = false;
 
+	// Retro42 diag (GENERALSX_UILOG=1): radius-decal creation trace (defend-circle investigation)
+	{
+		static const Bool s_uilog = (getenv("GENERALSX_UILOG") != nullptr);
+		if (s_uilog)
+			fprintf(stderr, "[UILOG] createRadiusDecal f%d tex=%s radius=%.0f ownerIdx=%d localIdx=%d visible=%d\n",
+				TheGameLogic ? (Int)TheGameLogic->getFrame() : -1, m_name.str(), radius,
+				owningPlayer->getPlayerIndex(), ThePlayerList->getLocalPlayer()->getPlayerIndex(),
+				(Int)(!m_onlyVisibleToOwningPlayer || owningPlayer->getPlayerIndex() == ThePlayerList->getLocalPlayer()->getPlayerIndex()));
+	}
+
 	if (!m_onlyVisibleToOwningPlayer ||
 			owningPlayer->getPlayerIndex() == ThePlayerList->getLocalPlayer()->getPlayerIndex())
 	{

@@ -128,6 +128,11 @@ void W3DWaypointBuffer::freeWaypointBuffers()
 }
 
 
+// Retro42: retail waypoint-line blue; PATROL bright yellow distinguishes the Defend+Alt patrol
+// route (high luminance under the additive line shader, readable on desert and grass alike)
+static const Vector3 DEFAULT_LINE_COLOR( 0.25f, 0.5f, 1.0f );
+static const Vector3 PATROL_LINE_COLOR( 1.0f, 0.95f, 0.15f );
+
 void W3DWaypointBuffer::setDefaultLineStyle()
 {
 	if( m_texture )
@@ -138,7 +143,7 @@ void W3DWaypointBuffer::setDefaultLineStyle()
 	lineShader.Set_Depth_Compare(ShaderClass::PASS_ALWAYS);
 	m_line->Set_Shader( lineShader );	//pick the alpha blending mode you want - see shader.h for others.
 	m_line->Set_Width( 1.5f );
-	m_line->Set_Color( Vector3( 0.25f, 0.5f, 1.0f ) );
+	m_line->Set_Color( DEFAULT_LINE_COLOR );
 	m_line->Set_Texture_Mapping_Mode( SegLineRendererClass::TILED_TEXTURE_MAP );	//this tiles the texture across the line
 }
 
@@ -170,6 +175,35 @@ void W3DWaypointBuffer::drawWaypoints(RenderInfoClass &rinfo)
 		localRinfo.light_environment=&lightEnv;
 		Vector3 points[ MAX_DISPLAY_NODES + 1 ]; //Lines have nodes + 1 points.
 
+		// Retro42 patrol: the Defend+Alt path still being clicked lives on TheInGameUI (no command
+		// sent yet) — preview it so the user sees the route grow under the cursor. The line covers
+		// ONLY the clicked points (the approach leg from the units isn't part of the loop). A line
+		// render must ALWAYS follow the node-marker render — a marker drawn without one leaves
+		// render state that blanks the projected-decal pass (the defend circle vanished on odd
+		// click counts) — so a lone first point gets a degenerate half-unit segment hidden inside
+		// its own marker.
+		const std::vector<Coord3D>& patrolPending = TheInGameUI->getPendingPatrolPoints();
+		if( !patrolPending.empty() )
+		{
+			Int numPoints = 0;
+			for( size_t p = 0; p < patrolPending.size() && numPoints < MAX_DISPLAY_NODES + 1; ++p )
+			{
+				points[ numPoints ].Set( Vector3( patrolPending[p].x, patrolPending[p].y, patrolPending[p].z ) );
+				numPoints++;
+
+				m_waypointNodeRobj->Set_Position(Vector3(patrolPending[p].x,patrolPending[p].y,patrolPending[p].z));
+				WW3D::Render(*m_waypointNodeRobj,localRinfo);
+			}
+			if( numPoints == 1 )
+			{
+				points[ 1 ] = points[ 0 ] + Vector3( 0.5f, 0.0f, 0.0f );
+				numPoints = 2;
+			}
+			m_line->Set_Color( PATROL_LINE_COLOR );
+			m_line->Set_Points( numPoints, points );
+			m_line->Render( localRinfo );
+		}
+
 		const DrawableList *selected = TheInGameUI->getAllSelectedDrawables();
 		Drawable *draw;
 		for( DrawableListCIt it = selected->begin(); it != selected->end(); ++it )
@@ -182,6 +216,11 @@ void W3DWaypointBuffer::drawWaypoints(RenderInfoClass &rinfo)
 				AIUpdateInterface *ai = obj->getAI();
 				Int goalSize = ai ? ai->friend_getWaypointGoalPathSize() : 0;
 				Int gpIdx = ai ? ai->friend_getCurrentGoalPathIndex() : 0;
+				// Retro42 patrol: a patrolling unit walks its whole path forever (ping-pong), so show
+				// the FULL route in the patrol color, not just the remaining legs in waypoint blue.
+				Bool isPatrol = ai && ai->getAIStateType() == AI_ATTACK_FOLLOW_PATH;
+				if( isPatrol )
+					gpIdx = 0;
 				if( ai && gpIdx >= 0 && gpIdx < goalSize )
 				{
 					const Coord3D *pos = obj->getPosition();
@@ -205,6 +244,7 @@ void W3DWaypointBuffer::drawWaypoints(RenderInfoClass &rinfo)
 						}
 					}
 					//Now render the lines in one pass!
+					m_line->Set_Color( isPatrol ? PATROL_LINE_COLOR : DEFAULT_LINE_COLOR );
 					m_line->Set_Points( numPoints, points );
 					m_line->Render( localRinfo );
 				}

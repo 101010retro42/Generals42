@@ -158,7 +158,15 @@ GameMessageDisposition PlaceEventTranslator::translateGameMessage(const GameMess
 
 			// ... and also remove any radius cursor that is active.
 			// (srj sez: not sure if this is always necessary... more of a failsafe to make it go away.)
-			TheInGameUI->setRadiusCursorNone();
+			// Retro42 patrol @bugfix: NOT while collecting a Defend+Alt path — the guard command
+			// survives each patrol click there, and this failsafe was killing the defend circle on
+			// every click (it toggled off/on with alternate clicks). Every other click keeps the
+			// retail failsafe.
+			{
+				const CommandButton *pendingCmd = TheInGameUI->getGUICommand();
+				if( !( pendingCmd && pendingCmd->getCommandType() == GUI_COMMAND_GUARD && TheInGameUI->isInWaypointMode() ) )
+					TheInGameUI->setRadiusCursorNone();
+			}
 
 			if (build && TheInGameUI->isPlacementAnchored())
 			{
