@@ -182,5 +182,7 @@
 
 #define MIN_DISPLAY_BIT_DEPTH       16
 #define DEFAULT_DISPLAY_BIT_DEPTH   32
-#define DEFAULT_DISPLAY_WIDTH      1024 // The standard resolution this game was designed for
-#define DEFAULT_DISPLAY_HEIGHT     768 // The standard resolution this game was designed for
+// Retro42: kept at retail's 800x600 — the font-scaling defaults (GlobalLanguage Balanced 0.9)
+// are calibrated against it; upstream's bump to 1024x768 silently shrank every font ~20%.
+#define DEFAULT_DISPLAY_WIDTH      800 // The standard resolution this game was designed for
+#define DEFAULT_DISPLAY_HEIGHT     600 // The standard resolution this game was designed for
