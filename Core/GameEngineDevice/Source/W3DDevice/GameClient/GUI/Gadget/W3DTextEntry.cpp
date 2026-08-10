@@ -75,7 +75,6 @@ static void drawTextEntryText( GameWindow *window, WinInstanceData *instData,
 															 Color compositeColor, Color compositeDropColor,
 															 Int x, Int y, Int width, Int fontHeight )
 {
-	static Byte drawCnt = 0;
 	EntryData *e = (EntryData *)window->winGetUserData();
 //	Int charPos = e->charPos;
 	Int cursorPos;
@@ -198,7 +197,11 @@ static void drawTextEntryText( GameWindow *window, WinInstanceData *instData,
 	if(parent && !BitIsSet(parent->winGetStyle(), GWS_COMBO_BOX))
 		parent = nullptr;
 
-	if( (window == TheWindowManager->winGetFocus() || (parent && parent == TheWindowManager->winGetFocus())) && ((drawCnt++ >> 3) & 0x1) )
+	// Retro42 @bugfix 18/07/2026 Blink on wall clock, not on draw calls: this runs once
+	// per render frame (uncapped since the render/logic decouple), so the old (drawCnt++ >> 3) & 1
+	// -- 8 draws per half-blink, authored for 30fps -- flickered 4-10x too fast. 267ms half-period
+	// matches the authored cadence.
+	if( (window == TheWindowManager->winGetFocus() || (parent && parent == TheWindowManager->winGetFocus())) && ((timeGetTime() / 267) & 0x1) )
 		TheWindowManager->winFillRect( textColor, WIN_DRAW_LINE_WIDTH,
 																	 cursorPos, origin.y + 3,
 																	 cursorPos + 2, origin.y + size.y - 3 );

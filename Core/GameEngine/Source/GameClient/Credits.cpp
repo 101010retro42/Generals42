@@ -178,6 +178,9 @@ void CreditsManager::reset()
 
 }
 
+// Retro42 @note 18/07/2026 ScrollRate/ScrollRateEveryFrames count update() calls --
+// correct because the only caller (CreditsMenuUpdate, a shell screen) runs behind Shell::update's
+// wall-clock ~30fps gate. Do NOT call this from an unthrottled per-render-frame path.
 void CreditsManager::update()
 {
 	if(m_isFinished)

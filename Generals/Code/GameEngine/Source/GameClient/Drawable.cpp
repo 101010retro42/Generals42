@@ -1075,12 +1075,16 @@ void Drawable::updateDrawable()
 	{
 
 		// handle fading in or out
+		// Retro42 @bugfix 10/07/2026 m_timeToFade is authored in logic frames but this
+		// runs once per render frame; advance only when the logic frame did, or fades run too fast
+		// at render rates above the logic rate.
 		if (m_fadeMode != FADING_NONE)
 		{
 			Real numer = (m_fadeMode == FADING_IN) ? (m_timeElapsedFade) : (m_timeToFade-m_timeElapsedFade);
 
 			setDrawableOpacity(numer/(Real)m_timeToFade);
-			++m_timeElapsedFade;
+			if (TheGameLogic->hasUpdated())
+				++m_timeElapsedFade;
 
 			if (m_timeElapsedFade > m_timeToFade)
 				m_fadeMode = FADING_NONE;
@@ -1097,8 +1101,10 @@ void Drawable::updateDrawable()
 			if (m_decalOpacityFadeRate != 0)
 			{
 				//LERP
+				// Retro42 @bugfix 10/07/2026 fade rate is per logic frame; see fade above.
 				(*dm)->setTerrainDecalOpacity(m_decalOpacity);
-				m_decalOpacity += m_decalOpacityFadeRate;
+				if (TheGameLogic->hasUpdated())
+					m_decalOpacity += m_decalOpacityFadeRate;
 			}
 			//---------------
 
@@ -1133,7 +1139,10 @@ void Drawable::updateDrawable()
 
 	{
 
-		if (m_flashCount > 0  && (TheGameClient->getFrame() % DRAWABLE_FRAMES_PER_FLASH) == 0)
+		// Retro42 @bugfix 10/07/2026 This runs once per render frame, so the frame modulo
+		// matched on every render frame within that logic frame and burned the flash count too fast.
+		// Gate on the logic step to keep the authored flash cadence at any render rate.
+		if (m_flashCount > 0  && TheGameLogic->hasUpdated() && (TheGameClient->getFrame() % DRAWABLE_FRAMES_PER_FLASH) == 0)
 		{
 			RGBColor tmp;
 			tmp.setFromInt(m_flashColor);

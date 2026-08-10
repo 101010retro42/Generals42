@@ -638,6 +638,7 @@ PushButtonData * getNewPushButtonData()
 	p->userData = nullptr;
 	p->drawBorder = FALSE;
 	p->drawClock = NO_CLOCK;
+	p->lastDrawClock = NO_CLOCK;
 	p->overlayImage = nullptr;
 	return p;
 }
@@ -675,6 +676,7 @@ void GadgetButtonDrawClock( GameWindow *g, Int percent, Color color )
 		pData = getNewPushButtonData();
 	}
 	pData->drawClock = NORMAL_CLOCK;
+	pData->lastDrawClock = NORMAL_CLOCK;
 	pData->percentClock = percent;
 	pData->colorClock = color;
 	g->winSetUserData(pData);
@@ -696,10 +698,43 @@ void GadgetButtonDrawInverseClock( GameWindow *g, Int percent, Color color )
 		pData = getNewPushButtonData();
 	}
 	pData->drawClock = INVERSE_CLOCK;
+	pData->lastDrawClock = INVERSE_CLOCK;
 	pData->percentClock = percent;
 	pData->colorClock = color;
 	g->winSetUserData(pData);
 
+}
+
+// GadgetButtonReArmClock ======================================================
+/** Re-arm the last armed one-shot clock. The W3D draw callback consumes drawClock every frame and
+	expects the owning update to re-arm it per render frame; updates gated to logic rate call this
+	on the render frames in between so the overlay doesn't flicker. */
+//=============================================================================
+void GadgetButtonReArmClock( GameWindow *g )
+{
+	if( g == nullptr )
+		return;
+
+	PushButtonData *pData = (PushButtonData *)g->winGetUserData();
+	if( pData && pData->lastDrawClock != NO_CLOCK )
+		pData->drawClock = pData->lastDrawClock;
+}
+
+// GadgetButtonClearClock ======================================================
+/** Forget the armed clock so ReArmClock stops restoring it — call before re-evaluating a button
+	whose availability may no longer want a clock. */
+//=============================================================================
+void GadgetButtonClearClock( GameWindow *g )
+{
+	if( g == nullptr )
+		return;
+
+	PushButtonData *pData = (PushButtonData *)g->winGetUserData();
+	if( pData )
+	{
+		pData->drawClock = NO_CLOCK;
+		pData->lastDrawClock = NO_CLOCK;
+	}
 }
 
 void GadgetButtonDrawOverlayImage( GameWindow *g, const Image *image )

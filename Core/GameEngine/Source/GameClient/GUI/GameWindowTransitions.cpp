@@ -51,6 +51,7 @@
 //-----------------------------------------------------------------------------
 // USER INCLUDES //////////////////////////////////////////////////////////////
 //-----------------------------------------------------------------------------
+#include "Common/FramePacer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameClient/GameWindowTransitions.h"
 #include "GameClient/GameWindow.h"
@@ -59,6 +60,27 @@
 // DEFINES ////////////////////////////////////////////////////////////////////
 //-----------------------------------------------------------------------------
 GameWindowTransitionsHandler *TheTransitionHandler = nullptr;
+
+// Retro42 @diag 18/07/2026 GENERALSX_MENULOG=1 traces every transition-handler state
+// change. The shell/menu wedge class (a group that never finishes -> dead menu, stuck dim
+// overlay) is invisible without this: the handler's state is private and the failures are
+// timing-dependent.
+static Bool menulogEnabled()
+{
+	static Bool enabled = getenv("GENERALSX_MENULOG") != nullptr;
+	return enabled;
+}
+
+static const char* menulogGroupDesc(TransitionGroup* g, char* buf, size_t bufSize)
+{
+	if (!g)
+		return "<none>";
+	snprintf(buf, bufSize, "%s(frame=%d rev=%d fin=%d once=%d)",
+		g->getName().str(), g->getCurrentFrame(), (int)g->isReversed(), (int)g->isFinished(), (int)g->isFireOnce());
+	return buf;
+}
+
+#define MENULOG(fmt, ...) do { if (menulogEnabled()) { fprintf(stderr, "[MENULOG] " fmt "\n", ##__VA_ARGS__); } } while (0)
 const FieldParse GameWindowTransitionsHandler::m_gameWindowTransitionsFieldParseTable[] =
 {
 
@@ -240,6 +262,7 @@ Int TransitionWindow::getTotalFrames()
 TransitionGroup::TransitionGroup()
 {
 	m_currentFrame = 0;
+	m_frameAccumulator = 0.0f;
 	m_fireOnce = FALSE;
 }
 
@@ -257,6 +280,7 @@ TransitionGroup::~TransitionGroup()
 void TransitionGroup::init()
 {
 	m_currentFrame = 0;
+	m_frameAccumulator = 0.0f;
 	m_directionMultiplier = 1;
 	TransitionWindowList::iterator it = m_transitionWindowList.begin();
 	while (it != m_transitionWindowList.end())
@@ -270,13 +294,34 @@ void TransitionGroup::init()
 
 void TransitionGroup::update()
 {
-	m_currentFrame += m_directionMultiplier; // we go forward or backwards depending.
-	TransitionWindowList::iterator it = m_transitionWindowList.begin();
-	while (it != m_transitionWindowList.end())
+	// Retro42 @bugfix 10/07/2026 Transition frames are authored at the historic 30fps
+	// but update() runs once per render frame; accumulate fractional frames so menu transitions
+	// keep their authored duration at any render rate. Wall-clock based (not logic-gated) because
+	// transitions must also play while the game logic is paused (e.g. the Esc menu).
+	//
+	// Retro42 @bugfix 18/07/2026 The windows must be updated once per STEPPED frame,
+	// inside the accumulator loop -- never skipping a frame and never re-visiting one. Transition
+	// styles latch isFinished (and fire one-shot effects) only when updated at their exact
+	// boundary frames, and TransitionWindow::update silently drops out-of-range frames. The old
+	// shape updated windows once with the final frame, so a multi-frame step (ratio > 1 after a
+	// slow/stale frame) could jump OVER a boundary: the transition then never finished and its
+	// last drawState kept painting forever (the stuck dim overlay + dead menu after returning
+	// from a match). And a zero-frame step (ratio < 1) re-updated frame 0, whose START case
+	// latches isFinished instantly -- forward fades ended before they began (fade loop iter=0).
+	m_frameAccumulator += TheFramePacer->getBaseOverUpdateFpsRatio();
+	while (m_frameAccumulator >= 1.0f)
 	{
-		TransitionWindow *tWin = *it;
-		tWin->update(m_currentFrame);
-		it++;
+		m_frameAccumulator -= 1.0f;
+		m_currentFrame += m_directionMultiplier; // we go forward or backwards depending.
+		TransitionWindowList::iterator it = m_transitionWindowList.begin();
+		while (it != m_transitionWindowList.end())
+		{
+			TransitionWindow *tWin = *it;
+			tWin->update(m_currentFrame);
+			it++;
+		}
+		if (isFinished())
+			break;
 	}
 }
 
@@ -420,23 +465,56 @@ void GameWindowTransitionsHandler::update()
 
 	if(m_currentGroup && m_currentGroup->isFinished() && m_currentGroup->isFireOnce())
 	{
+		MENULOG("transitions: fireOnce group %s finished -> cleared", m_currentGroup->getName().str());
 		m_currentGroup = nullptr;
 	}
 
 	if(m_currentGroup && m_pendingGroup && m_currentGroup->isFinished())
 	{
+		MENULOG("transitions: %s finished -> promoting pending %s",
+			m_currentGroup->getName().str(), m_pendingGroup->getName().str());
 		m_currentGroup = m_pendingGroup;
 		m_pendingGroup = nullptr;
 	}
 
 	if(!m_currentGroup && m_pendingGroup)
 	{
+		MENULOG("transitions: no current -> promoting pending %s", m_pendingGroup->getName().str());
 		m_currentGroup = m_pendingGroup;
 		m_pendingGroup = nullptr;
 	}
 
 	if(m_currentGroup && m_currentGroup->isFinished() && m_currentGroup->isReversed())
+	{
+		MENULOG("transitions: reversed group %s finished -> cleared", m_currentGroup->getName().str());
 		m_currentGroup = nullptr;
+	}
+
+	// A current group that stays unfinished is the dead-menu wedge class; make it visible.
+	if (menulogEnabled())
+	{
+		static TransitionGroup* s_lastUnfinished = nullptr;
+		static Int s_unfinishedTicks = 0;
+		if (m_currentGroup && !m_currentGroup->isFinished())
+		{
+			if (s_lastUnfinished != m_currentGroup)
+			{
+				s_lastUnfinished = m_currentGroup;
+				s_unfinishedTicks = 0;
+			}
+			if ((++s_unfinishedTicks % 300) == 0)
+			{
+				char buf[128];
+				MENULOG("transitions: STILL UNFINISHED after %d ticks: cur=%s", s_unfinishedTicks,
+					menulogGroupDesc(m_currentGroup, buf, sizeof(buf)));
+			}
+		}
+		else
+		{
+			s_lastUnfinished = nullptr;
+			s_unfinishedTicks = 0;
+		}
+	}
 }
 
 
@@ -451,6 +529,12 @@ void GameWindowTransitionsHandler::draw()
 
 void GameWindowTransitionsHandler::setGroup(AsciiString groupName, Bool immediate )
 {
+	if (menulogEnabled())
+	{
+		char b1[128], b2[128];
+		MENULOG("setGroup(%s, imm=%d) cur=%s pend=%s", groupName.str(), (int)immediate,
+			menulogGroupDesc(m_currentGroup, b1, sizeof(b1)), menulogGroupDesc(m_pendingGroup, b2, sizeof(b2)));
+	}
 	if(groupName.isEmpty() && immediate)
 		m_currentGroup = nullptr;
 	if(immediate && m_currentGroup)
@@ -482,6 +566,12 @@ void GameWindowTransitionsHandler::setGroup(AsciiString groupName, Bool immediat
 
 void GameWindowTransitionsHandler::reverse( AsciiString groupName )
 {
+	if (menulogEnabled())
+	{
+		char b1[128], b2[128];
+		MENULOG("reverse(%s) cur=%s pend=%s", groupName.str(),
+			menulogGroupDesc(m_currentGroup, b1, sizeof(b1)), menulogGroupDesc(m_pendingGroup, b2, sizeof(b2)));
+	}
 	TransitionGroup *g = findGroup(groupName);
 	if( m_currentGroup == g )
 	{
@@ -507,6 +597,12 @@ void GameWindowTransitionsHandler::reverse( AsciiString groupName )
 
 void GameWindowTransitionsHandler::remove( AsciiString groupName,  Bool skipPending )
 {
+	if (menulogEnabled())
+	{
+		char b1[128], b2[128];
+		MENULOG("remove(%s, skipPending=%d) cur=%s pend=%s", groupName.str(), (int)skipPending,
+			menulogGroupDesc(m_currentGroup, b1, sizeof(b1)), menulogGroupDesc(m_pendingGroup, b2, sizeof(b2)));
+	}
 	TransitionGroup *g = findGroup(groupName);
 	if(m_pendingGroup == g)
 	{
@@ -546,6 +642,13 @@ Bool GameWindowTransitionsHandler::isFinished()
 	if(m_currentGroup)
 		return m_currentGroup->isFinished();
 	return TRUE;
+}
+
+AsciiString GameWindowTransitionsHandler::getCurrentGroupName()
+{
+	if(m_currentGroup)
+		return m_currentGroup->getName();
+	return AsciiString::TheEmptyString;
 }
 
 //-----------------------------------------------------------------------------

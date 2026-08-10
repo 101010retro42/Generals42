@@ -1495,7 +1495,9 @@ void ControlBar::update()
 				const CommandButton *commandButton = (const CommandButton *)GadgetButtonGetData(button);
 				if( commandButton != nullptr )
 				{
-					if( commandButton->getFlashCount() > 0 && TheGameClient->getFrame() % 10 == 0 )
+					// Retro42 @bugfix 10/07/2026 Gate on the logic step: this runs per render
+					// frame, so the modulo matched multiple times per logic frame at high render rates.
+					if( commandButton->getFlashCount() > 0 && TheGameLogic->hasUpdated() && TheGameClient->getFrame() % 10 == 0 )
 					{
 						if( commandButton->getFlashCount() % 2 == 0 )
 						{

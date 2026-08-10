@@ -170,6 +170,11 @@ void AnimateWindowManager::reset()
 	m_reverse = FALSE;
 }
 
+// Retro42 @note 18/07/2026 The slide/spiral animations advance by fixed
+// pixels-per-call velocities with no dt -- correct ONLY because every caller is throttled to
+// ~30Hz: Shell::update() gates its whole body (screen runUpdate + this manager) behind a
+// wall-clock 30fps check, and ControlBar's instance runs at logic rate. Do NOT drive this
+// manager from an unthrottled per-render-frame path without adding frame-accumulator pacing.
 void AnimateWindowManager::update()
 {
 

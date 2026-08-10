@@ -29,6 +29,8 @@
 
 #include "W3DDevice/GameClient/W3DDynamicLight.h"
 
+#include "GameLogic/GameLogic.h"
+
 W3DDynamicLight::W3DDynamicLight():
 LightClass(LightClass::POINT)
 {
@@ -45,6 +47,12 @@ W3DDynamicLight::~W3DDynamicLight()
 void W3DDynamicLight::On_Frame_Update()
 {
 	if (!m_enabled) {
+		return;
+	}
+	// Retro42 @bugfix 10/07/2026 The fade counters are authored in logic frames but this
+	// runs once per rendered frame; only step them when the logic frame advanced, or dynamic light
+	// pulses/decays (explosion glows, building lights) run too fast at high render rates.
+	if (!TheGameLogic->hasUpdated()) {
 		return;
 	}
 	Real factor = 1.0f;

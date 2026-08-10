@@ -425,6 +425,8 @@ void ChallengeMenuUpdate( WindowLayout *layout, void *userData )
 //		updateButtonSequence( 1 );
 
 	// delay the voice for N updates after the transition is done
+	// (Retro42 note: this callback runs behind Shell::update's wall-clock ~30fps gate, so
+	// call-counting delays and the bio teletype below keep their authored pace at any render fps.)
 	if (!hasPlayedIntroAudio && TheTransitionHandler->isFinished())
 	{
 		introAudioMagicNumber++;

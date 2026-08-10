@@ -638,6 +638,7 @@ public:
 
 	void skip ();
 	AsciiString getName() { return m_name; }
+	Int getCurrentFrame() { return m_currentFrame; } ///< Retro42: for GENERALSX_MENULOG diagnostics
 	void setName( AsciiString name){ m_name = name;	}
 	void addWindow( TransitionWindow *transWin );
 	Bool isReversed();
@@ -648,6 +649,7 @@ private:
 	TransitionWindowList m_transitionWindowList;
 	Int m_directionMultiplier;
 	Int m_currentFrame; ///< maintain how long we've spent on this transition;
+	Real m_frameAccumulator; ///< Retro42: fractional frame progress; transitions are authored at 30fps but update() runs per render frame.
 	AsciiString m_name;
 };
 
@@ -672,6 +674,7 @@ public:
 	void reverse( AsciiString groupName );// reverse the animations for the current group.
 	void remove( AsciiString groupName, Bool skipPending = FALSE );// remove the animation from the current or pending groups.
 	TransitionGroup *getNewGroup( AsciiString name );
+	AsciiString getCurrentGroupName(); ///< Retro42: current group's name, or "" if none (diagnostics)
 private:
 	TransitionGroup *findGroup( AsciiString groupName );
 	typedef std::list<TransitionGroup *> TransitionGroupList;

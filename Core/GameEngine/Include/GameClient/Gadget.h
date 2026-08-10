@@ -424,6 +424,7 @@ typedef struct _RadioButtonData
 typedef struct _PushButtonData
 {
 	UnsignedByte drawClock;	///< We only want to draw the clock if, well, we want to
+	UnsignedByte lastDrawClock;	///< Last armed clock type — lets a per-render-frame re-arm restore the one-shot drawClock when the owning update runs at logic rate (see GadgetButtonReArmClock)
 	Int  percentClock;			///< The percentage of the clock we want to draw
 	Color colorClock;				///< The color to display the clock at
 	Bool drawBorder;				///< We only want to draw the border if we want to

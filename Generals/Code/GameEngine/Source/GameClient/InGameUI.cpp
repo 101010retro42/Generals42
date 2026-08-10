@@ -1624,7 +1624,10 @@ void InGameUI::handleBuildPlacements()
 		// delay time between checks or we need to come up with a way of recording what is
 		// valid and what isn't or "fudge" the results to feel "ok"
 		//
-		if( TheGameClient->getFrame() & 0x1 )
+		// Retro42 @tweak 10/07/2026 Also gate on the logic step: this runs per render
+		// frame, so at high render rates the expensive pathfind check ran on every render frame of
+		// every other logic frame instead of ~15 times a second.
+		if( TheGameLogic->hasUpdated() && (TheGameClient->getFrame() & 0x1) )
 		{
 			TheTerrainVisual->removeAllBibs();
 
@@ -1849,11 +1852,20 @@ void InGameUI::update()
 	if( m_militarySubtitle )		// if we have a subtitle, work on it
 	{
 		// if the timeis frozen by a script, then we still want the text to display
+		// Retro42 @bugfix 10/07/2026 These stamps are in logic frames; this runs per
+		// render frame while the logic clock is frozen, so accumulate fractional frames to keep
+		// the authored subtitle typing speed at any render rate.
 		if(TheScriptEngine->isTimeFrozenScript())
 		{
-			m_militarySubtitle->lifetime--;
-			m_militarySubtitle->blockBeginFrame--;
-			m_militarySubtitle->incrementOnFrame--;
+			static Real s_frozenTimeAccumulator = 0.0f;
+			s_frozenTimeAccumulator += TheFramePacer->getBaseOverUpdateFpsRatio();
+			while (s_frozenTimeAccumulator >= 1.0f)
+			{
+				s_frozenTimeAccumulator -= 1.0f;
+				m_militarySubtitle->lifetime--;
+				m_militarySubtitle->blockBeginFrame--;
+				m_militarySubtitle->incrementOnFrame--;
+			}
 		}
 		// if it's time to remove the subtitle, Then remove it
 		if((Int)m_militarySubtitle->lifetime < (Int)currLogicFrame)
