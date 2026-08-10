@@ -40,17 +40,22 @@ static void drawFramerateBar();
 // GeneralsX @bugfix BenderAI 13/02/2026 - io.h is Windows-specific, use unistd.h on Linux
 #ifdef _WIN32
 #include <io.h>
+#include <shlobj.h> // SHGetFolderPathA/CSIDL_MYPICTURES for the screenshot folder
 #else
 #include <unistd.h> // access() for file existence checks
 #include <SDL3/SDL.h> // For SDL_ShowWindow() on Linux
 #endif
 #include <time.h>
 #include <vector>
+#include <filesystem> // screenshot folder resolution (see getScreenShotDir)
+#include <atomic>     // capture-done counter is bumped by the RHI's writer thread
+#include <string>
 
 // USER INCLUDES //////////////////////////////////////////////////////////////
 #include "Common/FramePacer.h"
 #include "Common/ThingFactory.h"
 #include "Common/GlobalData.h"
+#include "Common/OptionPreferences.h"
 #include "Common/PerfTimer.h"
 #include "Common/FileSystem.h"
 #include "Common/LocalFileSystem.h"
@@ -576,8 +581,23 @@ static void SDL3_ApplyWindowModeForRenderConfig(Bool windowed, Int renderWidth, 
 		}
 	}
 	else {
-		if (!SDL_SetWindowSize(TheSDL3Window, renderWidth, renderHeight)) {
-			fprintf(stderr, "WARNING: SDL_SetWindowSize(%d,%d) failed: %s\n", renderWidth, renderHeight, SDL_GetError());
+		int targetW = renderWidth, targetH = renderHeight;
+		// Retro42: the RHI backend decouples the window from the render resolution (the
+		// viewport scales the render to fit the window). Forcing the window to the full render res — which
+		// is often the whole desktop (Options.ini Resolution) — makes the *restored* window near-fullscreen
+		// "huge". So cap the windowed size to a sensible fraction of the display, keeping the render
+		// aspect.
+		{
+			SDL_DisplayID disp = SDL_GetDisplayForWindow(TheSDL3Window);
+			const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(disp);
+			if (mode && mode->w > 0 && mode->h > 0 &&
+			    (renderWidth > (int)(mode->w * 0.9f) || renderHeight > (int)(mode->h * 0.9f))) {
+				targetW = (int)(mode->w * 0.7f);
+				targetH = (int)(targetW * (float)renderHeight / (float)renderWidth);  // keep render aspect
+			}
+		}
+		if (!SDL_SetWindowSize(TheSDL3Window, targetW, targetH)) {
+			fprintf(stderr, "WARNING: SDL_SetWindowSize(%d,%d) failed: %s\n", targetW, targetH, SDL_GetError());
 		}
 	}
 
@@ -780,6 +800,12 @@ void W3DDisplay::setup2DRenderState(TextureClass *tex, DrawImageMode mode, Bool 
 		else
 		{
 			m_2DRender->Enable_Texturing(FALSE);
+			// Retro42: also unbind the texture, not just disable texturing. Enable_Texturing(FALSE)
+			// only sets a shader flag; Render() still binds the previously-set Texture, so untextured
+			// 2D primitives (the cooldown-clock dim wedge, fills, lines) would sample the STALE cameo
+			// atlas at UV(0,0) instead of drawing translucent-black — the "corrupted particle-cannon
+			// icon" (really the recharge clock overlay sampling SSParticleFire's atlas corner).
+			m_2DRender->Set_Texture((TextureClass *)nullptr);
 		}
 
 		switch (mode)
@@ -972,6 +998,47 @@ void W3DDisplay::init()
 		// create a 2D renderer helper
 		m_2DRender = NEW Render2DClass;
 		DEBUG_ASSERTCRASH( m_2DRender, ("Cannot create Render2DClass") );
+
+		// Retro42: first run (no Resolution preference yet) — size to the native desktop instead
+		// of the 2003 default 800x600, and persist the choice so the options screen shows it.
+		{
+			OptionPreferences optionPref;
+			if (optionPref.find("Resolution") == optionPref.end())
+			{
+				// The panel's true pixel size: the desktop mode is unreliable for this (compositors
+				// report the SCALED logical size, e.g. 1440x960 for a 2x-scaled 2880x1920 panel, and
+				// pixel_density is not filled consistently across backends), so take the largest
+				// fullscreen mode — that list carries the panel's real modes.
+				Int nativeW = 0, nativeH = 0;
+				int modeCount = 0;
+				SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(SDL_GetPrimaryDisplay(), &modeCount);
+				for (int m = 0; m < modeCount; ++m)
+				{
+					if (modes[m]->w * modes[m]->h > nativeW * nativeH)
+					{
+						nativeW = modes[m]->w;
+						nativeH = modes[m]->h;
+					}
+				}
+				SDL_free(modes);
+				const SDL_DisplayMode* dm = SDL_GetCurrentDisplayMode(SDL_GetPrimaryDisplay());
+				if (nativeW == 0 && dm)
+				{
+					const float density = dm->pixel_density > 0.0f ? dm->pixel_density : 1.0f;
+					nativeW = (Int)(dm->w * density);
+					nativeH = (Int)(dm->h * density);
+				}
+				if (nativeW >= DEFAULT_DISPLAY_WIDTH && nativeH >= DEFAULT_DISPLAY_HEIGHT)
+				{
+					TheWritableGlobalData->m_xResolution = nativeW;
+					TheWritableGlobalData->m_yResolution = nativeH;
+					AsciiString res;
+					res.format("%d %d", nativeW, nativeH);
+					optionPref["Resolution"] = res;
+					optionPref.write();
+				}
+			}
+		}
 
 		WW3DErrorType renderDeviceError;
 		Int attempt = 0;
@@ -2047,6 +2114,9 @@ AGAIN:
 			//update the shroud surface here since it may be needed by reflections
 			if (TheTerrainRenderObject->getMap())	//make sure a valid map is loaded into terrain.
 			{
+				// Retro42: the shroud (fog-of-war) update. It needed the camera-space texgen
+				// fix to work on the RHI (it was sampling a garbage view matrix before, blacking out
+				// the terrain).
 				if (TheTerrainRenderObject->getShroud())
 				{
 					TheTerrainRenderObject->getShroud()->render(primaryW3DView->get3DCamera());
@@ -2059,6 +2129,27 @@ AGAIN:
 
 	// TheSuperHackers @info This binds the WW3D update to the logic update.
 	WW3D::Sync(TheGameLogic->hasUpdated());
+
+	// Retro42 diag (GENERALSX_SYNCLOG=1): rate-check the W3D animation clock. SyncTime drives all
+	// texture/model/dazzle animation; it must advance ~1000ms per wall second at any render fps.
+	{
+		static const Bool s_syncLog = (getenv("GENERALSX_SYNCLOG") != nullptr);
+		if (s_syncLog)
+		{
+			static UnsignedInt s_lastWall = 0;
+			static UnsignedInt s_lastSync = 0;
+			UnsignedInt wallNow = timeGetTime();
+			if (wallNow - s_lastWall >= 1000)
+			{
+				UnsignedInt syncNow = WW3D::Get_Sync_Time();
+				if (s_lastWall != 0)
+					fprintf(stderr, "[SYNCLOG] wallMs=%u syncAdvanceMs=%u logicFrame=%d\n",
+						wallNow - s_lastWall, syncNow - s_lastSync, TheGameLogic->getFrame());
+				s_lastWall = wallNow;
+				s_lastSync = syncNow;
+			}
+		}
+	}
 
 	static Int now;
 	now=timeGetTime();
@@ -2076,7 +2167,7 @@ AGAIN:
 	do {
 
 		// update all views of the world - recomputes data which will affect drawing
-		if (DX8Wrapper::_Get_D3D_Device8() && (DX8Wrapper::_Get_D3D_Device8()->TestCooperativeLevel()) == D3D_OK)
+		if (DX8Wrapper::Get_Device_Status() == DX8Wrapper::DEVICE_READY)
 		{	//Checking if we have the device before updating views because the heightmap crashes otherwise while
 			//trying to refresh the visible terrain geometry.
 //			if(TheGlobalData->m_loadScreenRender != TRUE)
@@ -2091,8 +2182,9 @@ AGAIN:
                                            //-LORENZEN
 
 
-			if (TheWaterRenderObj && TheGlobalData->m_waterType == 2)
-				TheWaterRenderObj->updateRenderTargetTextures(primaryW3DView->get3DCamera());	//do a render into each texture
+			// Retro42 Vulkan: the sea reflection render moved INSIDE the frame (below, after
+			// Begin_Render) — the RHI can only retarget mid-frame (RT pass suspend/resume), and the
+			// old pre-frame call would silently no-op with no open frame.
 
 			//Can't render into textures while rendering to screen so these textures need to be updated
 			//before we enter main rendering loop.
@@ -2134,17 +2226,44 @@ AGAIN:
 				if (numRenderTargetPolygons || numRenderTargetVertices)
 					Debug_Statistics::Record_DX8_Polys_And_Vertices(numRenderTargetPolygons,numRenderTargetVertices,ShaderClass::_PresetOpaqueShader);
 
-				// draw all views of the world
-				drawViews();
+				// Retro42 @bugfix 18/07/2026 While the intro/sizzle sequence is up, draw the
+				// movie over plain black: no 3D views, no UI. The main menu is pushed at engine init, so
+				// its un-revealed skeleton (and, when the start-race fired, the loaded shell map) used to
+				// flash through in the one-frame gaps between movies and composite under a partially
+				// transparent video. The desired sequence is video-on-black -> load screen -> menu.
+				const Bool introMovieSequence = TheGlobalData->m_playIntro || TheGlobalData->m_afterIntro;
+				if (!introMovieSequence)
+				{
+					// Retro42 Vulkan: sea reflection mirror render (WATER_TYPE_2, self-gated inside)
+					// — inside the frame so the RHI RT pass can suspend/resume, and BEFORE drawViews so
+					// the scene traversal is not re-entered.
+					if (TheWaterRenderObj)
+						TheWaterRenderObj->updateRenderTargetTextures(primaryW3DView->get3DCamera());
 
-				// draw the user interface
-				TheInGameUI->DRAW();
+					// draw all views of the world
+					drawViews();
+
+					// Retro42 @feature 09/08/2026 Keep the message area out of screenshots: the
+					// RHI consumed the capture request back at Begin_Render, so by here we already
+					// know whether THIS frame is the one being read back. Re-evaluated every frame
+					// from the live pending state, so it cannot stick on.
+					TheInGameUI->setMessagesHiddenForFrame( isScreenShotPending() );
+
+					// draw the user interface
+					TheInGameUI->DRAW();
+				}
 
 				// end of video example code
 
 				// draw the mouse
 				if( TheMouse )
+				{
+					// Same frame test as the message area above, for the same reason: the cursor
+					// itself is the OS cursor and never lands in the readback, so its attached
+					// tooltip and text must not either -- they would caption an absent pointer.
+					TheMouse->setOverlaysHiddenForFrame( isScreenShotPending() );
 					TheMouse->DRAW();
+				}
 
 				if ( m_videoStream && m_videoBuffer )
 				{
@@ -2225,6 +2344,11 @@ AGAIN:
 #endif
 				// render is all done!
 				WW3D::End_Render();
+
+				// Retro42 @feature 09/08/2026 End_Render is where the RHI writes a pending
+				// screenshot, so this is the first moment one can be reported -- after the shot
+				// is on disk, never into the image itself.
+				pollScreenShotDone();
 			}
 			else
 			{
@@ -2914,6 +3038,21 @@ void W3DDisplay::drawImage( const Image *image, Int startX, Int startY,
 	RectClass screen_rect(startX,startY,endX,endY);
 	RectClass uv_rect(uv->lo.x,uv->lo.y,uv->hi.x,uv->hi.y);
 
+	// Retro42 Vulkan @bugfix: inset the UV rect by half a texel. UI images are sub-rects of shared
+	// atlas sheets, and gadgets tile them as many small quads (e.g. the menu button middle = 10px
+	// pieces); at each quad edge bilinear filtering samples 50% of the NEIGHBOURING atlas texel,
+	// painting a dark seam per piece — the "vertical lines" across the menu buttons. The half-texel
+	// inset keeps every sample inside the mapped rect.
+	{
+		const ICoord2D *ts = image->getTextureSize();
+		if (ts->x > 0 && ts->y > 0 && uv_rect.Width() > 0.0f && uv_rect.Height() > 0.0f)
+		{
+			const float ix = 0.5f / (float)ts->x, iy = 0.5f / (float)ts->y;
+			if (uv_rect.Width() > 2.0f * ix) { uv_rect.Left += ix; uv_rect.Right -= ix; }
+			if (uv_rect.Height() > 2.0f * iy) { uv_rect.Top += iy; uv_rect.Bottom -= iy; }
+		}
+	}
+
 	if (m_isClippedEnabled)
 	{	//need to clip this quad to clip rectangle
 		if (screen_rect.Left < m_clipRegion.lo.x || screen_rect.Right > m_clipRegion.hi.x || screen_rect.Top < m_clipRegion.lo.y || screen_rect.Bottom > m_clipRegion.hi.y)
@@ -3283,6 +3422,107 @@ static void CreateBMPFile(const char* pszFile, char *image, Int width, Int heigh
 	// TODO (Phase 3): Implement SDL3-based screenshot capture
 }
 #endif
+// Retro42 @feature 09/08/2026 Screenshots go to the user's PICTURES folder, in a GeneralsZH
+// subfolder -- retail wrote them into the user DATA folder next to the replays, which nothing
+// else on the desktop knows to look in. Resolved on demand (never at startup), so a player who
+// never presses the key never gets an empty folder made for them. Falls back to the user data
+// folder if the pictures folder cannot be resolved or created.
+static AsciiString getScreenShotDir()
+{
+	static AsciiString s_dir;
+	if (s_dir.isNotEmpty())
+		return s_dir;
+
+	std::filesystem::path base;
+
+#ifdef _WIN32
+	char myPictures[MAX_PATH + 1] = { 0 };
+	if (SUCCEEDED(SHGetFolderPathA(nullptr, CSIDL_MYPICTURES, nullptr, 0, myPictures)) && myPictures[0])
+		base = myPictures;
+#else
+	// XDG: the pictures folder is user-configurable AND localized (Bilder, Obrazy, ...), so the
+	// name must be read, never assumed. Env var first, then the user-dirs config, then the
+	// English default as a last resort.
+	const char* home = getenv("HOME");
+	if (const char* xdgPics = getenv("XDG_PICTURES_DIR"))
+	{
+		base = xdgPics;
+	}
+	else if (home)
+	{
+		std::filesystem::path cfg = std::filesystem::path(home) / ".config" / "user-dirs.dirs";
+		FILE* f = fopen(cfg.string().c_str(), "r");
+		if (f)
+		{
+			char line[1024];
+			while (fgets(line, sizeof(line), f))
+			{
+				const char* key = strstr(line, "XDG_PICTURES_DIR=");
+				if (!key)
+					continue;
+				const char* q1 = strchr(key, '"');
+				const char* q2 = q1 ? strchr(q1 + 1, '"') : nullptr;
+				if (!q1 || !q2)
+					continue;
+				const std::string val(q1 + 1, q2 - q1 - 1);
+				// the file stores it as "$HOME/Pictures"
+				if (val.compare(0, 5, "$HOME") == 0)
+					base = std::filesystem::path(home) / val.substr(6);
+				else
+					base = val;
+				break;
+			}
+			fclose(f);
+		}
+		if (base.empty())
+			base = std::filesystem::path(home) / "Pictures";
+	}
+#endif
+
+	if (!base.empty())
+	{
+		std::error_code ec;
+		std::filesystem::path dir = base / "GeneralsZH";
+		std::filesystem::create_directories(dir, ec);
+		if (!ec && std::filesystem::is_directory(dir, ec))
+		{
+			AsciiString out;
+			out.format("%s%c", dir.string().c_str(), (char)std::filesystem::path::preferred_separator);
+			s_dir = out;
+			return s_dir;
+		}
+	}
+
+	DEBUG_LOG(("takeScreenShot: no usable pictures folder, falling back to the user data folder"));
+	s_dir = TheGlobalData->getPath_UserData();
+	return s_dir;
+}
+
+// Retail's naming scheme, kept byte for byte: sshotNNN.bmp, first free number wins.
+static void pickScreenShotPath(char* leafname, Int leafSize, char* pathname, Int pathSize)
+{
+	static int frame_number = 1;
+	const AsciiString dir = getScreenShotDir();
+
+	Bool done = false;
+	while (!done) {
+#ifdef CAPTURE_TO_TARGA
+		snprintf( leafname, leafSize, "%s%.3d.tga", "sshot", frame_number++);
+#elif defined(_WIN32)
+		snprintf( leafname, leafSize, "%s%.3d.bmp", "sshot", frame_number++);
+#else
+		// PNG on the Vulkan path: same pixels, ~10x smaller than BMP at modern resolutions, and
+		// the RHI picks its encoder from this extension.
+		snprintf( leafname, leafSize, "%s%.3d.png", "sshot", frame_number++);
+#endif
+		strlcpy(pathname, dir.str(), pathSize);
+		strlcat(pathname, leafname, pathSize);
+		std::error_code ec;
+		if (!std::filesystem::exists(pathname, ec))
+			done = true;
+	}
+}
+
 // GeneralsX @build BenderAI 13/02/2026 Screenshot is Windows-specific functionality
 #ifdef _WIN32
 void W3DDisplay::takeScreenShot()
@@ -3290,20 +3530,7 @@ void W3DDisplay::takeScreenShot()
 	char leafname[256];
 	char pathname[1024];
 
-	static int frame_number = 1;
-
-	Bool done = false;
-	while (!done) {
-#ifdef CAPTURE_TO_TARGA
-		sprintf( leafname, "%s%.3d.tga", "sshot", frame_number++);
-#else
-		sprintf( leafname, "%s%.3d.bmp", "sshot", frame_number++);
-#endif
-		strlcpy(pathname, TheGlobalData->getPath_UserData().str(), ARRAY_SIZE(pathname));
-		strlcat(pathname, leafname, ARRAY_SIZE(pathname));
-		if (_access( pathname, 0 ) == -1)
-			done = true;
-	}
+	pickScreenShotPath(leafname, ARRAY_SIZE(leafname), pathname, ARRAY_SIZE(pathname));
 
 	// TheSuperHackers @bugfix xezon 21/05/2025 Get the back buffer and create a copy of the surface.
 	// Originally this code took the front buffer and tried to lock it. This does not work when the
@@ -3421,11 +3648,133 @@ void W3DDisplay::takeScreenShot()
 	ufileName.translate(leafname);
 	TheInGameUI->message(TheGameText->fetch("GUI:ScreenCapture"), ufileName.str());
 }
+
+/** Windows grabs the back buffer inline above, so the shot is already reported by the time we
+	* return -- nothing to poll, and a shot is never left pending across a frame. */
+void W3DDisplay::pollScreenShotDone(void)
+{
+}
+
+Bool W3DDisplay::isScreenShotPending(void)
+{
+	return FALSE;
+}
 #else
-// Linux stub: Screenshot capture not implemented
+// Retro42 @feature 09/08/2026 Screenshot key (F12) on Linux. There is no D3D back buffer to
+// lock here, but the Vulkan RHI already knows how to read the swapchain back and write a BMP
+// (the F9 live-capture probe) -- so this arms that, with an sshotNNN.bmp destination.
+//
+// The capture lands at the END of a later frame, which is why the "captured" message is NOT
+// posted here: it would be drawn into the very image being taken. g_rhiLiveCaptureDone tells us
+// the file is written, and pollScreenShotDone() (called once per drawn frame) reports it then --
+// giving retail's ordering, where the shot is clean and the message follows it.
+// The RHI encodes on a background thread, so "written" happens many frames after "captured".
+// Two separate questions follow, and conflating them cost four of five shots in a rapid burst:
+//   - may another shot be armed?      -> as soon as the RHI has CONSUMED the previous request
+//   - which frame omits UI overlays?  -> only the frame actually being read back
+// So the pending set here is a small FIFO of shots awaiting their "captured" message, and it does
+// NOT gate the key.
+static const int   MAX_PENDING_SHOTS = 8;
+static char        s_pendingShots[MAX_PENDING_SHOTS][256] = { { 0 } };
+static int         s_pendingCount = 0;
+static int         s_shotsReported = 0;          // our running total of files confirmed on disk
+static UnsignedInt s_oldestArmedAtMsec = 0;
+
+// A request that is never consumed must not disable the key for the rest of the session. The
+// armed frame CAN be missed -- the RHI returns early while the swapchain is being recreated --
+// and the request would then sit there forever. Give up after this long: one lost screenshot
+// instead of a dead key.
+static const UnsignedInt SCREENSHOT_TIMEOUT_MSEC = 2000;
+
 void W3DDisplay::takeScreenShot(void)
 {
-	// TODO (Phase 3): Implement SDL3-based screenshot capture
+	extern volatile int g_rhiLiveCapture;
+	extern char g_rhiLiveCaptureOut[1024];
+	extern std::atomic<int> g_rhiLiveCaptureDone;
+
+	// only block while a request is still waiting to be picked up -- arming again now would
+	// overwrite its destination. Once the RHI has it, the next shot is free to go.
+	if (g_rhiLiveCapture)
+		return;
+	if (s_pendingCount >= MAX_PENDING_SHOTS)
+		return;   // the writer is this far behind; refuse rather than grow unbounded
+
+	char leafname[256];
+	char pathname[1024];
+	pickScreenShotPath(leafname, ARRAY_SIZE(leafname), pathname, ARRAY_SIZE(pathname));
+
+	strlcpy(g_rhiLiveCaptureOut, pathname, ARRAY_SIZE(g_rhiLiveCaptureOut));
+	strlcpy(s_pendingShots[s_pendingCount], leafname, ARRAY_SIZE(s_pendingShots[0]));
+	if (s_pendingCount == 0)
+	{
+		s_shotsReported = g_rhiLiveCaptureDone;   // rebase: only shots from here on are ours to report
+		s_oldestArmedAtMsec = timeGetTime();
+	}
+	++s_pendingCount;
+
+	// self-test for the timeout above (GENERALSX_SHOTFAIL_TEST=1): swallow the FIRST shot -- arm
+	// the bookkeeping but never tell the RHI, which is what a missed armed frame looks like from
+	// here. Only the first, so the next press proves the key was released rather than stuck.
+	static const Bool s_failTest = getenv("GENERALSX_SHOTFAIL_TEST") != nullptr;
+	static Bool s_failTestUsed = FALSE;
+	if (s_failTest && !s_failTestUsed)
+	{
+		s_failTestUsed = TRUE;
+		return;
+	}
+
+	g_rhiLiveCapture = 1;
+}
+
+static void dropOldestPendingShot(void)
+{
+	for (int i = 1; i < s_pendingCount; ++i)
+		strlcpy(s_pendingShots[i - 1], s_pendingShots[i], ARRAY_SIZE(s_pendingShots[0]));
+	--s_pendingCount;
+	s_oldestArmedAtMsec = timeGetTime();
+}
+
+/** Report finished screenshots. Called once per drawn frame; reports each shot only once the RHI
+	* says its file is on disk, so the message can never appear before the image exists. */
+void W3DDisplay::pollScreenShotDone(void)
+{
+	extern volatile int g_rhiLiveCapture;
+	extern std::atomic<int> g_rhiLiveCaptureDone;
+	extern char g_rhiLiveCaptureOut[1024];
+
+	if (s_pendingCount == 0)
+		return;
+
+	// completion first, so a shot that merely took a long time still reports instead of timing out
+	while (s_pendingCount > 0 && g_rhiLiveCaptureDone > s_shotsReported)
+	{
+		UnicodeString ufileName;
+		ufileName.translate(s_pendingShots[0]);
+		if (TheInGameUI)
+			TheInGameUI->message(TheGameText->fetch("GUI:ScreenCapture"), ufileName.str());
+		++s_shotsReported;
+		dropOldestPendingShot();
+	}
+
+	if (s_pendingCount > 0 && timeGetTime() - s_oldestArmedAtMsec >= SCREENSHOT_TIMEOUT_MSEC)
+	{
+		// stderr, not DEBUG_LOG: DEBUG_LOG compiles out of the release build this ships as, and
+		// a diagnostic for a rare failure is worth nothing if it is silent where it happens
+		fprintf(stderr, "SCREENSHOT: '%s' never completed (armed frame missed?) -- releasing the key\n",
+			s_pendingShots[0]);
+		g_rhiLiveCaptureOut[0] = '\0';   // withdraw the request if it was never picked up
+		g_rhiLiveCapture = 0;
+		dropOldestPendingShot();
+	}
+}
+
+/** TRUE only while the frame being drawn is the one being read back -- see g_rhiCapturingThisFrame.
+	* Deliberately not "a shot is outstanding": with a background writer that stays true for many
+	* frames, which would blank the message area long after the shot was taken. */
+Bool W3DDisplay::isScreenShotPending(void)
+{
+	extern volatile int g_rhiCapturingThisFrame;
+	return g_rhiCapturingThisFrame != 0;
 }
 #endif
 

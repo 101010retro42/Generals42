@@ -124,6 +124,8 @@ public:
 	virtual VideoBuffer*	createVideoBuffer() override;							///< Create a video buffer that can be used for this display
 
 	virtual void takeScreenShot() override;						//save screenshot to file
+	void pollScreenShotDone();								//report a finished screenshot (see takeScreenShot)
+	Bool isScreenShotPending();								//a screenshot is armed and not yet written
 	virtual void toggleMovieCapture() override;			//enable AVI or frame capture mode.
 
 	virtual void toggleLetterBox() override;	///<enabled letter-boxed display

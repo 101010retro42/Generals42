@@ -54,9 +54,13 @@ public:
 	virtual void reset(void);
 	virtual void update(void);
 	virtual void initCursorResources(void);
+	virtual void draw(void);
 
 	// Mouse interface
 	virtual void setCursor(MouseCursor cursor);
+
+	/// push the requested cursor to SDL; once per frame, from draw()
+	void applyCursor(void);
 	virtual void setVisibility(Bool visible);
 	virtual void loseFocus();
 	virtual void regainFocus();
@@ -120,6 +124,12 @@ private:
 	
 	// GeneralsX @bugfix BenderAI 22/02/2026 Add cursor animation tracking
 	Int m_directionFrame;         ///< current frame of directional cursor (from 0 points up)
+
+	// what SDL is actually showing, so applyCursor() can skip a redundant SDL_SetCursor --
+	// re-setting an animated cursor restarts its animation
+	MouseCursor m_appliedCursor;
+	Int         m_appliedDirection;
+	Bool        m_appliedDefault;
 };
 
 #endif // !_WIN32

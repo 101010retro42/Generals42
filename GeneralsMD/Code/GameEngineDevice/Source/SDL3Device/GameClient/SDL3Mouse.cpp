@@ -79,6 +79,10 @@ struct AnimatedCursor {
 // GeneralsX @bugfix BenderAI 22/02/2026 Global cursor resource cache
 AnimatedCursor* cursorResources[Mouse::NUM_MOUSE_CURSORS][MAX_2D_CURSOR_DIRECTIONS];
 
+// Render-frame tick, bumped by SDL3Mouse::draw() (once per presented frame). Used to group
+// cursor requests by frame -- several writers ask per frame and only the last should show.
+static Int s_mouseDrawTick = 0;
+
 // RIFF/ANI parsing helpers (fighter19 pattern)
 // GeneralsX @bugfix BenderAI 22/02/2026 RIFF format parsing for cursor loading
 typedef std::array<char, 4> FourCC;
@@ -140,7 +144,10 @@ SDL3Mouse::SDL3Mouse(SDL_Window* window)
 	  m_RightButtonDownTime(0),
 	  m_MiddleButtonDownTime(0),
 	  m_LastFrameNumber(0),  // GeneralsX @bugfix felipebraz 18/02/2026 Initialize frame tracking
-	  m_directionFrame(0)    // GeneralsX @bugfix BenderAI 22/02/2026 Initialize cursor direction frame
+	  m_directionFrame(0),   // GeneralsX @bugfix BenderAI 22/02/2026 Initialize cursor direction frame
+	  m_appliedCursor(INVALID_MOUSE_CURSOR),   // nothing pushed to SDL yet -- first apply always runs
+	  m_appliedDirection(-1),
+	  m_appliedDefault(FALSE)
 {
 	// GeneralsX @bugfix BenderAI 18/02/2026 Temporarily disable debug logging (Phase 1.8)
 	// fprintf(stderr, "DEBUG: SDL3Mouse::SDL3Mouse() created\n");
@@ -419,6 +426,31 @@ void SDL3Mouse::update(void)
 }
 
 /**
+ * Draw the mouse overlays.
+ *
+ * Retro42 @bugfix 08/08/2026 Tooltips never appeared anywhere in the Linux build: the base
+ * Mouse::draw() is empty and W3DMouse (which drew the cursor text and the tooltip box) is not
+ * used here, so nothing ever called drawTooltip(). The cursor bitmap itself is the SDL/OS
+ * cursor, but the tooltip and cursor text are engine-drawn 2D overlays and still have to be
+ * emitted here, exactly as W3DMouse::draw() does on Windows.
+ */
+void SDL3Mouse::draw(void)
+{
+	++s_mouseDrawTick;
+
+	// once per frame, after every writer has had its say -- see setCursor()
+	applyCursor();
+
+	// A screenshot reads back the swapchain, which has no cursor in it. Cursor-attached text
+	// would be left pointing at nothing, so the capture frame omits it.
+	if (m_hideOverlaysThisFrame)
+		return;
+
+	drawCursorText();
+	drawTooltip();
+}
+
+/**
  * Initialize cursor resources (load cursor images from ANI files)
  * GeneralsX @bugfix BenderAI 22/02/2026 Port fighter19 cursor loading
  */
@@ -446,21 +478,66 @@ void SDL3Mouse::initCursorResources(void)
 /**
  * Set mouse cursor type
  * GeneralsX @bugfix BenderAI 22/02/2026 Implement cursor animation and selection
+ *
+ * Retro42 @bugfix 09/08/2026 Record the request only -- the OS cursor is changed once per
+ * frame, from draw(). The hint pipeline has several writers per frame (SelectionXlat's
+ * MOUSEOVER handler, InGameUI::createMouseoverHint, createCommandHint) and only the LAST is
+ * meant to be seen; applying each one immediately let the OS composite the intermediate ones,
+ * so hovering visibly alternated between cursors. Windows never had this: W3DMouse::setCursor
+ * guards the same way -- "only allow cursor to change when drawing the cursor (once per frame)
+ * to fix flickering". Re-setting an animated SDL cursor also restarts its animation, so the
+ * redundant same-value calls (measured: 2 every frame while hovering) disturbed the pulse of
+ * the SELECTING marquee even when nothing was fighting over the value.
  */
 void SDL3Mouse::setCursor(MouseCursor cursor)
 {
 	// extend
 	Mouse::setCursor( cursor );
 
+	// DIAG (GENERALSX_CURSORLOG=1): who asks for which cursor, and how often per frame. The
+	// return address names the writer -- resolve it with addr2line against the binary.
+	{
+		static const bool s_log = getenv("GENERALSX_CURSORLOG") != nullptr;
+		if (s_log)
+		{
+			static Int s_frame = -1;
+			static Int s_callsThisFrame = 0;
+			const Int now = s_mouseDrawTick;   // render frames: draw() runs once per presented frame
+			if (now != s_frame) { s_frame = now; s_callsThisFrame = 0; }
+			++s_callsThisFrame;
+			fprintf(stderr, "[CURSORLOG] f=%d call#%d cursor=%d (was %d) from=%p\n",
+			        now, s_callsThisFrame, (int)cursor, (int)m_currentCursor,
+			        __builtin_return_address(0));
+		}
+	}
+
 	if (m_LostFocus)  // GeneralsX @bugfix BenderAI 22/02/2026 Fix case: m_LostFocus not m_lostFocus
 		return;	//stop messing with mouse cursor if we don't have focus.
 
-	bool bUseDefaultCursor = false;
-	if (cursor == NONE || !m_visible)
-	{
-		bUseDefaultCursor = true;
-	}
-	else
+	// save current cursor -- callers query this, so it must track the REQUEST, not what the OS
+	// is showing yet. applyCursor() reconciles the two once per frame.
+	m_currentCursor = cursor;
+}
+
+/**
+ * Push the requested cursor to SDL, if anything actually changed. Called once per frame.
+ * m_directionFrame is part of the key: a directional cursor (scrolling) picks a different
+ * bitmap without the MouseCursor value changing at all.
+ */
+void SDL3Mouse::applyCursor(void)
+{
+	if (m_LostFocus)
+		return;	//stop messing with mouse cursor if we don't have focus.
+
+	const MouseCursor cursor = m_currentCursor;
+	const Bool wantDefault = (cursor == NONE || !m_visible);
+
+	if (cursor == m_appliedCursor && m_directionFrame == m_appliedDirection
+	    && wantDefault == m_appliedDefault)
+		return;   // nothing to do -- re-setting would restart an animated cursor for free
+
+	bool bUseDefaultCursor = wantDefault;
+	if (!bUseDefaultCursor)
 	{
 		AnimatedCursor* currentCursor = cursorResources[cursor][m_directionFrame];
 		if (currentCursor && currentCursor->m_cursor)
@@ -487,8 +564,16 @@ void SDL3Mouse::setCursor(MouseCursor cursor)
 		}
 	}
 
-	// save current cursor
-	m_currentCursor = cursor;
+	{
+		static const bool s_log = getenv("GENERALSX_CURSORLOG") != nullptr;
+		if (s_log)
+			fprintf(stderr, "[CURSORLOG] f=%d APPLY cursor=%d (was %d)\n",
+			        s_mouseDrawTick, (int)cursor, (int)m_appliedCursor);
+	}
+
+	m_appliedCursor = cursor;
+	m_appliedDirection = m_directionFrame;
+	m_appliedDefault = bUseDefaultCursor;
 }
 
 /**
@@ -688,6 +773,14 @@ void SDL3Mouse::translateButtonEvent(const SDL_MouseButtonEvent& event, MouseIO 
 	result->middleFrame = 0;
 
 	MouseButtonState state = event.down ? MBS_Down : MBS_Up;
+
+	// Retro42 diagnostic (GENERALSX_UILOG=1): trace synthetic/real button events
+	{
+		static const bool s_uilog = getenv("GENERALSX_UILOG") != nullptr;
+		if (s_uilog)
+			fprintf(stderr, "UILOG: SDL3Mouse button=%d %s pos=(%d,%d)\n",
+				event.button, event.down ? "DOWN" : "UP", (Int)event.x, (Int)event.y);
+	}
 
 	// GeneralsX @bugfix BenderAI 17/02/2026 Debug mouse button events
 	// GeneralsX @bugfix BenderAI 18/02/2026 Temporarily disable debug logging (Phase 1.8)

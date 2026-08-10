@@ -310,6 +310,13 @@ public:
 
 	void drawTooltip();					///< draw the tooltip text
 	void drawCursorText();			///< draw the mouse cursor text
+
+	// Retro42 @bugfix 09/08/2026 Screenshots read back the swapchain, which never contains the
+	// cursor -- that is the OS/SDL cursor, composited outside our frame. The tooltip and cursor
+	// text ARE in the frame, so without this a capture showed a label floating with nothing to
+	// point at. Set for the frame being read back, exactly like InGameUI's message suppression.
+	void setOverlaysHiddenForFrame( Bool hidden ) { m_hideOverlaysThisFrame = hidden; }
+	Bool areOverlaysHiddenForFrame() const { return m_hideOverlaysThisFrame; }
 	Int getCursorIndex( const AsciiString& name );
 	void resetTooltipDelay();
 
@@ -383,6 +390,7 @@ protected:
 	Bool m_displayTooltip;  /**< when the mouse has been still long enough this will be
 													set to TRUE indicating it's Ok to fire off a tooltip */
 	Bool m_isTooltipEmpty;
+	Bool m_hideOverlaysThisFrame;		///< skip cursor text/tooltip for this frame (screenshot)
 
 	enum { NUM_MOUSE_EVENTS = 256 };
 	MouseIO m_mouseEvents[ NUM_MOUSE_EVENTS ];  ///< for event list

@@ -499,6 +499,7 @@ Mouse::Mouse()
 	m_orthoZoom = 1.0f;
 
 	m_isTooltipEmpty = TRUE;
+	m_hideOverlaysThisFrame = FALSE;
 
 	m_cursorTextDisplayString = nullptr;
 	m_cursorTextColor.red   = 255;
@@ -725,6 +726,13 @@ void Mouse::createStreamMessages()
 				msg->appendPixelArgument( m_currMouse.pos );
 				msg->appendIntegerArgument( TheKeyboard->getModifierFlags() );
 				msg->appendIntegerArgument( m_currMouse.time );
+				{
+					// Retro42 diag (GENERALSX_UILOG=1)
+					static const bool s_uilog = getenv("GENERALSX_UILOG") != nullptr;
+					if (s_uilog)
+						fprintf(stderr, "UILOG: MSG_RAW_MOUSE_LEFT_BUTTON_DOWN at (%d,%d)\n",
+							m_currMouse.pos.x, m_currMouse.pos.y);
+				}
 				break;
 
 			case GWM_LEFT_DOUBLE_CLICK:
