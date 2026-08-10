@@ -590,8 +590,19 @@ void GameClient::update()
 
 			}
 
+		// Retro42 diag (GENERALSX_MENULOG=1)
+		if (getenv("GENERALSX_MENULOG"))
+			fprintf(stderr, "[MENULOG] intro movies done -> showShellMap + showShell (frame %d)\n", getFrame());
 		TheShell->showShellMap(TRUE);
 		TheShell->showShell();
+		// Retro42 @bugfix 18/07/2026 Hide the main menu (pushed at engine init, and
+		// re-shown by the showShell() re-init above) until the shell-map load completes: its blue
+		// grid/ruler chrome otherwise flashes in the frames between the intro ending and the load
+		// screen appearing, and frames the load screen's edges. startNewGame's GAME_SHELL branch
+		// does the matching top()->hide(FALSE) + bringForward() after the load -- shell-map path
+		// only, so menus without a shell-map game (which never runs that unhide) stay visible.
+		if (TheGlobalData->m_shellMapOn && TheShell->top())
+			TheShell->top()->hide(TRUE);
 		TheWritableGlobalData->m_afterIntro = FALSE;
 		}
 	}

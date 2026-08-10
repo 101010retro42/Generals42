@@ -1113,6 +1113,22 @@ WinInputReturnCode GameWindowManager::winProcessMouseEvent( GameWindowMessage ms
 //					toolTipWindow = toolTipWindow->winGetParent();
 				if( toolTipWindow )
 				{
+					// Retro42 @diag 08/08/2026 GENERALSX_TIPLOG: names the window the tooltip is being
+					// asked from, once per change of window. "No tooltip appears" is either the wrong
+					// window winning the hit test or that window having neither callback nor text.
+					{
+						static const Bool s_tiplog = getenv("GENERALSX_TIPLOG") != nullptr;
+						static const GameWindow *s_last = nullptr;
+						if (s_tiplog && toolTipWindow != s_last)
+						{
+							s_last = toolTipWindow;
+							fprintf(stderr, "[TIPLOG] hover '%s' callback=%s textLen=%d\n",
+								toolTipWindow->winGetInstanceData()->m_decoratedNameString.str(),
+								toolTipWindow->m_tooltip ? "yes" : "no",
+								(int)toolTipWindow->m_instData.getTooltipTextLength());
+						}
+					}
+
 					// do we have a callback to call for the tooltip
 					if( toolTipWindow->m_tooltip )
 						toolTipWindow->m_tooltip( toolTipWindow,
@@ -2408,8 +2424,13 @@ GameWindow *GameWindowManager::gogoGadgetComboBox( GameWindow *parent,
 	winInstData.init();
 
 	// size of button
+	// Retro42: 21px was authored for 800x600; at higher resolutions the combo height
+	// scales with the layout but this stayed fixed, squashing the arrow image into a
+	// narrow strip. Scale it with the same x-ratio the .wnd layout scaling uses.
 	buttonWidth = 21;
 	buttonHeight = 22;
+	if( TheDisplay && TheDisplay->getWidth() > 800 )
+		buttonWidth = (Int)(21.0f * (Real)TheDisplay->getWidth() / 800.0f);
 
 	// ----------------------------------------------------------------------
 	// Create Drop Down Button

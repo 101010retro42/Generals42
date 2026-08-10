@@ -193,6 +193,31 @@ void GlobalLanguage::init()
 	// override values with user preferences
 	OptionPreferences optionPref;
 	m_userResolutionFontSizeAdjustment = optionPref.getResolutionFontAdjustment();
+
+	// Retro42 @feature high-resolution font scaling defaults. The shipped Language.ini dampens font
+	// growth to 70% of the resolution growth (ResolutionFontAdjustment=0.7, tuned for <=1600px in
+	// 2003) and the classic methods under-scale further — at 2880x1920 text renders at ~78% of its
+	// proportional size while the UI layouts scale fully, so everything reads too small. Default the
+	// port to the Balanced method (aspect-safe) with a 0.9 adjustment (~93% proportional).
+	// Overrides: GENERALSX_FONT_METHOD=classic|classicnoceiling|strict|balanced,
+	// GENERALSX_FONT_ADJUST=<float>; the in-game Options slider still takes highest priority.
+	{
+		const char* mEnv = getenv("GENERALSX_FONT_METHOD");
+		if (mEnv == nullptr)
+			m_resolutionFontSizeMethod = ResolutionFontSizeMethod_Balanced;
+		else if (strcasecmp(mEnv, "classic") == 0)
+			m_resolutionFontSizeMethod = ResolutionFontSizeMethod_Classic;
+		else if (strcasecmp(mEnv, "classicnoceiling") == 0)
+			m_resolutionFontSizeMethod = ResolutionFontSizeMethod_ClassicNoCeiling;
+		else if (strcasecmp(mEnv, "strict") == 0)
+			m_resolutionFontSizeMethod = ResolutionFontSizeMethod_Strict;
+		else if (strcasecmp(mEnv, "balanced") == 0)
+			m_resolutionFontSizeMethod = ResolutionFontSizeMethod_Balanced;
+		if (const char* aEnv = getenv("GENERALSX_FONT_ADJUST"))
+			m_resolutionFontSizeAdjustment = (Real)atof(aEnv);
+		else if (m_resolutionFontSizeAdjustment > 0.69f && m_resolutionFontSizeAdjustment < 0.71f)
+			m_resolutionFontSizeAdjustment = 0.9f;   // shipped legacy value -> port default
+	}
 }
 
 void GlobalLanguage::reset()
