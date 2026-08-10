@@ -55,6 +55,7 @@
 #include "Common/UnicodeString.h"
 #include "Common/file.h"
 #include "Common/FileSystem.h"
+#include "Common/GameState.h"
 #include "texture.h"
 #include "colmath.h"
 #include "coltest.h"
@@ -306,17 +307,10 @@ Int WaterTracksObj::render(DX8VertexBufferClass	*vertexBuffer, Int batchStart)
 	Real	widthFrac;
 	Real	heightFrac;
 
-	if (batchStart < (WATER_VB_PAGES*WATER_STRIP_X*WATER_STRIP_Y-m_x*m_y))
-	{	//we have room in current VB, append new verts
-		if(vertexBuffer->Get_DX8_Vertex_Buffer()->Lock(batchStart*vertexBuffer->FVF_Info().Get_FVF_Size(),m_x*m_y*vertexBuffer->FVF_Info().Get_FVF_Size(),(unsigned char**)&vb,D3DLOCK_NOOVERWRITE) != D3D_OK)
-			return batchStart;
-	}
-	else
-	{	//ran out of room in last VB, request a substitute VB.
-		if(vertexBuffer->Get_DX8_Vertex_Buffer()->Lock(0,m_x*m_y*vertexBuffer->FVF_Info().Get_FVF_Size(),(unsigned char**)&vb,D3DLOCK_DISCARD) != D3D_OK)
-			return batchStart;
-		batchStart=0;	//reset start of page to first vertex
-	}
+	// Retro42: build the quad into a local array and emit it via the RHI dynamic-VB path at the
+	// bottom (the retail shared-VB append/paging path drove a raw IDirect3DVertexBuffer8).
+	VertexFormatXYZDUV1 localQuad[4];
+	vb = localQuad;
 
 	//Adjust wave position in a non-linear way so that it slows down as it hits the target.  Using 1/4 sine wave
 	//seems to work okay since it maxes out at 1.0 at our final position.
@@ -469,14 +463,34 @@ Int WaterTracksObj::render(DX8VertexBufferClass	*vertexBuffer, Int batchStart)
 	vb->v1=1.0f;
 	vb++;
 
-	vertexBuffer->Get_DX8_Vertex_Buffer()->Unlock();
-
-	Int idxCount=(m_y-1)*(m_x*2+2) - 2;	//index count
-
-	DX8Wrapper::Set_Index_Buffer(TheWaterTracksRenderSystem->m_indexBuffer,batchStart);
-	DX8Wrapper::Draw_Strip(0,idxCount-2,0,m_x*m_y);	//there are always n-2 primitives for n index strip.
-
-	return batchStart+m_x*m_y;	//return new offset into unused area of vertex buffer
+	{
+		// Emit the 2x2 quad as two triangles via the dynamic (XYZNDUV2) VB path. The shared strip index order
+		// for a 2x2 strip is [2,0,3,1] -> triangles (2,0,3) and (0,3,1). Cull is disabled so winding is moot.
+		DynamicVBAccessClass vbAccess(BUFFER_TYPE_DYNAMIC_DX8, dynamic_fvf_type, 4);
+		{
+			DynamicVBAccessClass::WriteLockClass lock(&vbAccess);
+			VertexFormatXYZNDUV2 *dst = lock.Get_Formatted_Vertex_Array();
+			for (Int q=0; q<4; q++)
+			{
+				dst[q].x=localQuad[q].x; dst[q].y=localQuad[q].y; dst[q].z=localQuad[q].z;
+				dst[q].nx=0.0f; dst[q].ny=0.0f; dst[q].nz=1.0f;
+				dst[q].diffuse=localQuad[q].diffuse;
+				dst[q].u1=localQuad[q].u1; dst[q].v1=localQuad[q].v1;
+				dst[q].u2=0.0f; dst[q].v2=0.0f;
+			}
+		}
+		DynamicIBAccessClass ibAccess(BUFFER_TYPE_DYNAMIC_DX8, 6);
+		{
+			DynamicIBAccessClass::WriteLockClass lockib(&ibAccess);
+			UnsignedShort *ib = lockib.Get_Index_Array();
+			ib[0]=2; ib[1]=0; ib[2]=3;
+			ib[3]=0; ib[4]=3; ib[5]=1;
+		}
+		DX8Wrapper::Set_Index_Buffer(ibAccess,0);
+		DX8Wrapper::Set_Vertex_Buffer(vbAccess);
+		DX8Wrapper::Draw_Triangles(0,2,0,4);
+		return batchStart;	//VB paging not used on the RHI path
+	}
 }
 
 //=============================================================================
@@ -854,92 +868,40 @@ void WaterTracksRenderSystem::flush(RenderInfoClass & rinfo)
 May also try rendering all tracks with one call to W3D/D3D by grouping them by texture.
 Try improving the fit to vertical surfaces like cliffs.
 */
-	Int	diffuseLight;
+	// Retro42: the shared VB is a raw IDirect3DVertexBuffer8 (null on the RHI); render each wave through the
+	// RHI dynamic-VB path (WaterTracksObj::render has an RHI branch). Self-contained branch mirroring the D3D
+	// setup below, minus the shroud fixed-function 2nd texture stage (not exposed by the RHI path).
+	{
+		if (!TheGlobalData->m_showSoftWaterEdge || TheWaterTransparency->m_transparentWaterDepth == 0)
+			return;
 
-	if (!TheGlobalData->m_showSoftWaterEdge || TheWaterTransparency->m_transparentWaterDepth ==0 )
+		update();	//update positions of all the tracks
+		rinfo.Camera.Apply();
+
+		if (!m_usedModules || ShaderClass::Is_Backface_Culling_Inverted())
+			return;	//don't render track marks in reflections.
+
+		Matrix3D tm(1);
+		DX8Wrapper::Set_Transform(D3DTS_WORLD,tm);
+		DX8Wrapper::Set_Material(m_vertexMaterialClass);
+		ShaderClass waveShader = m_shaderClass;
+		waveShader.Set_Depth_Mask(ShaderClass::DEPTH_WRITE_DISABLE);	//waves don't write depth (D3D path uses a ZBIAS hack)
+		waveShader.Set_Depth_Compare(ShaderClass::PASS_LEQUAL);
+		DX8Wrapper::Set_Shader(waveShader);
+
+		Int LastTextureType = -1;
+		WaterTracksObj *mod = m_usedModules;
+		while (mod)
+		{
+			if (LastTextureType != mod->m_type)
+			{
+				DX8Wrapper::Set_Texture(0, mod->m_stageZeroTexture);
+				LastTextureType = mod->m_type;
+			}
+			mod->render(NULL, 0);
+			mod = mod->m_nextSystem;
+		}
 		return;
-
-	if (TheGlobalData->m_usingWaterTrackEditor)
-	// GeneralsX @bugfix BenderAI 13/02/2026 Windows-only debug function
-#ifdef _WIN32
-	if (TheGlobalData->m_usingWaterTrackEditor)
-		TestWaterUpdate();
-#endif
-
-	update();	//update positions of all the tracks
-
-	rinfo.Camera.Apply();
-
-	if (!m_usedModules || ShaderClass::Is_Backface_Culling_Inverted())
-		return;	//don't render track marks in reflections.
-
-	//According to Nvidia there's a D3D bug that happens if you don't start with a
-	//new dynamic VB each frame - so we force a DISCARD by overflowing the counter.
-	m_batchStart = 0xffff;
-
-	// adjust shading for time of day.
-	Real shadeR, shadeG, shadeB;
-	shadeR = TheGlobalData->m_terrainAmbient[0].red;
-	shadeG = TheGlobalData->m_terrainAmbient[0].green;
-	shadeB = TheGlobalData->m_terrainAmbient[0].blue;
-	shadeR += TheGlobalData->m_terrainDiffuse[0].red/2;
-	shadeG += TheGlobalData->m_terrainDiffuse[0].green/2;
-	shadeB += TheGlobalData->m_terrainDiffuse[0].blue/2;
-	shadeR*=255.0f;
-	shadeG*=255.0f;
-	shadeB*=255.0f;
-
-	diffuseLight=REAL_TO_INT(shadeB) | (REAL_TO_INT(shadeG) << 8) | (REAL_TO_INT(shadeR) << 16);
-
-	Matrix3D tm(1);	///set to identity
-	DX8Wrapper::Set_Transform(D3DTS_WORLD,tm);	//position the water surface
-
-	DX8Wrapper::Set_Material(m_vertexMaterialClass);
-	DX8Wrapper::Set_Shader(m_shaderClass);
-
-	DX8Wrapper::Set_Vertex_Buffer(m_vertexBuffer);
-	DX8Wrapper::Set_DX8_Render_State(D3DRS_ZBIAS,8);
-	//Force apply of render states so we can override them.
-	DX8Wrapper::Apply_Render_State_Changes();
-
-	if (TheTerrainRenderObject->getShroud())
-	{
-		W3DShaderManager::setTexture(0,TheTerrainRenderObject->getShroud()->getShroudTexture());
-		W3DShaderManager::setShader(W3DShaderManager::ST_SHROUD_TEXTURE, 1);
-
-		//modulate with shroud texture
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 1, D3DTSS_COLORARG1, D3DTA_TEXTURE );	//stage 1 texture
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 1, D3DTSS_COLORARG2, D3DTA_CURRENT );	//previous stage texture
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 1, D3DTSS_COLOROP,   D3DTOP_MODULATE );
-		DX8Wrapper::Set_DX8_Texture_Stage_State( 1, D3DTSS_ALPHAOP,   D3DTOP_MODULATE );
-
-		//Shroud shader uses z-compare of EQUAL which wouldn't work on water because it doesn't
-		//write to the zbuffer.  Change to LESSEQUAL.
-		DX8Wrapper::Set_DX8_Render_State(D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
-	}
-
-	Int LastTextureType=-1;
-
-	WaterTracksObj *mod=m_usedModules;
-
-	while( mod )
-	{
-		if (LastTextureType != mod->m_type)
-			DX8Wrapper::Set_Texture(0,mod->m_stageZeroTexture);
-
-		Int vertsRendered=mod->render(m_vertexBuffer,m_batchStart);
-
-		m_batchStart = vertsRendered;	//advance past vertices already in buffer
-
-		mod = mod->m_nextSystem;
-	}
-
-	DX8Wrapper::Set_DX8_Render_State(D3DRS_ZBIAS,0);
-
-	if (TheTerrainRenderObject->getShroud())
-	{	//we used the shroud shader, so reset it.
-		DX8Wrapper::Set_DX8_Render_State(D3DRS_ZFUNC, D3DCMP_EQUAL);
-		W3DShaderManager::resetShader(W3DShaderManager::ST_SHROUD_TEXTURE);
 	}
 }
 
@@ -1002,6 +964,21 @@ void WaterTracksRenderSystem::loadTracks()
 	fileName.concat(".wak");
 
 	File *file = TheFileSystem->openFile(fileName.str(), File::READ | File::BINARY);
+
+	// Retro42: after loading a SAVE the source map is the extracted copy in Save\ — only the .map
+	// is embedded in save files, never its .wak companion, so "Save\<name>.wak" doesn't exist and
+	// every shore wave silently vanished after any save-load (retail-inherited). Fall back to the
+	// PRISTINE map's .wak (the original under Maps\/.big).
+	if (!file && TheGameState && TheGameState->isInSaveDirectory(fileName))
+	{
+		AsciiString pristine = TheGameState->getPristineMapName();
+		if (!pristine.isEmpty())
+		{
+			FileSystem::removeExtension(pristine);
+			pristine.concat(".wak");
+			file = TheFileSystem->openFile(pristine.str(), File::READ | File::BINARY);
+		}
+	}
 	WaterTracksObj *umod;
 	Int trackCount=0;
 	Int flipU=0;

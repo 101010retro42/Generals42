@@ -239,11 +239,79 @@ static void extractAndSaveMap( AsciiString mapToSave, Xfer *xfer )
 }
 
 // ------------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------------------
+/** Retro42: embed the map's .wak wave-definition sidecar (see the call site in GameStateMap::xfer).
+	* Tries the in-use map's extracted copy first (save-of-a-save chains), then the pristine map's
+	* .wak (Maps\ dir / .big archive). Writes an EMPTY block when the map has no waves. */
+// ------------------------------------------------------------------------------------------------
+static void embedOptionalWak( AsciiString inUseMap, AsciiString pristineMap, Xfer *xfer )
+{
+	char *buffer = nullptr;
+	Int fileSize = 0;
+	AsciiString candidates[2] = { inUseMap, pristineMap };
+	for( Int i = 0; i < 2 && buffer == nullptr; i++ )
+	{
+		AsciiString wak = candidates[i];
+		if( wak.isEmpty() )
+			continue;
+		FileSystem::removeExtension( wak );
+		wak.concat( ".wak" );
+		File *file = TheFileSystem->openFile( wak.str(), File::READ | File::BINARY );
+		if( file == nullptr )
+			continue;
+		fileSize = file->seek( 0, File::END );
+		file->seek( 0, File::START );
+		if( fileSize > 0 )
+		{
+			buffer = new char[ fileSize ];
+			if( file->read( buffer, fileSize ) != fileSize )
+			{	delete [] buffer;
+				buffer = nullptr;
+				fileSize = 0;
+			}
+		}
+		file->close();
+	}
+	xfer->beginBlock();
+	if( buffer )
+		xfer->xferUser( buffer, fileSize );
+	xfer->endBlock();
+	delete [] buffer;
+}
+
+// ------------------------------------------------------------------------------------------------
+/** Retro42: extract the embedded .wak next to the extracted map so loadTracks() finds it via the
+	* normal source-filename path. An empty block (map without waves) removes any stale extracted
+	* .wak left in the save directory by a previous load. */
+// ------------------------------------------------------------------------------------------------
+static void extractAndSaveWak( AsciiString wakToSave, Xfer *xfer )
+{
+	UnsignedInt dataSize = xfer->beginBlock();
+	if( dataSize == 0 )
+	{
+		xfer->endBlock();
+		::remove( wakToSave.str() );
+		return;
+	}
+	char *buffer = new char[ dataSize ];
+	xfer->xferUser( buffer, dataSize );
+	FILE *fp = fopen( wakToSave.str(), "w+b" );
+	if( fp )
+	{
+		fwrite( buffer, 1, dataSize, fp );
+		fclose( fp );
+	}
+	xfer->endBlock();
+	delete [] buffer;
+}
+
 /** Xfer method
 	* Version Info:
 	* 1: Initial version
 	* 2: Now storing the game mode from logic. Storing that here cause TheGameLogic->startNewGame
 	*     needs to set up the player list based on it.
+	* 3: Retro42 — the map's .wak wave sidecar is embedded alongside the map (empty block when
+	*     the map has no waves); without it shore waves vanished after loading any save.
 	*/
 // ------------------------------------------------------------------------------------------------
 void GameStateMap::xfer( Xfer *xfer )
@@ -254,7 +322,7 @@ void GameStateMap::xfer( Xfer *xfer )
 	}
 
 	// version
-	const XferVersion currentVersion = 2;
+	const XferVersion currentVersion = 3;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -395,6 +463,23 @@ void GameStateMap::xfer( Xfer *xfer )
 	}
 
 	//
+	// Retro42 (save v3): the .wak wave sidecar travels WITH the map. Retail embedded only the
+	// .map, so loadTracks() looked for Save\<name>.wak after a load, found nothing, and shore
+	// waves silently vanished from every loaded game. Saves embed the .wak (empty block when the
+	// map has no waves); loads extract it next to the map. Old saves (v<3) have no block —
+	// W3DWaterTracks::loadTracks falls back to the pristine map's .wak for those.
+	//
+	{
+		AsciiString wakInSaveDir = saveGameInfo->saveGameMapName;
+		FileSystem::removeExtension( wakInSaveDir );
+		wakInSaveDir.concat( ".wak" );
+		if( xfer->getXferMode() == XFER_SAVE )
+			embedOptionalWak( TheGlobalData->m_mapName, saveGameInfo->pristineMapName, xfer );
+		else if( version >= 3 )
+			extractAndSaveWak( wakInSaveDir, xfer );
+	}
+
+	//
 	// it's important that early in the load process, we xfer the object ID counter
 	// in the game logic ... this is necessary because there are flows of code that
 	// create objects during the load of a save game that is *NOT FROM THE OBJECT BLOCK* of
@@ -495,9 +580,9 @@ void GameStateMap::clearScratchPadMaps()
 		if( !(item.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) )
 		{
 
-			// see if there is a ".map" at end of this filename
+			// see if there is a ".map" (or its GeneralsX .wak sidecar) at end of this filename
 			Char *c = strrchr( item.cFileName, '.' );
-			if( c && stricmp( c, ".map" ) == 0 )
+			if( c && ( stricmp( c, ".map" ) == 0 || stricmp( c, ".wak" ) == 0 ) )
 				fileToDelete.set( item.cFileName );  // we want to delete this one
 
 		}
