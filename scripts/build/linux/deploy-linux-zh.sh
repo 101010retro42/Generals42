@@ -8,29 +8,35 @@ set -e
 # GeneralsX @bugfix BenderAI 09/03/2026 Resolve repository root correctly from scripts/build/linux.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
-BUILD_DIR="${PROJECT_ROOT}/build/linux64-deploy"
-DXVK_LIB_DIR="${BUILD_DIR}/_deps/dxvk-src/lib"
+BUILD_DIR="${BUILD_DIR:-${PROJECT_ROOT}/build/linux64-deploy}"
 SDL3_LIB_DIR="${BUILD_DIR}/_deps/sdl3-build"
 SDL3_IMAGE_LIB_DIR="${BUILD_DIR}/_deps/sdl3_image-build"
 GAMESPY_LIB="${BUILD_DIR}/libgamespy.so"
 FFMPEG_LIB_DIR="/usr/lib/x86_64-linux-gnu"
+if [[ -d "/usr/lib64" ]]; then
+    FFMPEG_LIB_DIR="/usr/lib64"
+fi
 FFMPEG_DEP_LIB_DIR="/lib/x86_64-linux-gnu"
+if [[ -d "/lib64" ]]; then
+    FFMPEG_DEP_LIB_DIR="/lib64"
+fi
 # GeneralsX @bugfix BenderAI 01/04/2026 Align deploy runtime selection with launcher logic by preferring the directory that contains .big assets.
 PREFERRED_RUNTIME_DIR="${HOME}/GeneralsX/GeneralsZH"
 LEGACY_RUNTIME_DIR="${HOME}/GeneralsX/GeneralsMD"
-RUNTIME_DIR="${PREFERRED_RUNTIME_DIR}"
-
-if [[ -d "${PREFERRED_RUNTIME_DIR}" && -n "$(compgen -G "${PREFERRED_RUNTIME_DIR}/*.big" 2>/dev/null)" ]]; then
+# Retro42: RUNTIME_DIR=<dir> overrides the auto-detection (e.g. a clean test deploy).
+if [[ -n "${RUNTIME_DIR:-}" ]]; then
+    echo "INFO: RUNTIME_DIR override: ${RUNTIME_DIR}"
+elif [[ -d "${PREFERRED_RUNTIME_DIR}" && -n "$(compgen -G "${PREFERRED_RUNTIME_DIR}/*.big" 2>/dev/null)" ]]; then
     RUNTIME_DIR="${PREFERRED_RUNTIME_DIR}"
     echo "INFO: Detected Zero Hour assets in ${PREFERRED_RUNTIME_DIR}; deploying there"
 elif [[ -d "${LEGACY_RUNTIME_DIR}" && -n "$(compgen -G "${LEGACY_RUNTIME_DIR}/*.big" 2>/dev/null)" ]]; then
     RUNTIME_DIR="${LEGACY_RUNTIME_DIR}"
     echo "INFO: Detected Zero Hour assets in legacy runtime ${LEGACY_RUNTIME_DIR}; deploying there"
-elif [[ -d "${PREFERRED_RUNTIME_DIR}" ]]; then
-    RUNTIME_DIR="${PREFERRED_RUNTIME_DIR}"
 elif [[ -d "${LEGACY_RUNTIME_DIR}" ]]; then
     RUNTIME_DIR="${LEGACY_RUNTIME_DIR}"
     echo "INFO: No .big assets found; using existing legacy runtime ${LEGACY_RUNTIME_DIR}"
+else
+    RUNTIME_DIR="${PREFERRED_RUNTIME_DIR}"
 fi
 # Note: CMakeLists.txt uses OUTPUT_NAME GeneralsXZH on Linux (see GeneralsMD/Code/Main/CMakeLists.txt)
 BINARY_SRC="${BUILD_DIR}/GeneralsMD/GeneralsXZH"
@@ -49,12 +55,7 @@ if [[ ! -s "${BINARY_SRC}" ]]; then
     exit 1
 fi
 
-# Check if DXVK libraries exist
-if [[ ! -d "${DXVK_LIB_DIR}" ]]; then
-    echo "ERROR: DXVK libraries not found at ${DXVK_LIB_DIR}"
-    echo "Configure first: ./scripts/build/linux/docker-configure-linux.sh linux64-deploy"
-    exit 1
-fi
+# Retro42: DXVK is gone — the engine renders through its native Vulkan backend.
 
 # Check if SDL3 libraries exist
 if [[ ! -d "${SDL3_LIB_DIR}" ]]; then
@@ -83,11 +84,6 @@ mkdir -p "${RUNTIME_DIR}"
 echo "  Copying GeneralsXZH..."
 cp -v "${BINARY_SRC}" "${RUNTIME_DIR}/GeneralsXZH"
 chmod +x "${RUNTIME_DIR}/GeneralsXZH"
-
-# Copy DXVK libraries
-echo "  Copying DXVK libraries..."
-cp -v "${DXVK_LIB_DIR}"/libdxvk_d3d8.so* "${RUNTIME_DIR}/"
-cp -v "${DXVK_LIB_DIR}"/libdxvk_d3d9.so* "${RUNTIME_DIR}/" 2>/dev/null || true
 
 # Copy SDL3 and SDL3_image libraries (for cursor loading and window management)
 echo "  Copying SDL3 libraries..."
@@ -173,6 +169,21 @@ EXTRAS_WND_SRC="${PROJECT_ROOT}/GeneralsZH/Data/Window/Menus/ExtrasMenu.wnd"
 if [[ -f "${EXTRAS_WND_SRC}" ]]; then
     mkdir -p "${RUNTIME_DIR}/Window/Menus"
     cp -v "${EXTRAS_WND_SRC}" "${RUNTIME_DIR}/Window/Menus/ExtrasMenu.wnd"
+fi
+
+# Retro42: deploy the Data/INI overlay (loose files override BIG archives), e.g. the
+# assetpatch cameo-hd MappedImages override. See tools/assetpatch/README.md.
+DATA_INI_SRC="${PROJECT_ROOT}/GeneralsZH/Data/INI"
+if [[ -d "${DATA_INI_SRC}" ]]; then
+    mkdir -p "${RUNTIME_DIR}/Data"
+    cp -av "${DATA_INI_SRC}" "${RUNTIME_DIR}/Data/"
+fi
+
+# Retro42: deploy the Art overlay (loose files override BIG archives): the unit-stance badge atlas that
+# Data/INI/MappedImages/HandCreated/zz_generalsx_stance.ini points at.
+ART_SRC="${PROJECT_ROOT}/GeneralsZH/Art"
+if [[ -d "${ART_SRC}" ]]; then
+    cp -av "${ART_SRC}" "${RUNTIME_DIR}/"
 fi
 
 # Copy run wrapper script
@@ -280,15 +291,12 @@ echo "   SDL3 libs:  ${RUNTIME_DIR}/libSDL3*.so* + ${RUNTIME_DIR}/libSDL3_image*
 echo "   GameSpy:    ${RUNTIME_DIR}/libgamespy.so"
 echo "   FFmpeg:     ${RUNTIME_DIR}/libavcodec*.so* + libavformat*.so* + libavutil*.so*"
 # GeneralsX @tweak BenderAI 28/04/2026 Mirror macOS deploy summary labels/order for cross-platform script UX consistency.
-echo "   DXVK d3d9:  ${RUNTIME_DIR}/libdxvk_d3d9.so*"
-echo "   DXVK d3d8:  ${RUNTIME_DIR}/libdxvk_d3d8.so*"
 echo "   Vulkan:     system loader (not deployed by this script)"
 echo "   MoltenVK:   n/a on Linux"
 echo "   VK ICD:     system JSONs (/usr/share/vulkan/icd.d or /etc/vulkan/icd.d)"
-echo "   DXVK conf:  not deployed (DXVK defaults/environment)"
 echo "   Wrapper:    ${RUNTIME_DIR}/run.sh"
 echo ""
 # GeneralsX @tweak BenderAI 28/04/2026 Keep Linux deploy run instructions aligned across Generals and Zero Hour scripts.
 echo "Run with:"
 echo "  ${PROJECT_ROOT}/scripts/build/linux/run-linux-zh.sh -win"
-echo "  or: cd ~/GeneralsX/GeneralsZH && ./run.sh -win"
+echo "  or: cd ${RUNTIME_DIR} && ./run.sh -win"

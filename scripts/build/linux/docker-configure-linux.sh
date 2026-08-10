@@ -43,11 +43,11 @@ fi
 docker run --rm \
     --name "$CONTAINER_NAME" \
     --platform linux/amd64 \
-    --user "${HOST_UID}:${HOST_GID}" \
+    --userns=keep-id \
     -e HOME=/tmp/generalsx-home \
     -e XDG_CACHE_HOME=/tmp/generalsx-cache \
-    -v "$PWD:/work" \
-    -v "$VCPKG_DIR:/opt/vcpkg" \
+    -v "$PWD:/work:z" \
+    -v "$VCPKG_DIR:/opt/vcpkg:z" \
     -w /work \
     "$DOCKER_IMAGE" \
     bash -c "

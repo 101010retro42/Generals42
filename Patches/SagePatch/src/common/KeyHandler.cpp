@@ -11,6 +11,9 @@ bool handleKeyDown(const SDL_KeyboardEvent& ev) {
     if (!window) return false;
 
     const bool ctrl = (ev.mod & SDL_KMOD_CTRL) != 0;
+    // Retro42: window-position hotkeys moved from Ctrl+1..5 to Super+1..5 — Ctrl+1..5 are the
+    // game's control groups and must not be stolen by the patch layer.
+    const bool gui = (ev.mod & SDL_KMOD_GUI) != 0;
 
     switch (ev.key) {
         case SDLK_F11:
@@ -29,19 +32,19 @@ bool handleKeyDown(const SDL_KeyboardEvent& ev) {
             break;
 
         case SDLK_1:
-            if (ctrl) { moveWindow(window, WindowPosition::Center); return true; }
+            if (gui) { moveWindow(window, WindowPosition::Center); return true; }
             break;
         case SDLK_2:
-            if (ctrl) { moveWindow(window, WindowPosition::TopLeft); return true; }
+            if (gui) { moveWindow(window, WindowPosition::TopLeft); return true; }
             break;
         case SDLK_3:
-            if (ctrl) { moveWindow(window, WindowPosition::TopRight); return true; }
+            if (gui) { moveWindow(window, WindowPosition::TopRight); return true; }
             break;
         case SDLK_4:
-            if (ctrl) { moveWindow(window, WindowPosition::BottomLeft); return true; }
+            if (gui) { moveWindow(window, WindowPosition::BottomLeft); return true; }
             break;
         case SDLK_5:
-            if (ctrl) { moveWindow(window, WindowPosition::BottomRight); return true; }
+            if (gui) { moveWindow(window, WindowPosition::BottomRight); return true; }
             break;
 
         default:

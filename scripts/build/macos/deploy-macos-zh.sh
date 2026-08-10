@@ -156,6 +156,14 @@ if [[ -f "${EXTRAS_WND_SRC}" ]]; then
     cp -v "${EXTRAS_WND_SRC}" "${RUNTIME_DIR}/Window/Menus/ExtrasMenu.wnd"
 fi
 
+# Retro42: deploy the Data/INI overlay (loose files override BIG archives), e.g. the
+# assetpatch cameo-hd MappedImages override. See tools/assetpatch/README.md.
+DATA_INI_SRC="${PROJECT_ROOT}/GeneralsZH/Data/INI"
+if [[ -d "${DATA_INI_SRC}" ]]; then
+    mkdir -p "${RUNTIME_DIR}/Data"
+    cp -av "${DATA_INI_SRC}" "${RUNTIME_DIR}/Data/"
+fi
+
 # GeneralsX @bugfix Copilot 24/03/2026 Deploy Fontconfig config into runtime dir so FreeType/Fontconfig can resolve fonts on macOS.
 # GeneralsX @bugfix BenderAI 24/03/2026 Guard Fontconfig conf.d copy so missing directory does not abort deploy under set -e.
 echo "  Deploying Fontconfig config..."

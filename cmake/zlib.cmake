@@ -28,3 +28,4 @@ target_sources(libzlib PRIVATE
 target_include_directories(libzlib PUBLIC ${ZLIB_DIR})
 
 target_compile_definitions(libzlib PUBLIC Z_PREFIX)
+target_compile_definitions(libzlib PRIVATE deflate_copyright=z_deflate_copyright inflate_copyright=z_inflate_copyright)
