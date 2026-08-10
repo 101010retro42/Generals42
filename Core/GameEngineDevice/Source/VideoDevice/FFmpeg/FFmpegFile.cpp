@@ -208,7 +208,10 @@ Bool FFmpegFile::decodePacket()
 
 	int result = av_read_frame(m_fmtCtx, m_packet);
 	if (result == AVERROR_EOF)
+	{
+		m_eof = TRUE;   // Retro42: real end-of-stream — frame-count estimates can miss it
 		return false;
+	}
 
 	const int stream_idx = m_packet->stream_index;
 	DEBUG_ASSERTCRASH(m_streams.size() > stream_idx, ("stream index out of bounds"));

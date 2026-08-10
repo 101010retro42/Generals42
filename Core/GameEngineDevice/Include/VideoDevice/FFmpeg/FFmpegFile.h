@@ -43,6 +43,7 @@ struct File;
 
 using FFmpegFrameCallback = std::function<void(AVFrame *, int, int, void *)>;
 
+// Retro42: FFmpegFile tracks real end-of-stream (see hasReachedEOF)
 class FFmpegFile
 {
 public:
@@ -57,6 +58,7 @@ public:
 	void setUserData(void *user_data) { m_userData = user_data; }
 	// Read & decode a packet from the container. Note that we could/should split this step
 	Bool decodePacket();
+	Bool hasReachedEOF() const { return m_eof; }   // Retro42: real end-of-stream signal
 	void seekFrame(int frame_idx);
 	Bool hasAudio() const;
 
@@ -87,6 +89,7 @@ private:
 	static Int readPacket(void *opaque, UnsignedByte *buf, Int buf_size);
 	const FFmpegStream *findMatch(int type) const;
 
+	Bool						m_eof = FALSE; ///< Retro42: av_read_frame reported AVERROR_EOF
 	FFmpegFrameCallback 		m_frameCallback = nullptr; ///< Callback for frame processing
 	AVFormatContext 			*m_fmtCtx = nullptr; ///< Format context for AVFormat
 	AVIOContext 				*m_avioCtx = nullptr; ///< IO context for AVFormat

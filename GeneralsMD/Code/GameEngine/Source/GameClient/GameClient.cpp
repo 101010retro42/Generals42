@@ -559,7 +559,12 @@ void GameClient::update()
 		// only, so menus without a shell-map game (which never runs that unhide) stay visible.
 		if (TheGlobalData->m_shellMapOn && TheShell->top())
 			TheShell->top()->hide(TRUE);
-		TheWritableGlobalData->m_afterIntro = FALSE;		}
+		// Retro42 @bugfix: upstream's Intro class only READS m_playIntro; the retail block that
+		// wrote it FALSE was deleted. Our startNewGame gate and the intro-sequence draw skip both
+		// key on it, so clear it here or the game never starts (black screen after the videos).
+		TheWritableGlobalData->m_playIntro = FALSE;
+		TheWritableGlobalData->m_afterIntro = FALSE;
+		}
 	}
 
 	//Update snow particles.

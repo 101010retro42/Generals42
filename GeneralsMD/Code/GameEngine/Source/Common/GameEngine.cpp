@@ -688,6 +688,32 @@ void GameEngine::init()
 #endif
 
 		initSubsystem(TheUpgradeCenter,"TheUpgradeCenter", MSGNEW("GameEngineSubsystem") UpgradeCenter, &xferCRC, "Data\\INI\\Default\\Upgrade", "Data\\INI\\Upgrade");
+		// skipping the shell map + intro movie via GENERALSX_NO_SHELLMAP=1 — useful for capturing
+		// clean menu reference shots.
+		{
+			const bool noShell = getenv("GENERALSX_NO_SHELLMAP") != nullptr;
+			const bool noIntro = getenv("GENERALSX_NO_INTRO") != nullptr;
+			if (noShell)
+			{
+				TheWritableGlobalData->m_playSizzle = FALSE;
+				// Explicit opt-out: skip the 3D shell map + intro (clean menu, e.g. for reference shots).
+				TheWritableGlobalData->m_shellMapOn = FALSE;
+				TheWritableGlobalData->m_playIntro  = FALSE;
+				TheWritableGlobalData->m_afterIntro = TRUE;
+			}
+			else if (noIntro)
+			{
+				// Retro42: upstream's Intro class plays the sizzle reel independently of
+				// m_playIntro, so a true skip must clear both.
+				TheWritableGlobalData->m_playSizzle = FALSE;
+				// GENERALSX_NO_INTRO: skip the intro movie (shell map stays ON) for faster iteration and
+				// so the shell-map beach is reached at the same early frame across runs, for consistent
+				// capture comparison.
+				TheWritableGlobalData->m_playIntro  = FALSE;
+				TheWritableGlobalData->m_afterIntro = TRUE;
+			}
+		}
+
 		initSubsystem(TheGameClient,"TheGameClient", createGameClient(), nullptr);
 
 
@@ -764,9 +790,11 @@ void GameEngine::init()
 		// seeds the logic rate and rendering runs uncapped (vsync-paced on the RHI backends).
 		// GENERALSX_MAXFPS=<n> restores an explicit render cap.
 		{
-			Int logicFps = TheGlobalData->m_framesPerSecondLimit;
-			if (logicFps <= 0)
-				logicFps = LOGICFRAMES_PER_SECOND;
+			// The authored simulation rate is 30 (LOGICFRAMES_PER_SECOND). Upstream's fps rework
+			// changed m_framesPerSecondLimit's default to 60 and feeds it from the render-fps
+			// preset system, so it can no longer be trusted as the logic seed (it made the whole
+			// game run at double speed after the merge).
+			Int logicFps = LOGICFRAMES_PER_SECOND;
 			TheWritableGlobalData->m_framesPerSecondLimit = logicFps;
 
 			Int renderFps = RenderFpsPreset::UncappedFpsValue;
@@ -862,27 +890,6 @@ void GameEngine::init()
 
 		// Retro42: the RHI backend doesn't yet load the shell map's full 3D
 		// asset pipeline (terrain/mesh/recolor), so always skip the shell map there. Also allow
-		// skipping the shell map + intro movie via GENERALSX_NO_SHELLMAP=1 — useful for capturing
-		// clean menu reference shots.
-		{
-			const bool noShell = getenv("GENERALSX_NO_SHELLMAP") != nullptr;
-			const bool noIntro = getenv("GENERALSX_NO_INTRO") != nullptr;
-			if (noShell)
-			{
-				// Explicit opt-out: skip the 3D shell map + intro (clean menu, e.g. for reference shots).
-				TheWritableGlobalData->m_shellMapOn = FALSE;
-				TheWritableGlobalData->m_playIntro  = FALSE;
-				TheWritableGlobalData->m_afterIntro = TRUE;
-			}
-			else if (noIntro)
-			{
-				// GENERALSX_NO_INTRO: skip the intro movie (shell map stays ON) for faster iteration and
-				// so the shell-map beach is reached at the same early frame across runs, for consistent
-				// capture comparison.
-				TheWritableGlobalData->m_playIntro  = FALSE;
-				TheWritableGlobalData->m_afterIntro = TRUE;
-			}
-		}
 
 		//
 		if (TheMapCache && TheGlobalData->m_shellMapOn)

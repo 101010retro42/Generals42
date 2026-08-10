@@ -265,6 +265,7 @@ TransitionGroup::TransitionGroup()
 {
 	m_currentFrame = 0.0f;
 	m_fireOnce = FALSE;
+	m_directionMultiplier = 1;   // Retro42: was uninitialized until init(); now multiplied into a Real accumulator
 }
 
 TransitionGroup::~TransitionGroup()

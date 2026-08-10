@@ -260,7 +260,7 @@ void Display::update()
 		{
 			m_videoStream->frameDecompress();
 			m_videoStream->frameRender( m_videoBuffer );
-			if( m_videoStream->frameIndex() != m_videoStream->frameCount() - 1)
+			if( !m_videoStream->isMovieDone() )
 			{
 				m_videoStream->frameNext();
 			}

@@ -616,6 +616,19 @@ Int	FFmpegVideoStream::frameCount()
 }
 
 //============================================================================
+// FFmpegVideoStream::isMovieDone
+//============================================================================
+
+Bool FFmpegVideoStream::isMovieDone()
+{
+	// Retro42: getNumFrames() is an estimate (container duration x avg fps) whose rounding
+	// changes across ffmpeg versions; requiring exact equality with it hangs the movie (and
+	// upstream's Intro state machine waits on isMoviePlaying forever). End on the real
+	// end-of-stream signal, with the estimate as a backstop.
+	return m_ffmpegFile->hasReachedEOF() || frameIndex() >= frameCount() - 1;
+}
+
+//============================================================================
 // FFmpegVideoStream::frameGoto
 //============================================================================
 

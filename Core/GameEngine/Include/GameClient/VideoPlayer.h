@@ -167,6 +167,11 @@ class VideoStreamInterface
 		virtual void	frameNext() = 0;							///< Advance to next frame
 		virtual Int		frameIndex() = 0;							///< Returns zero based index of current frame
 		virtual Int		frameCount() = 0;							///< Returns the total number of frames in the stream
+		// Retro42: end-of-movie test. Retail compared frameIndex()==frameCount()-1, which requires
+		// the count to be exact; the FFmpeg backend overrides this with a real end-of-stream signal
+		// (its count is an estimate from container duration x fps and misses by a frame across
+		// ffmpeg versions -- the movie then never ends and the intro state machine hangs).
+		virtual Bool	isMovieDone() { return frameIndex() == frameCount() - 1; }
 		virtual void	frameGoto( Int index ) = 0;					///< Go to the spcified frame index
 		virtual Int		height() = 0;									///< Return the height of the video
 		virtual Int		width() = 0;									///< Return the width of the video
