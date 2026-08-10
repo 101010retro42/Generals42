@@ -65,6 +65,11 @@ public:
 		WW3DFormat surface_format,		// Pass WW3D_FORMAT_UNKNOWN if you don't care
 		bool allow_compression);
 
+	// Retro42: decode a texture file straight into a CPU-backed SurfaceClass (A8R8G8B8) so the
+	// asset manager's team-color recolor can read source pixels (the RHI has no GPU readback / the live
+	// texture is uploaded compressed). Returns a ref-counted SurfaceClass (caller releases) or nullptr.
+	static SurfaceClass *			Load_CPU_Surface(const StringClass& filename);
+
 	static void	Request_Thumbnail(TextureBaseClass* tc);
 
 	// Adds a loading task to the system. The task if processed in a separate

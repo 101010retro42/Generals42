@@ -53,6 +53,7 @@
 #include "surfaceclass.h"
 #include "formconv.h"
 #include "dx8wrapper.h"
+#include "rhi/rhi.h"   // Retro42: upload CPU surface to RHI texture on Unlock
 #include "vector2i.h"
 #include "colorspace.h"
 #include "bound.h"
@@ -169,16 +170,37 @@ SurfaceClass::SurfaceClass(unsigned width, unsigned height, WW3DFormat format):
 {
 	WWASSERT(width);
 	WWASSERT(height);
-	D3DSurface = DX8Wrapper::_Create_DX8_Surface(width, height, format);
+	// Vulkan-only: back the surface with a CPU pixel buffer (no device surface).
+	{
+		m_width = width; m_height = height;
+		// Retro42: Use DXT-aware byte count. Get_Bytes_Per_Pixel returns 0
+		// for DXT1-5 (no switch case), yielding a 0-byte allocation that corrupts on any write.
+		// Match the block-based sizing used by GlesLevel0Size in textureloader.cpp.
+		size_t bytes;
+		if (format >= WW3D_FORMAT_DXT1 && format <= WW3D_FORMAT_DXT5) {
+			unsigned blockBytes = (format == WW3D_FORMAT_DXT1) ? 8u : 16u;
+			unsigned bw = (width  + 3) / 4, bh = (height + 3) / 4;
+			bytes = (size_t)bw * bh * blockBytes;
+		} else {
+			bytes = (size_t)width * height * ::Get_Bytes_Per_Pixel(format);
+		}
+		m_cpuBits = W3DNEWARRAY unsigned char[bytes ? bytes : 1];
+		// Zero the buffer: procedural surfaces (e.g. the terrain tile atlas) only write the used regions
+		// and leave the gaps/padding untouched. Uninitialized heap = garbage that gets uploaded to the
+		// GPU and shows up as random magenta speckle in those gaps (and differs every launch). Zeroing
+		// makes unwritten texels transparent black instead.
+		memset(m_cpuBits, 0, bytes ? bytes : 1);
+	}
 }
 
 SurfaceClass::SurfaceClass(const char *filename):
 	D3DSurface(nullptr)
 {
-	D3DSurface = DX8Wrapper::_Create_DX8_Surface(filename);
-	SurfaceDescription desc;
-	Get_Description(desc);
-	SurfaceFormat=desc.Format;
+	// TODO(vulkan): CPU image load not wired; allocate a 1x1 placeholder so callers don't deref a
+	// null surface. Callers that need real file contents must go through TextureClass.
+	SurfaceFormat = WW3D_FORMAT_A8R8G8B8;
+	m_width = m_height = 1;
+	m_cpuBits = W3DNEWARRAY unsigned char[4]();
 }
 
 SurfaceClass::SurfaceClass(IDirect3DSurface8 *d3d_surface)	:
@@ -192,6 +214,7 @@ SurfaceClass::SurfaceClass(IDirect3DSurface8 *d3d_surface)	:
 
 SurfaceClass::~SurfaceClass()
 {
+	if (m_cpuBits) { delete[] m_cpuBits; m_cpuBits = nullptr; }   // Retro42: free the CPU pixel buffer
 	if (D3DSurface) {
 		D3DSurface->Release();
 		D3DSurface = nullptr;
@@ -200,6 +223,13 @@ SurfaceClass::~SurfaceClass()
 
 void SurfaceClass::Get_Description(SurfaceDescription &surface_desc)
 {
+	// Retro42: describe the CPU-backed surface.
+	if (m_cpuBits) {
+		surface_desc.Format = SurfaceFormat;
+		surface_desc.Width  = m_width;
+		surface_desc.Height = m_height;
+		return;
+	}
 	D3DSURFACE_DESC d3d_desc;
 	::ZeroMemory(&d3d_desc, sizeof(D3DSURFACE_DESC));
 	DX8_ErrorCode(D3DSurface->GetDesc(&d3d_desc));
@@ -217,6 +247,11 @@ unsigned int SurfaceClass::Get_Bytes_Per_Pixel()
 
 SurfaceClass::LockedSurfacePtr SurfaceClass::Lock(int *pitch)
 {
+	// Retro42: tightly-packed CPU buffer; pitch = width*bpp.
+	if (m_cpuBits) {
+		*pitch = (int)(m_width * ::Get_Bytes_Per_Pixel(SurfaceFormat));
+		return static_cast<LockedSurfacePtr>(m_cpuBits);
+	}
 	D3DLOCKED_RECT lock_rect;
 	::ZeroMemory(&lock_rect, sizeof(D3DLOCKED_RECT));
 	DX8_ErrorCode(D3DSurface->LockRect(&lock_rect, nullptr, 0));
@@ -226,6 +261,13 @@ SurfaceClass::LockedSurfacePtr SurfaceClass::Lock(int *pitch)
 
 SurfaceClass::LockedSurfacePtr SurfaceClass::Lock(int *pitch, const Vector2i &min, const Vector2i &max)
 {
+	// Retro42: return a pointer into the CPU buffer at (min). Pitch
+	// stays the full row stride so callers index rows correctly.
+	if (m_cpuBits) {
+		const unsigned bpp = ::Get_Bytes_Per_Pixel(SurfaceFormat);
+		*pitch = (int)(m_width * bpp);
+		return static_cast<LockedSurfacePtr>(m_cpuBits + (size_t)min.J * m_width * bpp + (size_t)min.I * bpp);
+	}
 	D3DLOCKED_RECT lock_rect;
 	::ZeroMemory(&lock_rect, sizeof(D3DLOCKED_RECT));
 
@@ -242,6 +284,22 @@ SurfaceClass::LockedSurfacePtr SurfaceClass::Lock(int *pitch, const Vector2i &mi
 
 void SurfaceClass::Unlock()
 {
+	if (m_cpuBits) {   // Retro42: CPU buffer — commit to the RHI texture if bound
+		if (m_uploadRhiTex) {
+			// DXT-aware sizing, matching the constructor: Get_Bytes_Per_Pixel returns 0 for DXT1-5,
+			// which would push a zero-byte update.
+			size_t sz;
+			if (SurfaceFormat >= WW3D_FORMAT_DXT1 && SurfaceFormat <= WW3D_FORMAT_DXT5) {
+				const unsigned blockBytes = (SurfaceFormat == WW3D_FORMAT_DXT1) ? 8u : 16u;
+				const unsigned bw = (m_width + 3) / 4, bh = (m_height + 3) / 4;
+				sz = (size_t)bw * bh * blockBytes;
+			} else {
+				sz = (size_t)m_width * m_height * ::Get_Bytes_Per_Pixel(SurfaceFormat);
+			}
+			DX8Wrapper::Peek_RHI_Device()->UpdateTexture(Rhi::TextureHandle{ m_uploadRhiTex }, m_uploadMip, m_cpuBits, sz);
+		}
+		return;
+	}
 	DX8_ErrorCode(D3DSurface->UnlockRect());
 }
 
@@ -268,19 +326,16 @@ void SurfaceClass::Clear()
 	// size of each pixel in bytes
 	unsigned int size=::Get_Bytes_Per_Pixel(sd.Format);
 
-	D3DLOCKED_RECT lock_rect;
-	::ZeroMemory(&lock_rect, sizeof(D3DLOCKED_RECT));
-	DX8_ErrorCode(D3DSurface->LockRect(&lock_rect,nullptr,0));
-	unsigned int i;
-	unsigned char *mem=(unsigned char *) lock_rect.pBits;
-
-	for (i=0; i<sd.Height; i++)
+	// Retro42: go through Lock()/Unlock() so this works for both the D3D8
+	// surface and the RHI CPU-backed buffer (and commits to the RHI texture on unlock).
+	int pitch = 0;
+	unsigned char *mem = (unsigned char *)Lock(&pitch);
+	for (unsigned int i=0; i<sd.Height; i++)
 	{
 		memset(mem,0,size*sd.Width);
-		mem+=lock_rect.Pitch;
+		mem+=pitch;
 	}
-
-	DX8_ErrorCode(D3DSurface->UnlockRect());
+	Unlock();
 }
 
 
@@ -307,19 +362,14 @@ void SurfaceClass::Copy(const unsigned char *other)
 	// size of each pixel in bytes
 	unsigned int size=::Get_Bytes_Per_Pixel(sd.Format);
 
-	D3DLOCKED_RECT lock_rect;
-	::ZeroMemory(&lock_rect, sizeof(D3DLOCKED_RECT));
-	DX8_ErrorCode(D3DSurface->LockRect(&lock_rect,nullptr,0));
-	unsigned int i;
-	unsigned char *mem=(unsigned char *) lock_rect.pBits;
-
-	for (i=0; i<sd.Height; i++)
+	int pitch = 0;   // Retro42: Lock()/Unlock() handle CPU + D3D8 + RHI upload
+	unsigned char *mem = (unsigned char *)Lock(&pitch);
+	for (unsigned int i=0; i<sd.Height; i++)
 	{
 		memcpy(mem,&other[i*sd.Width*size],size*sd.Width);
-		mem+=lock_rect.Pitch;
+		mem+=pitch;
 	}
-
-	DX8_ErrorCode(D3DSurface->UnlockRect());
+	Unlock();
 }
 
 
@@ -346,25 +396,15 @@ void SurfaceClass::Copy(const Vector2i &min, const Vector2i &max, const unsigned
 	// size of each pixel in bytes
 	unsigned int size=::Get_Bytes_Per_Pixel(sd.Format);
 
-	D3DLOCKED_RECT lock_rect;
-	::ZeroMemory(&lock_rect, sizeof(D3DLOCKED_RECT));
-	RECT rect;
-	rect.left=min.I;
-	rect.right=max.I;
-	rect.top=min.J;
-	rect.bottom=max.J;
-	DX8_ErrorCode(D3DSurface->LockRect(&lock_rect,&rect,0));
-	int i;
-	unsigned char *mem=(unsigned char *) lock_rect.pBits;
+	int pitch = 0;   // Retro42: Lock()/Unlock() handle CPU + D3D8 + RHI upload
+	unsigned char *mem = (unsigned char *)Lock(&pitch, min, max);
 	int dx=max.I-min.I;
-
-	for (i=min.J; i<max.J; i++)
+	for (int i=min.J; i<max.J; i++)
 	{
 		memcpy(mem,&other[(i*sd.Width+min.I)*size],size*dx);
-		mem+=lock_rect.Pitch;
+		mem+=pitch;
 	}
-
-	DX8_ErrorCode(D3DSurface->UnlockRect());
+	Unlock();
 }
 
 
@@ -449,6 +489,29 @@ void SurfaceClass::Copy(
 	SurfaceDescription sd,osd;
 	Get_Description(sd);
 	const_cast <SurfaceClass*>(other)->Get_Description(osd);
+
+	// Retro42: blit via CPU buffers (D3DSurface is null on the RHI).
+	// The other Copy overloads already use Lock()/Unlock(); this one was missing the CPU-buffer branch
+	// and fell through to D3DXLoadSurfaceFromSurface with null pointers, silently no-oping the copy.
+	// Only handles uncompressed formats; DXT callers are guarded upstream (Recolor_Texture_One_Time).
+	if (m_cpuBits && other->m_cpuBits) {
+		const unsigned bpp = ::Get_Bytes_Per_Pixel(sd.Format);
+		if (bpp > 0) {
+			const unsigned srcPitch = osd.Width * bpp;
+			const unsigned dstPitch = sd.Width  * bpp;
+			for (unsigned row = 0; row < height; ++row) {
+				const unsigned sy = srcy + row, dy = dsty + row;
+				if (sy >= osd.Height || dy >= sd.Height) break;
+				const unsigned char* src_row = other->m_cpuBits + sy * srcPitch + srcx * bpp;
+				unsigned char*       dst_row =       m_cpuBits  + dy * dstPitch + dstx * bpp;
+				unsigned copyBytes = width * bpp;
+				if (srcx + width > osd.Width)  copyBytes = (osd.Width  - srcx) * bpp;
+				if (dstx + width >  sd.Width)  copyBytes = (( sd.Width - dstx) * bpp < copyBytes) ? ( sd.Width - dstx) * bpp : copyBytes;
+				memcpy(dst_row, src_row, copyBytes);
+			}
+		}
+		return;
+	}
 
 	RECT src;
 	src.left=srcx;

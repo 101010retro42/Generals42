@@ -36,7 +36,7 @@ IDirect3DTexture8* MissingTexture::_Get_Missing_Texture()
 	// GeneralsX @bugfix fbraz 04/05/2026 Lazily initialize fallback texture to avoid null dereference in headless replay paths.
 	if (_MissingTexture == nullptr)
 	{
-		if (DX8Wrapper::Is_Initted() && DX8Wrapper::_Get_D3D_Device8() != nullptr)
+		if (DX8Wrapper::Is_Initted() && DX8Wrapper::Get_Device_Status() == DX8Wrapper::DEVICE_READY)
 		{
 			MissingTexture::_Init();
 		}

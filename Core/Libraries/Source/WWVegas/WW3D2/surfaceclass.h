@@ -145,9 +145,24 @@ class SurfaceClass : public RefCountClass
 
 	private:
 
-		// Direct3D surface object
+		// Direct3D surface object (null on the RHI — see CPU-backed members below)
 		IDirect3DSurface8 *D3DSurface;
 
 		WW3DFormat SurfaceFormat;
+
+		// Retro42: on the RHI a surface is a plain CPU pixel buffer (there is
+		// no IDirect3DSurface8). Lock returns m_cpuBits; the texture-upload path reads it. Null/0 on
+		// the D3D8 path. Get_RHI_CPU_Bits()/Width()/Height() let TextureClass upload from it.
+		unsigned char *m_cpuBits = nullptr;
+		unsigned m_width = 0, m_height = 0;
+	public:
+		unsigned char *Get_RHI_CPU_Bits() const { return m_cpuBits; }
+		unsigned Get_Width()  const { return m_width; }
+		unsigned Get_Height() const { return m_height; }
+		// When set, Unlock() uploads the CPU pixels to this RHI texture mip. Lets a
+		// TextureClass hand out a writable CPU surface that commits to the GPU on unlock.
+		void Set_RHI_Upload_Target(unsigned rhiTex, unsigned mip) { m_uploadRhiTex = rhiTex; m_uploadMip = mip; }
+	private:
+		unsigned m_uploadRhiTex = 0, m_uploadMip = 0;
 	friend class TextureClass;
 };

@@ -159,6 +159,20 @@ public:
 	IDirect3DBaseTexture8 *Peek_D3D_Base_Texture() const;
 	void Set_D3D_Base_Texture(IDirect3DBaseTexture8* tex);
 
+	// Retro42: RHI-owned GPU texture id (Rhi::TextureHandle::id) on the RHI;
+	// 0 on the D3D8 path. Plain id so this header avoids rhi.h.
+	unsigned Get_RHI_Handle() const { return m_rhiTex; }
+	// Set by the RHI texture-load path (TextureLoadTaskClass) once the file is decoded + uploaded.
+	void Set_RHI_Texture(unsigned rhiTex, unsigned w, unsigned h) { m_rhiTex = rhiTex; Width = (int)w; Height = (int)h; Initialized = true; }
+
+	// Retro42: opt a texture into a PERSISTENT CPU mirror surface. Normally
+	// Get_Surface_Level() on the RHI hands back a fresh zeroed buffer (no GPU read-back), which is fine for
+	// write-once procedural textures but breaks read-modify-write callers that incrementally update a
+	// few texels and rely on prior contents persisting (the radar shroud: only changed cells are pushed,
+	// so a fresh buffer wipes the rest -> unexplored shows terrain instead of black). When enabled,
+	// Get_Surface_Level(0) returns one shared accumulating surface whose Unlock re-uploads the whole mip.
+	void Set_Persistent_Surface(bool b) { m_persistentSurface = b; }
+
 	PoolType Get_Pool() const { return Pool; }
 
 	bool Is_Missing_Texture();
@@ -204,6 +218,10 @@ protected:
 
 	void Load_Locked_Surface();
 	void Poke_Texture(IDirect3DBaseTexture8* tex) { D3DTexture = tex; }
+
+	unsigned m_rhiTex = 0;   // Retro42: RHI texture id on the RHI
+	bool m_persistentSurface = false;     // see Set_Persistent_Surface
+	SurfaceClass* m_cpuMirror = nullptr;     // persistent level-0 CPU mirror (held ref) when enabled
 
 	bool Initialized;
 

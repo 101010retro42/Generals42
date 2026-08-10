@@ -44,6 +44,7 @@
 #include <d3d8.h>
 #include <d3dx8core.h>
 #include "dx8wrapper.h"
+#include "rhi/rhi.h"   // Retro42: RHI-owned GPU textures on the RHI
 #include "TARGA.h"
 #include <nstrdup.h>
 #include "w3d_file.h"
@@ -119,6 +120,15 @@ TextureBaseClass::~TextureBaseClass()
 	delete ThumbnailLoadTask;
 	ThumbnailLoadTask=nullptr;
 
+	if (m_cpuMirror)   // Retro42: release the persistent CPU mirror, if any
+	{
+		REF_PTR_RELEASE(m_cpuMirror);
+	}
+	if (m_rhiTex)   // Retro42: the RHI owns the texture (no D3D8 object)
+	{
+		DX8Wrapper::Peek_RHI_Device()->Destroy(Rhi::TextureHandle{ m_rhiTex });
+		m_rhiTex = 0;
+	}
 	if (D3DTexture)
 	{
 		D3DTexture->Release();
@@ -611,43 +621,24 @@ TextureClass::TextureClass
 	default : break;
 	}
 
-	D3DPOOL d3dpool=(D3DPOOL)0;
-	switch(pool)
+	// Retro42: create an RHI-owned GPU texture (no D3D8 device).
 	{
-	case POOL_DEFAULT		: d3dpool=D3DPOOL_DEFAULT; break;
-	case POOL_MANAGED		: d3dpool=D3DPOOL_MANAGED; break;
-	case POOL_SYSTEMMEM	: d3dpool=D3DPOOL_SYSTEMMEM; break;
-	default: WWASSERT(0);
+		Rhi::TextureDesc td;
+		td.width        = width;
+		td.height       = height;
+		// MIP_LEVELS_ALL means "the full chain" — compute the real level count (floor(log2(maxdim))+1)
+		// so the RHI knows a mip chain is wanted (the backend auto-generates it for runtime RGBA8 textures
+		// like the tree atlas; previously this collapsed to 1, leaving foliage un-mipmapped -> shimmer).
+		unsigned fullChain = 1;
+		for (unsigned dim = (width > height ? width : height); dim > 1; dim >>= 1) ++fullChain;
+		td.mipLevels    = (mip_level_count == MIP_LEVELS_ALL) ? fullChain : (unsigned)mip_level_count;
+		if (td.mipLevels == 0) td.mipLevels = 1;
+		td.renderTarget = rendertarget;
+		td.nativeFormat = (uint32_t)format;   // WW3DFormat -> precise GL upload in the backend
+		m_rhiTex = DX8Wrapper::Peek_RHI_Device()->CreateTexture(td).id;
+		LastAccessed=WW3D::Get_Sync_Time();
+		return;
 	}
-
-	Poke_Texture
-	(
-		DX8Wrapper::_Create_DX8_Texture
-		(
-			width,
-			height,
-			format,
-			mip_level_count,
-			d3dpool,
-			rendertarget
-		)
-	);
-
-	if (pool==POOL_DEFAULT)
-	{
-		Set_Dirty();
-		DX8TextureTrackerClass *track=new DX8TextureTrackerClass
-		(
-			width,
-			height,
-			format,
-			mip_level_count,
-			this,
-			rendertarget
-		);
-		DX8TextureManagerClass::Add(track);
-	}
-	LastAccessed=WW3D::Get_Sync_Time();
 }
 
 
@@ -780,15 +771,31 @@ TextureClass::TextureClass
 	default: break;
 	}
 
-	Poke_Texture
-	(
-		DX8Wrapper::_Create_DX8_Texture
-		(
-			surface->Peek_D3D_Surface(),
-			mip_level_count
-		)
-	);
-	LastAccessed=WW3D::Get_Sync_Time();
+	// Retro42: create an RHI texture and upload the source surface's
+	// CPU pixels (Peek_D3D_Surface() is null on the RHI).
+	{
+		Rhi::TextureDesc td;
+		td.width = sd.Width; td.height = sd.Height; td.mipLevels = 1;
+		td.nativeFormat = (uint32_t)sd.Format;
+		m_rhiTex = DX8Wrapper::Peek_RHI_Device()->CreateTexture(td).id;
+		if (m_rhiTex && surface->Get_RHI_CPU_Bits())
+		{
+			// Retro42: Use DXT-aware size. Get_Bytes_Per_Pixel returns 0 for
+			// compressed formats (no switch case for DXT1-5), so w*h*bpp would be 0 and UpdateTexture
+			// would upload nothing. Use block-based sizing matching GlesLevel0Size in textureloader.cpp.
+			size_t sz;
+			if (sd.Format >= WW3D_FORMAT_DXT1 && sd.Format <= WW3D_FORMAT_DXT5) {
+				unsigned blockBytes = (sd.Format == WW3D_FORMAT_DXT1) ? 8u : 16u;
+				unsigned bw = (sd.Width  + 3) / 4, bh = (sd.Height + 3) / 4;
+				sz = (size_t)bw * bh * blockBytes;
+			} else {
+				sz = (size_t)sd.Width * sd.Height * ::Get_Bytes_Per_Pixel(sd.Format);
+			}
+			DX8Wrapper::Peek_RHI_Device()->UpdateTexture(Rhi::TextureHandle{ m_rhiTex }, 0, surface->Get_RHI_CPU_Bits(), sz);
+		}
+		LastAccessed=WW3D::Get_Sync_Time();
+		return;
+	}
 }
 
 // ----------------------------------------------------------------------------
@@ -852,27 +859,13 @@ void TextureClass::Init()
 	}
 
 
-	if (!Peek_D3D_Base_Texture())
+	// Retro42: there is no D3D texture. Load the file synchronously on the main
+	// (DX8) thread so the RHI upload happens on the render device thread. Skips thumbnail/async.
 	{
-		if (!WW3D::Get_Thumbnail_Enabled() || MipLevelCount==MIP_LEVELS_1)
-		{
-//		if (MipLevelCount==MIP_LEVELS_1) {
-			TextureLoader::Request_Foreground_Loading(this);
-		}
-		else
-		{
-			WW3DFormat format=TextureFormat;
-			Load_Locked_Surface();
-			TextureFormat=format;
-		}
+		if (!m_rhiTex) TextureLoader::Request_Foreground_Loading(this);
+		LastAccessed=WW3D::Get_Sync_Time();
+		return;
 	}
-
-	if (!Initialized)
-	{
-		TextureLoader::Request_Background_Loading(this);
-	}
-
-	LastAccessed=WW3D::Get_Sync_Time();
 }
 
 //**********************************************************************************************
@@ -973,18 +966,30 @@ void TextureClass::Apply(unsigned int stage)
 */
 SurfaceClass *TextureClass::Get_Surface_Level(unsigned int level)
 {
-	if (!Peek_D3D_Texture())
+	// Retro42: hand back a CPU-backed surface sized to the mip; its
+	// Unlock() uploads the written pixels into our RHI texture. (Read-modify-write callers see a
+	// fresh buffer, not the current GPU contents — fine for the write-once procedural textures the
+	// engine creates; texture read-back would need a GPU-to-host copy. TODO if a RMW case needs it.)
 	{
-		WWASSERT_PRINT(0, "Get_Surface_Level: D3DTexture is null!");
-		return nullptr;
+		unsigned w = (unsigned)Width  >> level; if (w < 1) w = 1;
+		unsigned h = (unsigned)Height >> level; if (h < 1) h = 1;
+		// Persistent CPU mirror (opt-in): one shared accumulating level-0 surface so read-modify-write
+		// callers (radar shroud) keep prior contents across lock/unlock cycles. Returned Add_Ref'd; the
+		// texture keeps the base ref, so the caller's REF_PTR_RELEASE leaves the mirror alive.
+		if (m_persistentSurface && level == 0)
+		{
+			if (!m_cpuMirror)
+			{
+				m_cpuMirror = new SurfaceClass(w, h, TextureFormat);
+				if (m_rhiTex) m_cpuMirror->Set_RHI_Upload_Target(m_rhiTex, 0);
+			}
+			m_cpuMirror->Add_Ref();
+			return m_cpuMirror;
+		}
+		SurfaceClass *surface = new SurfaceClass(w, h, TextureFormat);
+		if (m_rhiTex) surface->Set_RHI_Upload_Target(m_rhiTex, level);
+		return surface;
 	}
-
-	IDirect3DSurface8 *d3d_surface = nullptr;
-	DX8_ErrorCode(Peek_D3D_Texture()->GetSurfaceLevel(level, &d3d_surface));
-	SurfaceClass *surface = new SurfaceClass(d3d_surface);
-	d3d_surface->Release();
-
-	return surface;
 }
 
 //**********************************************************************************************

@@ -49,6 +49,7 @@
 #include "ww3d.h"
 #include "assetmgr.h"
 #include "dx8wrapper.h"
+#include "rhi/rhi.h"   // Retro42: file-texture load -> RHI texture
 #include "dx8caps.h"
 #include "missingtexture.h"
 #include "TARGA.h"
@@ -645,6 +646,46 @@ IDirect3DSurface8* TextureLoader::Load_Surface_Immediate(
 	delete[] converted_surface;
 
 	return d3d_surface;
+}
+
+// ----------------------------------------------------------------------------
+// Retro42: decode a texture file into a CPU-backed A8R8G8B8 SurfaceClass. Mirrors the
+// Targa-decode half of Load_Surface_Immediate but writes into a CPU SurfaceClass (no D3D device).
+// Always loads the uncompressed Targa (not any precompressed .dds), since the team-color recolor
+// needs readable, palette-/alpha-bearing source pixels. Returns nullptr if the file can't be read.
+// ----------------------------------------------------------------------------
+SurfaceClass* TextureLoader::Load_CPU_Surface(const StringClass& filename)
+{
+	Targa targa;
+	if (TARGA_ERROR_HANDLER(targa.Open(filename, TGA_READMODE), filename)) return nullptr;
+
+	// DX8 (and our RHI upload) use the image upside down compared to TGA.
+	targa.Header.ImageDescriptor ^= TGAIDF_YORIGIN;
+
+	WW3DFormat src_format, dest_format;
+	unsigned src_bpp = 0;
+	Get_WW3D_Format(dest_format, src_format, src_bpp, targa);
+
+	unsigned width  = targa.Header.Width;
+	unsigned height = targa.Header.Height;
+
+	char palette[256 * 4];
+	targa.SetPalette(palette);
+	if (TARGA_ERROR_HANDLER(targa.Load(filename, TGAF_IMAGE, false), filename)) return nullptr;
+
+	unsigned char* src_surface = (unsigned char*)targa.GetImage();
+	unsigned src_width = width, src_height = height;
+	SurfaceClass* surface = NEW_REF(SurfaceClass, (width, height, WW3D_FORMAT_A8R8G8B8));
+	int pitch = 0;
+	unsigned char* dst = (unsigned char*)surface->Lock(&pitch);
+
+	BitmapHandlerClass::Copy_Image(
+		dst, width, height, (unsigned)pitch, WW3D_FORMAT_A8R8G8B8,
+		src_surface, src_width, src_height, src_width * src_bpp, src_format,
+		(unsigned char*)targa.GetPalette(), targa.Header.CMapDepth >> 3, false);
+
+	surface->Unlock();
+	return surface;
 }
 
 
@@ -1249,7 +1290,7 @@ bool TextureLoadTaskClass::Begin_Load()
 bool TextureLoadTaskClass::Load()
 {
 	WWMEMLOG(MEM_TEXTURE);
-	WWASSERT(Peek_D3D_Texture());
+	// Vulkan-only: the texture decodes into a CPU buffer (no D3D texture object).
 
 	bool loaded = false;
 
@@ -1308,6 +1349,13 @@ void TextureLoadTaskClass::Finish_Load()
 
 void TextureLoadTaskClass::Apply_Missing_Texture()
 {
+	// Retro42 diagnostic (GENERALSX_TEXLOG=1): report every texture that falls back to the
+	// missing-texture dummy — on the RHI backends these draw INVISIBLE (transparent dummy),
+	// so a silently-missing texture = a silently-missing effect.
+	static const bool s_texLog = getenv("GENERALSX_TEXLOG") != nullptr;
+	if (s_texLog && Texture)
+		fprintf(stderr, "TEXLOG: MISSING texture '%s'\n", Texture->Get_Full_Path().str());
+
 	WWASSERT(TextureLoader::Is_DX8_Thread());
 	WWASSERT(!D3DTexture);
 
@@ -1317,36 +1365,16 @@ void TextureLoadTaskClass::Apply_Missing_Texture()
 		return;
 	}
 
-	D3DTexture = MissingTexture::_Get_Missing_Texture();
-	if (D3DTexture == nullptr)
-	{
-		return;
-	}
-	Apply(true);
+	// Vulkan-only: no D3D missing-texture object. Mark the texture initialized (handle 0 -> samples
+	// nothing) so Init() stops re-requesting the load each frame.
+	Texture->Set_RHI_Texture(0, 1, 1);
 }
 
 
-void TextureLoadTaskClass::Apply(bool initialize)
+void TextureLoadTaskClass::Apply(bool /*initialize*/)
 {
-	WWASSERT(D3DTexture);
-
-	// GeneralsX @bugfix fbraz 04/05/2026 Avoid null dereference if task lost its texture association mid-flight.
-	if (Texture == nullptr)
-	{
-		D3DTexture->Release();
-		D3DTexture = nullptr;
-		return;
-	}
-
-	// Verify that none of the mip levels are locked
-	for (unsigned i=0;i<MipLevelCount;++i) {
-		WWASSERT(LockedSurfacePtr[i]==nullptr);
-	}
-
-	Texture->Apply_New_Surface(D3DTexture, initialize);
-
-	D3DTexture->Release();
-	D3DTexture = nullptr;
+	// Vulkan-only: the RHI texture was created + uploaded in Unlock_Surfaces and handed to the
+	// TextureClass; there is no D3D texture to apply here.
 }
 
 static bool	Get_Texture_Information
@@ -1523,85 +1551,15 @@ bool TextureLoadTaskClass::Begin_Compressed_Load()
 	Format	= Get_Valid_Texture_Format(orig_format, Texture->Is_Compression_Allowed());
 	Reduction = reduction;
 
-
-	if (!Texture->Is_Reducible() || Texture->MipLevelCount == MIP_LEVELS_1)
-		Reduction = 0;	//app doesn't want this texture to ever be reduced.
-	else
-	//Make sure we don't reduce below the level requested by the app
-	if (Texture->MipLevelCount != MIP_LEVELS_ALL && (Texture->MipLevelCount - Reduction) < 1)
-		Reduction = Texture->MipLevelCount - 1;
-
-	//Another sanity check
-	if (Reduction >= orig_mip_count)
-		Reduction = 0;	//should not be possible to get here, but check just in case.
-
-	unsigned int mip_level_count = Get_Mip_Level_Count();
-	int reducedWidth=Width;
-	int reducedHeight=Height;
-
-	// If texture wants all mip levels, take as many as the file contains (not necessarily all)
-	// Otherwise take as many mip levels as the texture wants, not to exceed the count in file...
-	if (!mip_level_count)
-	{
-		reducedWidth >>= Reduction;
-		reducedHeight >>= Reduction;
-		mip_level_count = orig_mip_count-Reduction;//dds_file.Get_Mip_Level_Count();
-		if (mip_level_count < 1)
-			mip_level_count = 1;	//sanity check to make sure something gets loaded.
-	}
-	else
-	{
-		if (mip_level_count > orig_mip_count)
-		{	//dds_file.Get_Mip_Level_Count()) {
-			mip_level_count = orig_mip_count;//dds_file.Get_Mip_Level_Count();
-		}
-
-		if (Reduction)
-		{	reducedWidth >>= Reduction;
-			reducedHeight >>= Reduction;
-			mip_level_count -= Reduction;	//reduced requested number by those removed.
-		}
-	}
-
-	// Once more, verify that the mip level count is correct (in case it was changed here it might not
-	// match the size...well actually it doesn't have to match but it can't be bigger than the size)
-	unsigned int max_mip_level_count = 1;
-	unsigned int w = 4;
-	unsigned int h = 4;
-
-	while (w < Width && h < Height)
-	{
-		w += w;
-		h += h;
-		max_mip_level_count++;
-	}
-
-	if (mip_level_count > max_mip_level_count)
-	{
-		mip_level_count = max_mip_level_count;
-	}
-
-	D3DTexture	= DX8Wrapper::_Create_DX8_Texture
-	(
-		reducedWidth,
-		reducedHeight,
-		Format,
-		(MipCountType)mip_level_count,
-#ifdef USE_MANAGED_TEXTURES
-		D3DPOOL_MANAGED
-#else
-		D3DPOOL_SYSTEMMEM
-#endif
-	);
-
-	// GeneralsX @bugfix fbraz 04/05/2026 Texture allocation may fail in headless paths; abort task safely.
-	if (D3DTexture == nullptr)
-	{
-		return false;
-	}
-
-	MipLevelCount = mip_level_count;
-
+	// Vulkan-only: full size, RHI upload in Unlock_Surfaces (no D3D texture). Load the file's full
+	// mip chain so minified textures (infantry, distant surfaces) sample small mips instead of
+	// aliasing the full-res level into sparkle/shimmer.
+	Reduction = 0;
+	unsigned want = Get_Mip_Level_Count();                 // 0 == MIP_LEVELS_ALL
+	unsigned mlc  = (want == 0 || want > orig_mip_count) ? orig_mip_count : want;
+	if (mlc < 1) mlc = 1;
+	if (mlc > MIP_LEVELS_MAX) mlc = MIP_LEVELS_MAX;
+	MipLevelCount = mlc;
 	return true;
 }
 
@@ -1675,37 +1633,10 @@ bool TextureLoadTaskClass::Begin_Uncompressed_Load()
 		Format = Get_Valid_Texture_Format(Format, false);
 	}
 
-	int reducedWidth=Width;
-	int reducedHeight=Height;
-	int reducedMipCount=Texture->MipLevelCount;
-
-	if (Reduction)
-	{	//we don't care about specific levels so reduce them if needed.
-		reducedWidth >>= Reduction;
-		reducedHeight >>= Reduction;
-		if (reducedMipCount != MIP_LEVELS_ALL)
-			reducedMipCount -= Reduction;
-	}
-
-	D3DTexture = DX8Wrapper::_Create_DX8_Texture
-	(
-		reducedWidth,
-		reducedHeight,
-		Format,
-		(MipCountType)reducedMipCount,
-#ifdef USE_MANAGED_TEXTURES
-		D3DPOOL_MANAGED
-#else
-		D3DPOOL_SYSTEMMEM
-#endif
-	);
-
-	// GeneralsX @bugfix fbraz 04/05/2026 Texture allocation may fail in headless paths; abort task safely.
-	if (D3DTexture == nullptr)
-	{
-		return false;
-	}
-
+	// Vulkan-only: no D3D texture. Keep full size, one mip level; the CPU buffer is allocated in
+	// Lock_Surfaces and uploaded to an RHI texture in Unlock_Surfaces.
+	Reduction = 0;
+	MipLevelCount = 1;
 	return true;
 }
 
@@ -1854,49 +1785,81 @@ bool TextureLoadTaskClass::Begin_Uncompressed_Load()
 }
 */
 
+// Retro42: byte size + row pitch of mip level 0 for the CPU staging
+// buffer. Handles DXT block sizing; otherwise width*bpp. (The Gles prefix in the
+// name is left over from the retired GLES backend.)
+static unsigned GlesLevel0Size(WW3DFormat fmt, unsigned w, unsigned h, unsigned& pitch)
+{
+	if (fmt >= WW3D_FORMAT_DXT1 && fmt <= WW3D_FORMAT_DXT5) {
+		unsigned blockBytes = (fmt == WW3D_FORMAT_DXT1) ? 8u : 16u;
+		unsigned bw = (w + 3) / 4, bh = (h + 3) / 4;
+		pitch = bw * blockBytes;
+		return pitch * bh;
+	}
+	unsigned bpp = Get_Bytes_Per_Pixel(fmt);
+	pitch = w * bpp;
+	return pitch * h;
+}
+
 void TextureLoadTaskClass::Lock_Surfaces()
 {
-	MipLevelCount = D3DTexture->GetLevelCount();
-
-	for (unsigned int i = 0; i < MipLevelCount; ++i)
+	// Vulkan-only: no D3D texture to lock; decode into CPU staging buffers, one per mip level
+	// (MipLevelCount was set by Begin_*_Load). The Load_*_Mipmap copy loops fill each.
 	{
-		D3DLOCKED_RECT locked_rect;
-		DX8_ErrorCode
-		(
-			Peek_D3D_Texture()->LockRect
-			(
-				i,
-				&locked_rect,
-				nullptr,
-				0
-			)
-		);
-		LockedSurfacePtr[i]		= (unsigned char *)locked_rect.pBits;
-		LockedSurfacePitch[i]	= locked_rect.Pitch;
+		if (MipLevelCount < 1) MipLevelCount = 1;
+		if (MipLevelCount > MIP_LEVELS_MAX) MipLevelCount = MIP_LEVELS_MAX;
+		unsigned w = Width, h = Height;
+		for (unsigned i = 0; i < MipLevelCount; ++i)
+		{
+			unsigned pitch = 0;
+			unsigned size = GlesLevel0Size(Format, w ? w : 1, h ? h : 1, pitch);
+			LockedSurfacePtr[i]   = W3DNEWARRAY unsigned char[size];
+			LockedSurfacePitch[i] = pitch;
+			memset(LockedSurfacePtr[i], 0, size);
+			w >>= 1; h >>= 1;
+		}
+		return;
 	}
 }
 
 
 void TextureLoadTaskClass::Unlock_Surfaces()
 {
-	for (unsigned int i = 0; i < MipLevelCount; ++i)
+	// Vulkan-only: create an RHI texture, upload the decoded CPU buffer, hand the handle to the
+	// TextureClass; then free the staging buffers. (Apply() is a no-op — see above.)
 	{
-		if (LockedSurfacePtr[i])
+		// ⚠️ There is no RHI device in a headless run (-headless / SDL dummy driver): nothing ever
+		// created one. Dereferencing it here crashed the game the instant anything wanted a texture
+		// at RUNTIME rather than at load time — in practice the first time a laser fired, because
+		// W3DLaserDraw builds its texture in its constructor. That made headless AI-vs-AI matches
+		// die within seconds and is unrelated to whatever the sim was doing.
+		// The decoded CPU buffers are still freed below, so this is a clean no-op, not a leak.
+		Rhi::IDevice* rhiDev = DX8Wrapper::Peek_RHI_Device();
+		if (LockedSurfacePtr[0] && Texture && rhiDev)
 		{
-			WWASSERT(ThreadClass::_Get_Current_Thread_ID() == DX8Wrapper::_Get_Main_Thread_ID());
-			DX8_ErrorCode(Peek_D3D_Texture()->UnlockRect(i));
+			Rhi::TextureDesc td;
+			td.width = Width; td.height = Height; td.mipLevels = MipLevelCount;
+			td.nativeFormat = (uint32_t)Format;
+			unsigned rhiTex = rhiDev->CreateTexture(td).id;
+			if (rhiTex)
+			{
+				// Upload every mip level so the GPU has a complete chain — minified draws sample the
+				// small levels instead of aliasing the full-res texture (the infantry "sparkle" bug).
+				unsigned w = Width, h = Height;
+				for (unsigned i = 0; i < MipLevelCount && LockedSurfacePtr[i]; ++i)
+				{
+					unsigned pitch = 0;
+					unsigned size = GlesLevel0Size(Format, w ? w : 1, h ? h : 1, pitch);
+					rhiDev->UpdateTexture(Rhi::TextureHandle{ rhiTex }, i, LockedSurfacePtr[i], size);
+					w >>= 1; h >>= 1;
+				}
+				Texture->Set_RHI_Texture(rhiTex, Width, Height);
+			}
 		}
-		LockedSurfacePtr[i] = nullptr;
+		for (unsigned i = 0; i < MIP_LEVELS_MAX; ++i)
+			if (LockedSurfacePtr[i]) { delete[] LockedSurfacePtr[i]; LockedSurfacePtr[i] = nullptr; }
+		return;
 	}
-
-#ifndef USE_MANAGED_TEXTURES
-	IDirect3DTexture8* tex = DX8Wrapper::_Create_DX8_Texture(Width, Height, Format, Texture->MipLevelCount,D3DPOOL_DEFAULT);
-	DX8CALL(UpdateTexture(Peek_D3D_Texture(),tex));
-	Peek_D3D_Texture()->Release();
-	D3DTexture=tex;
-	WWDEBUG_SAY(("Created non-managed texture (%s)",Texture->Get_Full_Path()));
-#endif
-
 }
 
 
