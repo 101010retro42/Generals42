@@ -52,6 +52,7 @@
 #ifndef _WIN32
 #include <fstream>
 #include <sys/stat.h>
+#include <ctime>
 
 static inline bool CopyFile(const char* source, const char* dest, bool failIfExists)
 {
@@ -525,6 +526,38 @@ void RecorderClass::startRecording(GameDifficulty diff, Int originalGameMode, In
 	m_fileName = getLastReplayFileName();
 	m_fileName.concat(getReplayExtention());
 	filepath.concat(m_fileName);
+	// Retro42: never lose a session replay (a play-test replay was lost 2026-07-12 to both
+	// causes below). (1) Bench/headless runs record to their own file
+	// (GENERALSX_BENCH_REPLAY=<name>) so they cannot clobber the player's last replay.
+	// (2) The existing last-replay is MOVED into ArchivedReplays before the truncating open
+	// below — stopRecording's end-archive never runs on a crash or the _exit fast path.
+	static const char* s_benchReplayName = getenv("GENERALSX_BENCH_REPLAY");
+	if (s_benchReplayName != nullptr && *s_benchReplayName != 0)
+	{
+		m_fileName = s_benchReplayName;
+		m_fileName.concat(getReplayExtention());
+		filepath = getReplayDir();
+		filepath.concat(m_fileName);
+	}
+#ifndef _WIN32
+	else
+	{
+		struct stat prevSt;
+		if (::stat(filepath.str(), &prevSt) == 0 && prevSt.st_size > 0)
+		{
+			AsciiString archiveDir = getReplayArchiveDir();
+			TheFileSystem->createDirectory(archiveDir);
+			struct tm mt;
+			localtime_r(&prevSt.st_mtime, &mt);
+			AsciiString archivePath;
+			archivePath.format("%slast_%04d%02d%02d_%02d%02d%02d%s", archiveDir.str(),
+				mt.tm_year + 1900, mt.tm_mon + 1, mt.tm_mday, mt.tm_hour, mt.tm_min, mt.tm_sec,
+				getReplayExtention().str());
+			if (::rename(filepath.str(), archivePath.str()) == 0)
+				fprintf(stderr, "[GeneralsX] previous last-replay archived: %s\n", archivePath.str());
+		}
+	}
+#endif
 	m_file = TheFileSystem->openFile(filepath.str(), File::WRITE | File::BINARY);
 	if (m_file == nullptr) {
 		DEBUG_ASSERTCRASH(m_file != nullptr, ("Failed to create replay file"));
@@ -1129,9 +1162,16 @@ void RecorderClass::handleCRCMessage(UnsignedInt newCRC, Int playerIndex, Bool f
 				mismatchFrame, playbackCRC, newCRC);
 			fprintf(stderr, "[GeneralsX] This replay is incompatible with the current map/game-code state.\n");
 
+			// Retro42 GENERALSX_REPLAY_IGNORE_CRC: don't pause on mismatch — mark it seen and let
+			// the (headless) simulation continue on the current code state (see ReplaySimulation.cpp).
+			static const Bool s_ignoreCrc = (getenv("GENERALSX_REPLAY_IGNORE_CRC") != nullptr);
+			if (s_ignoreCrc)
+			{
+				m_crcInfo->setSawCRCMismatch();
+			}
 			// TheSuperHackers @tweak Pause the game on mismatch.
 			// But not when a window with focus is opened, because that can make resuming difficult.
-			if (TheWindowManager->winGetFocus() == nullptr)
+			else if (TheWindowManager->winGetFocus() == nullptr)
 			{
 				Bool pause = TRUE;
 				Bool pauseMusic = FALSE;

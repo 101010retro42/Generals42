@@ -191,6 +191,7 @@ public:
 	//Bool isLoadingGame() const { return m_loadingScene; }		// This is the old function that isn't very clear on it's definition.
 	Bool isLoadingMap() const { return m_loadingMap; }			// Whenever a map is in the process of loading.
 	Bool isLoadingSave() const { return m_loadingSave; }		// Whenever a saved game is in the process of loading.
+	Bool isStartingNewGame() const { return m_startNewGame; }	// Retro42: a MSG_NEW_GAME is queued or its (blocking) load is running.
 	Bool isClearingGameData() const { return m_clearingGameData; }
 
 	void enableScoring(Bool score) { m_isScoringEnabled = score; }
@@ -312,6 +313,8 @@ private:
 	bool onDoSpecialPowerAtLocation(GameMessage *msg, AIGroupPtr &currentlySelectedGroup);
 	bool onDoSpecialPowerAtObject(GameMessage *msg, AIGroupPtr &currentlySelectedGroup);
 	bool onDoAttackmoveto(GameMessage *msg, AIGroupPtr &currentlySelectedGroup);
+	bool onDoAttackFollowPath(GameMessage *msg, AIGroupPtr &currentlySelectedGroup);	///< Retro42 patrol
+	bool onSetUnitStance(GameMessage *msg, AIGroupPtr &currentlySelectedGroup);	///< Retro42 stances
 	bool onDoForcemoveto(GameMessage *msg, AIGroupPtr &currentlySelectedGroup);
 	bool onDoMoveto(GameMessage *msg, AIGroupPtr &currentlySelectedGroup);
 	bool onAddWaypoint(GameMessage *msg, AIGroupPtr &currentlySelectedGroup);

@@ -83,6 +83,14 @@ int ReplaySimulation::simulateReplaysInThisProcess(const std::vector<AsciiString
 		s_replayCount = 0;
 		return numErrors != 0 ? 1 : 0;
 	}
+	// Retro42 @bugfix 20/07/2026 The 2026-07-18 menu-race fix gates
+	// GameLogic::update's startNewGame on !m_afterIntro, but -headless/-replay parsing sets
+	// m_afterIntro=TRUE (its old "skip straight to shell" meaning) and this loop only calls
+	// updateHeadless(), which never runs the client intro flow that clears the flag — so
+	// every headless resim spun silently at logic frame 0 until timeout. There is no intro
+	// in headless simulation: declare it finished before simulating.
+	TheWritableGlobalData->m_afterIntro = FALSE;
+
 	// Note that we use printf here because this is run from cmd.
 	DWORD totalStartTimeMillis = GetTickCount();
 	for (size_t i = 0; i < filenames.size(); i++)
@@ -111,8 +119,17 @@ int ReplaySimulation::simulateReplaysInThisProcess(const std::vector<AsciiString
 				TheGameLogic->UPDATE();
 				if (TheRecorder->sawCRCMismatch())
 				{
-					numErrors++;
-					break;
+					// Retro42 GENERALSX_REPLAY_IGNORE_CRC: keep simulating a replay recorded on a
+					// different code state (e.g. an env-gated feature build). Commands still replay
+					// by frame; positions may diverge from the original session, but the divergent
+					// run is exactly "what would the CURRENT build do with these orders" — the
+					// question diagnostic replays usually ask.
+					static const Bool s_ignoreCrc = (getenv("GENERALSX_REPLAY_IGNORE_CRC") != nullptr);
+					if (!s_ignoreCrc)
+					{
+						numErrors++;
+						break;
+					}
 				}
 			}
 			UnsignedInt gameTimeSec = TheGameLogic->getFrame() / LOGICFRAMES_PER_SECOND;
