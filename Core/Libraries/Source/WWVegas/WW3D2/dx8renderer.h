@@ -273,6 +273,7 @@ public:
 	virtual ~DX8SkinFVFCategoryContainer() override;
 
 	virtual void Render() override;
+	void Render_GPU_Skinned();   // Retro42: GPU vertex skinning path (GENERALSX_GPUSKIN)
 	virtual void Add_Mesh(MeshModelClass* mmc) override;
 	virtual void Log(bool only_visible) override;
 	virtual bool Check_If_Mesh_Fits(MeshModelClass* mmc) override;
