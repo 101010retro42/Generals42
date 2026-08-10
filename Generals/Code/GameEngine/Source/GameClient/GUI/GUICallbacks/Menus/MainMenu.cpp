@@ -439,9 +439,9 @@ static void initLabelVersion()
 			{
 				// GeneralsX @tweak BenderAI 31/03/2026 Keep fallback watermark subtle and aligned to bottom-left target placement.
 				// Retro42: route through the game's one font-scaling authority (GlobalLanguage,
-				// Balanced method) instead of a local height/600 formula — mixed formulas made
-				// these labels visibly inconsistent with every other font in the UI.
-				int baseSize = 12;
+				// Balanced method). Base 8 lands where upstream's height/600 formula aimed —
+				// a subtle watermark, not headline text.
+				int baseSize = 8;
 				int scaledSize = TheGlobalLanguageData ? TheGlobalLanguageData->adjustFontSize(baseSize) : baseSize;
 				fallbackCreditLabel->winSetFont(TheWindowManager->winFindFont("Arial", scaledSize, FALSE));
 				fallbackCreditLabel->winSetEnabledTextColors(GameMakeColor(255, 220, 60, 255), GameMakeColor(0, 0, 0, 0));
@@ -863,9 +863,9 @@ void MainMenuUpdate( WindowLayout *layout, void *userData )
 			if (updateNotifyButton)
 			{
 				// Retro42: route through the game's one font-scaling authority (GlobalLanguage,
-				// Balanced method) instead of a local height/600 formula — mixed formulas made
-				// these labels visibly inconsistent with every other font in the UI.
-				int baseSize = 10;
+				// Balanced method). Base 7 lands where upstream's height/600 formula aimed for
+				// this small notify button.
+				int baseSize = 7;
 				int scaledSize = TheGlobalLanguageData ? TheGlobalLanguageData->adjustFontSize(baseSize) : baseSize;
 				GameFont* font = TheWindowManager->winFindFont("Arial", scaledSize, FALSE);
 				if (font)
