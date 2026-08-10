@@ -299,6 +299,11 @@ protected:
 	{	Int m_xy;	//x,y position of tile
 		Real verts[4*3];	//position of tile vertices. 4 verts with 3 components.
 		Real t0,t1,t2,t3;	//index into water depth alpha LUT.
+		// Retro42: the terrain VB's diagonal split for this cell (FLIP_TRIANGLES via
+		// getAlphaUVData), captured at classification time. The ramp must triangulate along the
+		// SAME diagonal to depth-tie the terrain on non-planar cells; the retail getQuickFlipState
+		// table is never written on the classic terrain path (see the scorch fix).
+		Bool m_flip;
 	};
 
 	//at each x or y coordinate of the map (depending on major axis) we store a list of
@@ -322,9 +327,29 @@ protected:
 	Int m_shoreLineSortInfosXMajor;
 	Int m_shoreLineTileSortMaxCoordinate;	///<keep track of coordinate range along axis used for m_shoreLineSortInfos
 	Int m_shoreLineTileSortMinCoordinate;
+
+	// Retro42: persistent shoreline dest-alpha geometry. The per-tile data is immutable between
+	// updateShorelineTiles() rebuilds, so it is baked into chunked STATIC VB/IBs instead of being
+	// restreamed through the shared dynamic ring every frame (~30MB/frame on big water maps).
+	// Chunked so chunk-local counts stay within U16 — the binding limit is the IB ctor's
+	// unsigned short INDEX count: 10900 tiles = 65400 indices <= 65535 (and 43600 verts).
+	enum { SHORELINE_TILES_PER_CHUNK = 10900 };
+	struct ShoreLineChunk
+	{	DX8VertexBufferClass *vb;
+		DX8IndexBufferClass *ib;
+		Int firstTile;	//global index of this chunk's first tile in m_shoreLineTilePositions
+		Int numTiles;
+	};
+	ShoreLineChunk *m_shoreLineChunks;
+	Int m_numShoreLineChunks;
+	void rebuildShoreLineStaticBuffers();	///<bake m_shoreLineTilePositions into the static chunks
+	void releaseShoreLineStaticBuffers();
+	void drawShoreLineRun(Int firstTile, Int numTiles);	///<draw a contiguous global tile range from the chunks
 	void initDestAlphaLUT();	///<initialize water depth LUT stored in m_destAlphaTexture
 	void renderShoreLines(CameraClass *pCamera);	///<re-render parts of terrain that need custom blending into water edge
 	void renderShoreLinesSorted(CameraClass *pCamera);	///<optimized version for game usage.
+public:
+protected:
 
 	static Bool useCloud();
 };

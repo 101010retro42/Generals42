@@ -73,58 +73,43 @@ Bool W3DSnowManager::ReAcquireResources()
 {
 	ReleaseResources();
 
-	if (!TheWeatherSetting->m_snowEnabled)
+	// GENERALSX_DBG_SNOW=1 forces snow on for headless testing (any map).
+	static const bool s_dbgSnow = getenv("GENERALSX_DBG_SNOW") != nullptr;
+	if (!TheWeatherSetting->m_snowEnabled && !s_dbgSnow)
 		return TRUE;	//no need for resources if snow is disabled.
 
-	if (TheWeatherSetting->m_usePointSprites && DX8Wrapper::Get_Current_Caps()->Support_PointSprites())
+	// Retro42 @bugfix: the point-sprite path streams through a RAW IDirect3DVertexBuffer8 —
+	// _Create_DX8_Vertex_Buffer returns null on the native RHI backends (no D3D device), and
+	// render() then dereferenced the null buffer in the renderSubBox leaf: instant segfault on
+	// the FIRST snowy frame (challenge transition into GC_LaserGeneral). Use the quad path
+	// (DX8IndexBufferClass + dynamic VB — fully RHI-ported) on the RHI/Vulkan instead.
+	// Vulkan-only: point-sprites use a raw-D3D8 streaming path; always use the quad path (IB + dynamic VB).
+	m_indexBuffer=NEW_REF(DX8IndexBufferClass,(SNOW_BATCH_SIZE *6));	//allocate 2 triangles per flake, each with 3 indices.
+
+	// Fill up the IB with static vertex indices that will be used for all smudges.
 	{
-		LPDIRECT3DDEVICE8 m_pDev=DX8Wrapper::_Get_D3D_Device8();
-
-		DEBUG_ASSERTCRASH(m_pDev, ("Trying to ReAcquireResources on W3DSnowManager without device"));
-
-		if (m_VertexBufferD3D == nullptr)
-		{	// Create vertex buffer
-
-			if (FAILED(m_pDev->CreateVertexBuffer
-			(
-				SNOW_BUFFER_SIZE*sizeof(POINTVERTEX),
-				D3DUSAGE_WRITEONLY|D3DUSAGE_DYNAMIC|D3DUSAGE_POINTS,
-				D3DFVF_POINTVERTEX,
-				D3DPOOL_DEFAULT,
-				&m_VertexBufferD3D
-			)))
-				return FALSE;
-		}
-	}
-	else
-	{
-		m_indexBuffer=NEW_REF(DX8IndexBufferClass,(SNOW_BATCH_SIZE *6));	//allocate 2 triangles per flake, each with 3 indices.
-
-		// Fill up the IB with static vertex indices that will be used for all smudges.
+		DX8IndexBufferClass::WriteLockClass lockIdxBuffer(m_indexBuffer);
+		UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
+		//quad of 4 triangles:
+		//	0-----3
+		//  |\   /|
+		//  |  X  |
+		//	|/   \|
+		//  1-----2
+		Int vbCount=0;
+		for (Int i=0; i<SNOW_BATCH_SIZE; i++)
 		{
-			DX8IndexBufferClass::WriteLockClass lockIdxBuffer(m_indexBuffer);
-			UnsignedShort *ib=lockIdxBuffer.Get_Index_Array();
-			//quad of 4 triangles:
-			//	0-----3
-			//  |\   /|
-			//  |  X  |
-			//	|/   \|
-			//  1-----2
-			Int vbCount=0;
-			for (Int i=0; i<SNOW_BATCH_SIZE; i++)
-			{
-				//Top
-				ib[0]=vbCount+3;
-				ib[1]=vbCount;
-				ib[2]=vbCount+2;
-				//Bottom
-				ib[3]=vbCount+2;
-				ib[4]=vbCount;
-				ib[5]=vbCount+1;
+			//Top
+			ib[0]=vbCount+3;
+			ib[1]=vbCount;
+			ib[2]=vbCount+2;
+			//Bottom
+			ib[3]=vbCount+2;
+			ib[4]=vbCount;
+			ib[5]=vbCount+1;
 
-				vbCount += 4;
-				ib+=6;
-			}
+			vbCount += 4;
+			ib+=6;
 		}
 	}
 
@@ -313,7 +298,10 @@ flush_particles:
 		if (numberInBatch)
 		{
 			Debug_Statistics::Record_DX8_Polys_And_Vertices(numberInBatch*2,numberInBatch*4,ShaderClass::_PresetOpaqueShader);
-			DX8Wrapper::_Get_D3D_Device8()->DrawPrimitive( D3DPT_POINTLIST, m_dwBase, numberInBatch);
+			// Non-indexed point-sprite draw routed through the RHI when enabled.
+			// numberInBatch points starting at m_dwBase in the dynamic buffer.
+			DX8Wrapper::Draw_Buffer_Primitives( D3DPT_POINTLIST, m_VertexBufferD3D, sizeof(POINTVERTEX),
+			                                    D3DFVF_POINTVERTEX, m_dwBase, numberInBatch );
 			totalPart -= numberInBatch;
 			m_dwBase += numberInBatch;
 		}
@@ -322,10 +310,11 @@ flush_particles:
 
 void W3DSnowManager::render(RenderInfoClass &rinfo)
 {
-	if (!TheWeatherSetting->m_snowEnabled || !m_isVisible)
+	static const bool s_dbgSnow = getenv("GENERALSX_DBG_SNOW") != nullptr;
+	if ((!TheWeatherSetting->m_snowEnabled || !m_isVisible) && !s_dbgSnow)
 		return;
 
-	Int usePointSprites = DX8Wrapper::Get_Current_Caps()->Support_PointSprites() && TheWeatherSetting->m_usePointSprites;
+	Int usePointSprites = 0;   // Vulkan-only: point-sprites use a raw-D3D8 streaming path; use the quad path
 
 	//make sure the noise table is powers of 2 in dimensions.
 	WWASSERT(ISPOW2(SNOW_NOISE_X) && ISPOW2(SNOW_NOISE_Y));
@@ -407,6 +396,11 @@ void W3DSnowManager::render(RenderInfoClass &rinfo)
 	if (!usePointSprites && !m_indexBuffer)
 		ReAcquireResources();
 
+	// Resources can legitimately still be missing (creation failed) — never fall through into the
+	// draw loops with null buffers.
+	if ((usePointSprites && !m_VertexBufferD3D) || (!usePointSprites && !m_indexBuffer))
+		return;
+
 	DX8Wrapper::Set_Texture(0,m_snowTexture);
 
 	if (!usePointSprites)
@@ -429,8 +423,8 @@ void W3DSnowManager::render(RenderInfoClass &rinfo)
     DX8Wrapper::Set_DX8_Render_State( D3DRS_POINTSCALE_B,  FtoDW(0.00f) );
     DX8Wrapper::Set_DX8_Render_State( D3DRS_POINTSCALE_C,  FtoDW(1.00f) );
 
-	DX8Wrapper::_Get_D3D_Device8()->SetStreamSource( 0, m_VertexBufferD3D, sizeof(POINTVERTEX) );
-    DX8Wrapper::_Get_D3D_Device8()->SetVertexShader( D3DFVF_POINTVERTEX );
+	// Stream source + vertex format are bound per-draw inside Draw_Buffer_Primitives, so the
+	// standalone raw-device setup here is gone.
 	m_dwBase = SNOW_BUFFER_SIZE;	//start with a new vertex buffer each frame.
 
 	m_leafDim = 45;	//cull boxes that are 20x20 emitters in size. Making them much smaller will result in too many draw calls.

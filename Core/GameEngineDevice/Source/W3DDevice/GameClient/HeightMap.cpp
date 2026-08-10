@@ -68,6 +68,7 @@
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/TerrainLogic.h"
 #include "W3DDevice/GameClient/TerrainTex.h"
+#include "rhi/rhi.h"   // Retro42 DIAG: GPU-side terrain VB dump (GENERALSX_DBG_DUMPGPUVB)
 #include "W3DDevice/GameClient/W3DDynamicLight.h"
 #include "W3DDevice/GameClient/W3DScene.h"
 #include "W3DDevice/GameClient/W3DTerrainTracks.h"
@@ -122,6 +123,10 @@ inline Int IABS(Int x) {	if (x>=0) return x; return -x;};
 //=============================================================================
 /** Frees the w3d resources used to draw the terrain. */
 //=============================================================================
+// Retro42 diagnostic: F10 cycles hiding a render-object class (0=off 1=terrain chunks
+// 2=trees 3=props) to attribute transient corruption to its draw source live. See SDL3GameEngine.
+volatile int g_dbgHideClass = 0;
+
 void HeightMapRenderObjClass::freeIndexVertexBuffers()
 {
 	REF_PTR_RELEASE(m_indexBuffer);
@@ -1893,6 +1898,44 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 {
 	//USE_PERF_TIMER(Terrain_Render)
 
+	// DIAG (GENERALSX_DBG_DUMPVB=<path>): dump the terrain CPU vertex mirror (overwritten every
+	// render) to diff engine-side vertex data between backends.
+	// DIAG (GENERALSX_DBG_DUMPGPUVB=<path>): additionally dump the ACTUAL GPU vertex buffers (the
+	// RHI buffers are persistent-mapped, so Map() returns the live GPU-visible bytes) — diffing
+	// this against the mirror catches lost/misplaced partial VB updates.
+	if (m_vertexBufferBackup) {
+		if (const char* out = getenv("GENERALSX_DBG_DUMPVB")) {
+			FILE* f = fopen(out, "wb");
+			if (f) {
+				const size_t n = (size_t)m_numVertexBufferTiles * HEIGHTMAP_VERTEX_NUM;
+				fwrite(&m_numVBTilesX, sizeof(Int), 1, f);
+				fwrite(&m_numVBTilesY, sizeof(Int), 1, f);
+				fwrite(m_vertexBufferBackup, sizeof(VERTEX_FORMAT), n, f);
+				fclose(f);
+			}
+		}
+		if (const char* out = getenv("GENERALSX_DBG_DUMPGPUVB")) {
+			// Dump each tile's RHI vertex buffer contents (diagnostic).
+			if (m_vertexBufferTiles) {
+				FILE* f = fopen(out, "wb");
+				if (f) {
+					fwrite(&m_numVBTilesX, sizeof(Int), 1, f);
+					fwrite(&m_numVBTilesY, sizeof(Int), 1, f);
+					for (Int t = 0; t < m_numVertexBufferTiles; ++t) {
+						DX8VertexBufferClass* pVB = m_vertexBufferTiles[t];
+						void* pv = DX8Wrapper::Peek_RHI_Device()->Map(
+							Rhi::BufferHandle{ pVB->Get_RHI_Handle() }, 0,
+							(size_t)HEIGHTMAP_VERTEX_NUM * sizeof(VERTEX_FORMAT), false);
+						static const VERTEX_FORMAT s_zero[HEIGHTMAP_VERTEX_NUM] = {};
+						fwrite(pv ? pv : (const void*)s_zero, sizeof(VERTEX_FORMAT), HEIGHTMAP_VERTEX_NUM, f);
+						if (pv) DX8Wrapper::Peek_RHI_Device()->Unmap(Rhi::BufferHandle{ pVB->Get_RHI_Handle() });
+					}
+					fclose(f);
+				}
+			}
+		}
+	}
+
 	Int i,j,devicePasses;
 	W3DShaderManager::ShaderTypes st;
 	const Bool doCloud = useCloud();
@@ -2023,6 +2066,45 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
  		if (m_disableTextures)
  			devicePasses=1;	//force to 1 lighting-only pass
 
+ 		// Retro42: the combined cloud+lightmap shader (NOISE12) needs a 4th pass on the RHI, which
+ 		// binds one texture stage per pass: 0=base, 1=blend, 2=cloud, 3=lightmap. (Retail D3D8 did
+ 		// cloud+noise together in one multi-stage pass; getShaderPasses returns 3 for that 2-stage
+ 		// fallback, dropping the lightmap. See the per-pass branch in TerrainShader2Stage::set.)
+ 		if (st == W3DShaderManager::ST_TERRAIN_BASE_NOISE12 && !m_disableTextures)
+ 			devicePasses = 4;
+
+ 		// Retro42 Vulkan: the unified terrain shader does base+blend+cloud+lightmap in ONE draw
+ 		// (retail terrain.pso semantics — see Set_RHI_Terrain_Unified). GENERALSX_NOTERRAINPS reverts.
+ 		if (DX8Wrapper::Is_Vulkan_Terrain_Unified() && !m_disableTextures)
+ 			devicePasses = 1;
+
+ 		// Retro42 diag: GENERALSX_TERRAIN_PASSES=N clamps the terrain pass count (1=base only,
+ 		// 2=+blend, 3=+cloud, 4=+lightmap) to isolate each pass's visual contribution.
+ 		if (const char* tp = getenv("GENERALSX_TERRAIN_PASSES")) {
+ 			int n = atoi(tp);
+ 			if (n > 0 && n < devicePasses) devicePasses = n;
+ 		}
+
+ 		// Retro42 diag: one-time log of which terrain shader + pass count the scene uses, so we can
+ 		// tell whether the cloud/lightmap (NOISE12) path is active. Gated by GENERALSX_DRAWLOG.
+ 		{
+ 			static bool s_loggedTerrShader = false;
+ 			if (!s_loggedTerrShader && getenv("GENERALSX_DRAWLOG")) {
+ 				s_loggedTerrShader = true;
+ 				fprintf(stderr, "[TERRAIN] st=%d devicePasses=%d useLightMap=%d doCloud=%d gles=%d "
+ 					"(ST_TERRAIN_BASE=%d NOISE1=%d NOISE2=%d NOISE12=%d)\n",
+ 					(int)st, devicePasses, (int)TheGlobalData->m_useLightMap, (int)doCloud,
+ 					1,   // (was Is_GLES_Active()) — always native RHI now
+ 					(int)W3DShaderManager::ST_TERRAIN_BASE, (int)W3DShaderManager::ST_TERRAIN_BASE_NOISE1,
+ 					(int)W3DShaderManager::ST_TERRAIN_BASE_NOISE2, (int)W3DShaderManager::ST_TERRAIN_BASE_NOISE12);
+ 			}
+ 		}
+
+ 		// Retro42: TerrainShader2Stage's per-pass branch handles all three passes — base (0),
+ 		// blend (1, texcoord set 1), and cloud/lightmap (2, multiplicative planar-projected noise via
+ 		// camera-space texgen). So run the full devicePasses count (2 for ST_TERRAIN_BASE, 3 for the
+ 		// NOISE variants).
+
  		//Specify all textures that this shader may need.
  		W3DShaderManager::setTexture(0,m_stageZeroTexture);
  		W3DShaderManager::setTexture(1,m_stageZeroTexture);
@@ -2068,7 +2150,7 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 					DX8Wrapper::_Get_D3D_Device8()->SetVertexShader(D3DFVF_XYZRHW |D3DFVF_DIFFUSE|D3DFVF_TEX2);
 				}
 #endif
-				if (Is_Hidden() == 0) {
+				if (Is_Hidden() == 0 && g_dbgHideClass != 1) {
 					DX8Wrapper::Draw_Triangles(0, HEIGHTMAP_POLYGON_NUM, 0, HEIGHTMAP_VERTEX_NUM);
 				}
 
@@ -2080,11 +2162,30 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 		if (pass)	//shader was applied at least once?
  			W3DShaderManager::resetShader(st);
 
+		// TODO(vulkan): roads / 3-way-blend / scorch overlays render through W3DShaderManager's
+		// RoadShader / shoreline shaders, which bind textures via the raw fixed-function path the RHI
+		// doesn't observe -> untextured garbage. Still skipped on Vulkan until those shaders are ported
+		// the way TerrainShader2Stage was. (The dest-alpha shoreline ramp IS ported — see below.)
+		// The variable name below is a leftover from the GLES bring-up; the gate is Vulkan's now.
+		const Bool glesSkipOverlays = true;
+
 		//Draw feathered shorelines
-		renderShoreLines(&rinfo.Camera);
+		// Retro42 Vulkan: the dest-alpha shoreline ramp pass runs on Vulkan (the offscreen image
+		// has a real alpha channel; the alpha-only colour mask routes into the pipeline via the
+		// COLORWRITEENABLE honouring in BuildRhiState). During the port this pass was shown to drive
+		// the translucent shallow water in DXVK, our retail-parity reference renderer, via the
+		// GENERALSX_DBG_NOSHORELINE probe.
+		static const Bool s_dbgNoShoreline = getenv("GENERALSX_DBG_NOSHORELINE") != nullptr;
+		if ((!glesSkipOverlays || DX8Wrapper::Is_Vulkan_Retail_Water()) && !s_dbgNoShoreline)
+			renderShoreLines(&rinfo.Camera);
 
 		//Do additional pass over any tiles that have 3 textures blended together.
-		if (TheGlobalData->m_use3WayTerrainBlends)
+		// Retro42: 3-way blend tiles draw through the ST_ROAD_BASE* shaders (RoadShader2Stage), which
+		// were ported during the road port, so this overlay is no longer gated — only shorelines + scorch
+		// remain skipped. renderExtraBlendTiles clamps its pass count to 1 on the RHI (like drawRoads).
+		// DIAG (GENERALSX_DBG_NO3WAY=1): skip the 3-way blend pass to attribute blend-square artifacts.
+		static const Bool s_dbgNo3Way = getenv("GENERALSX_DBG_NO3WAY") != nullptr;
+		if (TheGlobalData->m_use3WayTerrainBlends && !s_dbgNo3Way)
 			renderExtraBlendTiles();
 
 		Int yCoordMin = m_map->getDrawOrgY();
@@ -2105,6 +2206,8 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 		m_stageTwoTexture->restore();
 
 		ShaderClass::Invalidate();
+		// Retro42: roads ARE ported (RoadShader2Stage has a per-pass RHI branch) so they're no longer part
+		// of glesSkipOverlays — render them. The remaining overlays (shorelines, scorch) stay gated.
 		if (!ShaderClass::Is_Backface_Culling_Inverted()) {
 			DX8Wrapper::Set_Material(m_vertexMaterialClass);
 			if (Scene) {
@@ -2116,7 +2219,7 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 		}
 	#endif
 	if (m_propBuffer) {
-		m_propBuffer->drawProps(rinfo);
+		if (g_dbgHideClass != 3) m_propBuffer->drawProps(rinfo);
 	}
 	#ifdef DO_SCORCH
 		DX8Wrapper::Set_Texture(0,nullptr);
@@ -2124,7 +2227,14 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 		m_stageTwoTexture->restore();
 
 		ShaderClass::Invalidate();
-		if (!ShaderClass::Is_Backface_Culling_Inverted()) {
+		// Retro42: scorch decals draw through the clean RHI-visible path (DX8VertexBufferClass /
+		// DX8IndexBufferClass static buffers, _PresetAlphaShader, Set_Texture, Draw_Triangles) — the same
+		// path the road/3-way-blend ports already use — not the raw fixed-function stage pokes. So they
+		// render correctly on the RHI; un-gate them (no glesSkipOverlays). drawScorches/updateScorches do no
+		// raw stage-state writes, and the FVF (XYZDUV1: pos+diffuse+1 UV) is handled by the ubershader.
+		// DIAG (GENERALSX_DBG_NOSCORCH=1): skip scorch decals to attribute ground artifacts.
+		static const Bool s_dbgNoScorch = getenv("GENERALSX_DBG_NOSCORCH") != nullptr;
+		if (!ShaderClass::Is_Backface_Culling_Inverted() && !s_dbgNoScorch) {
 			drawScorches();
 		}
 	#endif
@@ -2139,6 +2249,10 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 		if (TheTerrainTracksRenderObjClassSystem)
 			TheTerrainTracksRenderObjClassSystem->flush();
 
+		// Retro42: renderTerrainPass is a SECOND full-terrain redraw that blends
+		// the shroud texture over the terrain (multiplicative). It needed the camera-space texgen fix
+		// to work on the RHI (D3DTS_VIEW used to read a garbage matrix, sampling the black border and
+		// blacking out the terrain). Retail D3D8 always ran this pass too.
 		if (m_shroud && rinfo.Additional_Pass_Count())
 		{
 			rinfo.Peek_Additional_Pass(0)->Install_Materials();
@@ -2264,6 +2378,18 @@ void HeightMapRenderObjClass::renderExtraBlendTiles()
 				m_map->getExtraAlphaUVData(x,y,U,V,alpha,&flipState, &cliffState))
 			{	//this tile is inside visible region and has 3rd blend layer.
 
+				// DIAG (GENERALSX_DBG_3WAYLOG=1): dump the uv/alpha data of the first few 3-way
+				// tiles (uv span vs a base atlas cell + the corner blend weights).
+				{	static const Bool s_3wLog = getenv("GENERALSX_DBG_3WAYLOG") != nullptr;
+					static int s_3wn = 0;
+					if (s_3wLog && s_3wn < 12)
+					{	s_3wn++;
+						fprintf(stderr, "[3WAYLOG] xy=(%d,%d) U=(%.4f %.4f %.4f %.4f) V=(%.4f %.4f %.4f %.4f) a=(%d %d %d %d) flip=%d cliff=%d\n",
+							x, y, U[0],U[1],U[2],U[3], V[0],V[1],V[2],V[3],
+							(int)alpha[0],(int)alpha[1],(int)alpha[2],(int)alpha[3], (int)flipState, (int)cliffState);
+					}
+				}
+
 				Int idx = x+y*xExtent;
 
 				Real p0=data[idx]*MAP_HEIGHT_SCALE;
@@ -2379,7 +2505,13 @@ void HeightMapRenderObjClass::renderExtraBlendTiles()
 		}
 		else
 		{
-			W3DShaderManager::setTexture(0,m_stageOneTexture);
+			// Retro42 RHI: bind the REAL base atlas, not the AlphaTerrainTextureClass alias. The
+			// alias shares the base's D3D texture via Set_D3D_Base_Texture, but that sharing never
+			// propagates to the RHI handle — its RHI texture is the constructor's 8x8 throwaway, so
+			// on Vulkan the 3-way blend tiles sampled garbage and drew nothing. THIS was the hard
+			// blend-square artifact — proven during the port by disabling this pass in DXVK, the
+			// retail-parity reference renderer, which produced the identical square.
+			W3DShaderManager::setTexture(0, m_stageZeroTexture);
 			W3DShaderManager::setTexture(1,m_stageTwoTexture);	//cloud
 			W3DShaderManager::setTexture(2,m_stageThreeTexture);	//noise/lightmap
 
@@ -2401,6 +2533,12 @@ void HeightMapRenderObjClass::renderExtraBlendTiles()
  			}
 
 			Int devicePasses=W3DShaderManager::getShaderPasses(st);
+
+			// Vulkan: the RoadShader2Stage RHI path renders base + cloud + lightmap in a SINGLE pass
+			// (forced stages 1/2, see RoadShader2Stage::set), so clamp to one pass to avoid drawing
+			// the blend tiles twice. Without the lightmap stage these tiles used to pop as hard
+			// bright squares inside dark lightmap patches (the base terrain applies both noise maps).
+			devicePasses = 1;
 
 			for (Int pass=0; pass < devicePasses; pass++)
 			{

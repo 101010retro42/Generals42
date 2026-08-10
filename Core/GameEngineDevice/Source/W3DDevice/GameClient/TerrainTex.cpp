@@ -52,6 +52,7 @@
 #include "W3DDevice/GameClient/TileData.h"
 #include "Common/GlobalData.h"
 #include "WW3D2/dx8wrapper.h"
+#include "WW3D2/surfaceclass.h"   // Retro42: build atlases via SurfaceClass
 #include "d3dx8tex.h"
 
 /******************************************************************************
@@ -97,17 +98,20 @@ int TerrainTextureClass::update(WorldHeightMap *htMap)
 {
 	// D3DTexture is our texture;
 
-	IDirect3DSurface8 *surface_level;
-	D3DSURFACE_DESC surface_desc;
-	D3DLOCKED_RECT locked_rect;
-	DX8_ErrorCode(Peek_D3D_Texture()->GetSurfaceLevel(0, &surface_level));
-	DX8_ErrorCode(surface_level->GetDesc(&surface_desc));
+	// Retro42: build the atlas through SurfaceClass (a CPU buffer that uploads to the
+	// RHI texture on Unlock). Body unchanged: it indexes rows by surface_desc.Width*pixelBytes
+	// (tightly packed), matching SurfaceClass::Lock's pitch.
+	SurfaceClass* surface_level = Get_Surface_Level(0);
+	if (!surface_level) return 0;
+	SurfaceClass::SurfaceDescription surface_desc;
+	surface_level->Get_Description(surface_desc);
 	if (surface_desc.Width < TEXTURE_WIDTH) {
-		surface_level->Release();
+		REF_PTR_RELEASE(surface_level);
 		return 0;
 	}
 
-	DX8_ErrorCode(surface_level->LockRect(&locked_rect, nullptr, 0));
+	int sfPitch = 0;
+	struct { unsigned char* pBits; } locked_rect = { (unsigned char*)surface_level->Lock(&sfPitch) };
 
 	Int tilePixelExtent = TILE_PIXEL_EXTENT;
 	Int tilesPerRow = surface_desc.Width/(2*TILE_PIXEL_EXTENT+TILE_OFFSET);
@@ -117,7 +121,7 @@ int TerrainTextureClass::update(WorldHeightMap *htMap)
 	//DEBUG_ASSERTCRASH(tilesPerRow*numRows >= htMap->m_numBitmapTiles, ("Too many tiles."));
 	DEBUG_ASSERTCRASH((Int)surface_desc.Width >= tilePixelExtent*tilesPerRow, ("Bitmap too small."));
 #endif
-	if (surface_desc.Format == D3DFMT_A1R5G5B5) {
+	if (surface_desc.Format == WW3D_FORMAT_A1R5G5B5) {
 #if 0
 		UnsignedInt cellX, cellY;
 		for (cellX = 0; cellX < surface_desc.Width; cellX++) {
@@ -193,12 +197,24 @@ int TerrainTextureClass::update(WorldHeightMap *htMap)
 		}
 
 	}
-	surface_level->UnlockRect();
-	surface_level->Release();
-	DX8_ErrorCode(D3DXFilterTexture(Peek_D3D_Texture(), nullptr, 0, D3DX_FILTER_BOX));
-	if (WW3D::Get_Texture_Reduction()) {
-		Peek_D3D_Texture()->SetLOD(WW3D::Get_Texture_Reduction());
+	// DIAG (GENERALSX_DBG_DUMPATLAS=<path>): dump the composited CPU atlas (format id + raw bytes)
+	// to diff the terrain atlas between backends.
+	if (const char* out = getenv("GENERALSX_DBG_DUMPATLAS")) {
+		{   // overwrite on every update — the atlas is rebuilt after map load with generated blend tiles
+			FILE* f = fopen(out, "wb");
+			if (f) {
+				int fmt = (int)surface_desc.Format, w = (int)surface_desc.Width, hgt = (int)surface_desc.Height;
+				fwrite(&fmt, 4, 1, f); fwrite(&w, 4, 1, f); fwrite(&hgt, 4, 1, f);
+				const int bpp = (surface_desc.Format == WW3D_FORMAT_A1R5G5B5) ? 2 : 4;
+				fwrite(locked_rect.pBits, 1, (size_t)w * hgt * bpp, f);
+				fclose(f);
+				fprintf(stderr, "[DUMPATLAS] fmt=%d %dx%d bpp=%d -> %s\n", fmt, w, hgt, bpp, out);
+			}
+		}
 	}
+	surface_level->Unlock();   // uploads to the RHI texture
+	REF_PTR_RELEASE(surface_level);
+	// Vulkan-only: mips are handled by the RHI texture (TODO: wire mip generation for atlases that need it).
 	return(surface_desc.Height);
 }
 
@@ -771,19 +787,20 @@ int AlphaEdgeTextureClass::update(WorldHeightMap *htMap)
 {
 	// D3DTexture is our texture;
 
-	IDirect3DSurface8 *surface_level;
-	D3DSURFACE_DESC surface_desc;
-	D3DLOCKED_RECT locked_rect;
-	DX8_ErrorCode(Peek_D3D_Texture()->GetSurfaceLevel(0, &surface_level));
-	DX8_ErrorCode(surface_level->LockRect(&locked_rect, nullptr, 0));
-	DX8_ErrorCode(surface_level->GetDesc(&surface_desc));
+	// Retro42: build through SurfaceClass (CPU buffer, uploads on Unlock).
+	SurfaceClass* surface_level = Get_Surface_Level(0);
+	if (!surface_level) return 0;
+	SurfaceClass::SurfaceDescription surface_desc;
+	surface_level->Get_Description(surface_desc);
+	int sfPitch = 0;
+	struct { unsigned char* pBits; } locked_rect = { (unsigned char*)surface_level->Lock(&sfPitch) };
 
 	Int tilePixelExtent = TILE_PIXEL_EXTENT; // blend tiles are 1/4 tiles.
 //	Int tilesPerRow = surface_desc.Width / (tilePixelExtent+8);
 
 //	Int numRows = surface_desc.Height/(tilePixelExtent+8);
 
-	if (surface_desc.Format == D3DFMT_A8R8G8B8) {
+	if (surface_desc.Format == WW3D_FORMAT_A8R8G8B8) {
 #if 1
 #if 1
 		Int cellX, cellY;
@@ -835,9 +852,9 @@ int AlphaEdgeTextureClass::update(WorldHeightMap *htMap)
 #endif
 #endif
 	}
-	surface_level->UnlockRect();
-	surface_level->Release();
-	DX8_ErrorCode(D3DXFilterTexture(Peek_D3D_Texture(), nullptr, 0, D3DX_FILTER_BOX));
+	surface_level->Unlock();   // uploads to the RHI texture
+	REF_PTR_RELEASE(surface_level);
+	// Vulkan-only: mips handled by the RHI texture.
 	return(surface_desc.Height);
 }
 

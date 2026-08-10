@@ -1192,6 +1192,19 @@ void W3DBridgeBuffer::drawBridges(CameraClass * camera, Bool wireframe, TextureC
 		//Apply custom shroud projection shader.
 		W3DShaderManager::setTexture(0,TheTerrainRenderObject->getShroud()->getShroudTexture());
 		W3DShaderManager::setShader(W3DShaderManager::ST_SHROUD_TEXTURE, 0);
+		// Retro42: ShroudTextureShader::set() installs the camera-space texgen (TEXCOORDINDEX +
+		// TEXTURETRANSFORMFLAGS + the D3DTS_TEXTURE0 shroud-projection matrix) AFTER its own
+		// Apply_Render_State_Changes, and renderBridge() below draws via Draw_Triangles without
+		// re-applying. On D3D8 those stage states persist on the device; the RHI backend bakes texgen
+		// into the pipeline at apply time, so without a rebuild the shroud samples the bridge's own deck
+		// UVs -> a bright blob on the deck that shifts as units reveal cells elsewhere on the map. Re-set
+		// the VB to mark state dirty and rebuild the pipeline with the texgen now live. (The normal
+		// terrain shroud is unaffected: it renders through the mesh MaterialPassClass path, which always
+		// re-applies after Install_Materials.)
+		{
+			DX8Wrapper::Set_Vertex_Buffer(m_vertexBridge);
+			DX8Wrapper::Apply_Render_State_Changes();
+		}
 		for (curBridge=0; curBridge<m_numBridges; curBridge++) {
 			if (m_bridges[curBridge].isEnabled() && m_bridges[curBridge].isVisible()) {
 				//Pretend we're in wireframe so function doesn't reset the shroud texture.
