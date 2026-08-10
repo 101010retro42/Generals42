@@ -4082,10 +4082,11 @@ GameFont *ControlBar::overrideTooltipGadgetFont( GameWindow *win )
 		fontName = TheGlobalLanguageData->m_unicodeFontName;
 
 	// Scale the font size for high resolutions (Issue #183)
+	// Retro42: route through the game's one font-scaling authority (GlobalLanguage,
+	// Balanced method) instead of a local height/600 formula — mixed formulas made
+	// these labels visibly inconsistent with every other font in the UI.
 	int baseSize = 12;
-	float scaleY = TheDisplay ? ((float)TheDisplay->getHeight() / 600.0f) : 1.0f;
-	int scaledSize = (scaleY > 1.0f) ? (int)(baseSize * scaleY * 0.70f) : baseSize;
-	if (scaledSize < baseSize) scaledSize = baseSize;
+	int scaledSize = TheGlobalLanguageData ? TheGlobalLanguageData->adjustFontSize(baseSize) : baseSize;
 
 	// Get the font from the font library (scaled size, not bold)
 	GameFont *newFont = TheFontLibrary->getFont( fontName, scaledSize, FALSE );

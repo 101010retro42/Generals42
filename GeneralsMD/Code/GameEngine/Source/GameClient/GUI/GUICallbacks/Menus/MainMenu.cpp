@@ -54,6 +54,7 @@
 #include "GameClient/ShellHooks.h"
 #include "GameClient/KeyDefs.h"
 #include "GameClient/GameWindowManager.h"
+#include "GameClient/GlobalLanguage.h"
 #include "GameClient/GadgetStaticText.h"
 #include "GameClient/Mouse.h"
 #include "GameClient/WindowVideoManager.h"
@@ -474,10 +475,11 @@ static void initLabelVersion()
 			if (fallbackCreditLabel)
 			{
 				// GeneralsX @tweak BenderAI 31/03/2026 Keep fallback watermark subtle and aligned to bottom-left target placement.
+				// Retro42: route through the game's one font-scaling authority (GlobalLanguage,
+				// Balanced method) instead of a local height/600 formula — mixed formulas made
+				// these labels visibly inconsistent with every other font in the UI.
 				int baseSize = 12;
-				float scaleY = TheDisplay ? ((float)TheDisplay->getHeight() / 600.0f) : 1.0f;
-				int scaledSize = (scaleY > 1.0f) ? (int)(baseSize * scaleY * 0.70f) : baseSize;
-				if (scaledSize < baseSize) scaledSize = baseSize;
+				int scaledSize = TheGlobalLanguageData ? TheGlobalLanguageData->adjustFontSize(baseSize) : baseSize;
 				fallbackCreditLabel->winSetFont(TheWindowManager->winFindFont("Arial", scaledSize, FALSE));
 				fallbackCreditLabel->winSetEnabledTextColors(GameMakeColor(255, 220, 60, 255), GameMakeColor(0, 0, 0, 0));
 				GadgetStaticTextSetText(fallbackCreditLabel, creditText);
@@ -935,10 +937,11 @@ void MainMenuUpdate( WindowLayout *layout, void *userData )
 
 			if (updateNotifyButton)
 			{
+				// Retro42: route through the game's one font-scaling authority (GlobalLanguage,
+				// Balanced method) instead of a local height/600 formula — mixed formulas made
+				// these labels visibly inconsistent with every other font in the UI.
 				int baseSize = 10;
-				float scaleY = TheDisplay ? ((float)TheDisplay->getHeight() / 600.0f) : 1.0f;
-				int scaledSize = (scaleY > 1.0f) ? (int)(baseSize * scaleY * 0.70f) : baseSize;
-				if (scaledSize < baseSize) scaledSize = baseSize;
+				int scaledSize = TheGlobalLanguageData ? TheGlobalLanguageData->adjustFontSize(baseSize) : baseSize;
 				GameFont* font = TheWindowManager->winFindFont("Arial", scaledSize, FALSE);
 				if (font)
 					updateNotifyButton->winSetFont(font);
