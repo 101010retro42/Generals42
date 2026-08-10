@@ -790,6 +790,11 @@ Bool ActiveBody::shouldRetaliate(Object *obj)
 	if (obj->testStatus(OBJECT_STATUS_IS_USING_ABILITY)) {
 		return false;
 	}
+	// Retro42 stances: answering the call means aiGuardRetaliate -- walking off to hunt somebody
+	// else's attacker -- so it needs BOTH permissions. Avoid won't shoot and Hold won't leave.
+	if (!Stance::mayReturnFire(obj) || !Stance::mayMoveToAttack(obj)) {
+		return false;
+	}
 	return true;
 }
 

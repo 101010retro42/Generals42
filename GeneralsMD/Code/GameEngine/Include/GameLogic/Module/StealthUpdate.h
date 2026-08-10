@@ -141,6 +141,9 @@ public:
   void receiveGrant( Bool active = TRUE, UnsignedInt frames = 0 );
 
   Bool isGrantedBySpecialPower() { return getStealthUpdateModuleData()->m_grantedBySpecialPower; }
+	/// Retro42: TRUE for units that are cloaked by nature (Kell, Burton, Hijacker, Saboteur, Sentry
+	/// Drone) as opposed to conditionally/by upgrade (a Rebel's camo). Used to pick a default stance.
+	Bool isInnateStealth() const { return getStealthUpdateModuleData()->m_innateStealth; }
 	Bool isTemporaryGrant() { return m_framesGranted > 0; }
 
 protected:
