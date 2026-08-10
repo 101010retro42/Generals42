@@ -46,6 +46,7 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/GameText.h"
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/AISmartBehavior.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -533,6 +534,18 @@ StateReturnType DozerActionDoActionState::update()
 				Real percentProgressThisFrame = 100.0f / framesToBuild;
 				goalObject->setConstructionPercent( goalObject->getConstructionPercent() +
 																						percentProgressThisFrame );
+
+				// Retro42 diag (GENERALSX_BUILDLOG=1): trace construction progress per logic frame to
+				// verify wall-clock build times are unchanged by the render/logic frame rate decoupling.
+				{
+					static const Bool s_buildLog = (getenv("GENERALSX_BUILDLOG") != nullptr);
+					if (s_buildLog)
+					{
+						fprintf(stderr, "[BUILDLOG] f%d %s pct=%.2f framesToBuild=%d\n",
+							TheGameLogic->getFrame(), goalObject->getTemplate()->getName().str(),
+							goalObject->getConstructionPercent(), framesToBuild);
+					}
+				}
 
 				//
 				// every time we construct a piece of the goal object, the goal object gets a little
@@ -1461,6 +1474,9 @@ DozerAIUpdate::DozerAIUpdate( Thing *thing, const ModuleData* moduleData ) :
 
 	m_buildSubTask = DOZER_SELECT_BUILD_DOCK_LOCATION;  // irrelevant, but I want non-garbage value
 
+	m_smartFleeing = FALSE;
+	m_smartFleeNextCheck = 0;
+
 	//
 	// initialize the dozer machine to nullptr, we want to do this and create it during the update
 	// implementation because at this point we don't have the object all setup
@@ -1572,6 +1588,24 @@ UpdateSleepTime DozerAIUpdate::update()
 	// correctly create a state machine and set the default state
 	//
 	createMachines();
+
+	// Retro42 economy self-preservation: a dozer under fire crushes a small crushable attacker or
+	// runs, exactly like a supply truck -- they share CrusherLevel 2 and the same "I am a worker, not
+	// a fighter" problem. Retail dozers simply stand still and die, and until now so did ours: the
+	// flee code was wired to WorkerAIUpdate (GLA) and SupplyTruckAIUpdate only, so a dozer had no
+	// self-preservation for the stance to govern (found by the unit-type stance bench). Uses the
+	// supply truck's updateEconomyFlee rather than the worker's flee-only version, so the Engage rung
+	// gets its crush and Avoid gets a pure retreat.
+	// A build/repair task is a commitment -> never abandon it (the worker rule).
+	{
+		const Bool building = (getCurrentTask() != DOZER_TASK_INVALID);
+		if (SmartAI::updateEconomyFlee( getObject(), m_smartFleeing, m_smartFleeNextCheck, building ))
+		{
+			// Fleeing/charging this frame: skip the dozer machine, just run the base AI that carries
+			// out the move.
+			return AIUpdateInterface::update();
+		}
+	}
 
 	// set us as being to able to move with super precision off grid locations
  /*

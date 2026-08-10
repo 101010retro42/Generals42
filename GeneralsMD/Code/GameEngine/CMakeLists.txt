@@ -487,6 +487,7 @@ set(GAMEENGINE_SRC
     Include/GameLogic/SidesList.h
     Include/GameLogic/Squad.h
     Include/GameLogic/TerrainLogic.h
+    Include/GameLogic/UnitStance.h
     Include/GameLogic/TurretAI.h
     Include/GameLogic/VictoryConditions.h
     Include/GameLogic/Weapon.h
@@ -697,10 +698,12 @@ set(GAMEENGINE_SRC
     Source/GameClient/GUI/AnimateWindowManager.cpp
 #    Source/GameClient/GUI/ChallengeGenerals.cpp
     Source/GameClient/GUI/ControlBar/ControlBar.cpp
+    Source/GameClient/GUI/ControlBar/ControlBarStance.cpp
     Source/GameClient/GUI/ControlBar/ControlBarBeacon.cpp
     Source/GameClient/GUI/ControlBar/ControlBarCommand.cpp
     Source/GameClient/GUI/ControlBar/ControlBarCommandProcessing.cpp
     Source/GameClient/GUI/ControlBar/ControlBarMultiSelect.cpp
+    Source/GameClient/GUI/ControlBar/ControlBarProductionOverview.cpp
     Source/GameClient/GUI/ControlBar/ControlBarObserver.cpp
     Source/GameClient/GUI/ControlBar/ControlBarOCLTimer.cpp
     Source/GameClient/GUI/ControlBar/ControlBarPrintPositions.cpp
@@ -824,6 +827,8 @@ set(GAMEENGINE_SRC
 #    Source/GameClient/View.cpp
 #    Source/GameClient/Water.cpp
     Source/GameLogic/AI/AI.cpp
+    Source/GameLogic/AI/AISmartBehavior.cpp
+    Source/GameLogic/AI/AITargetScoring.cpp
     Source/GameLogic/AI/AIDock.cpp
     Source/GameLogic/AI/AIGroup.cpp
     Source/GameLogic/AI/AIGuard.cpp
@@ -834,6 +839,7 @@ set(GAMEENGINE_SRC
     Source/GameLogic/AI/AIStates.cpp
     Source/GameLogic/AI/AITNGuard.cpp
     Source/GameLogic/AI/Squad.cpp
+    Source/GameLogic/AI/UnitStance.cpp
     Source/GameLogic/AI/TurretAI.cpp
     Source/GameLogic/Map/PolygonTrigger.cpp
     Source/GameLogic/Map/SidesList.cpp

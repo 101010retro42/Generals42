@@ -256,6 +256,10 @@ protected:
 														// I'm between docking states, or a Stop command without help.
 
 
+	// Retro42 smart-worker scatter-flee (Phase 1) — transient scratch (not xfer'd, recomputed).
+	Bool m_smartFleeing;
+	UnsignedInt m_smartFleeNextCheck;
+
 	WorkerStateMachine *m_workerMachine;
 	// The two state machines are not in Worker's machine because I need to be able to accept
 	// Dozer like commands while acting as a Supply Truck - that's how I switch.

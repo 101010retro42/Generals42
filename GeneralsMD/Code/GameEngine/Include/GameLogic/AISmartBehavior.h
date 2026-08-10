@@ -1,0 +1,186 @@
+/*
+**	Retro42 — Smart Behavior common layer (unit-AI self-preservation chapter).
+**	See docs/unit-ai-smart-behavior-plan.md. This is the shared "read the situation, act smart"
+**	plumbing (Phase 0). It is INERT on its own — it changes no behavior until a feature (harvester
+**	flee, crush balance, retreat, ...) calls into it. North star: everything here exists to make the
+**	game more FUN; a behavior that doesn't feel fun/natural in play-test gets dropped, not polished.
+*/
+#pragma once
+#ifndef _AI_SMART_BEHAVIOR_H_
+#define _AI_SMART_BEHAVIOR_H_
+
+#include "Lib/BaseType.h"   // Bool/Real/Int/Coord3D
+#include "GameLogic/PartitionManager.h"  // PartitionFilter base for the self-harm filter
+
+class Object;
+
+namespace SmartAI
+{
+
+	// --- 0f. Config layer (menu opt-out) --------------------------------------------------------
+	// Each smart behavior is one togglable feature. Resolved as:
+	//     env override (GENERALSX_*) -> menu user-preference (TODO: wire to options) -> default.
+	// A feature ships default-OFF until a play-test approves it, then its default flips to ON in
+	// the .cpp feature table (several already have).
+	enum SmartFeature
+	{
+		FEATURE_HARVESTER_FLEE = 0,   // Phase 1
+		FEATURE_AUTO_CRUSH,           // Phase 2
+		FEATURE_CRUSH_DODGE,          // Phase 2
+		FEATURE_COMBAT_RETREAT,       // Phase 3
+		FEATURE_SMART_TARGET,         // Phase 4
+		FEATURE_SCATTER,              // Phase 4
+		// Builders are a SEPARATE switch from haulers on purpose: giving dozers self-preservation is a
+		// much more visible change to ordinary play than the harvester one (retail dozers just stand
+		// still and die), so it has to be shippable and menu-togglable on its own. Appended rather than
+		// slotted in beside FEATURE_HARVESTER_FLEE so no existing ordinal moves.
+		FEATURE_DOZER_FLEE,
+		FEATURE_COUNT
+	};
+	Bool isFeatureEnabled( SmartFeature f );
+
+	// ⚠️⚠️ ONE answer to "may a GeneralsX behaviour change act here at all", for every such change --
+	// the SmartAI features, the unit stances, the long-range standoff, guard settle-facing, and
+	// anything added later. Today it means "not in the menu background".
+	//
+	// That background is a REAL simulated map: real units, real AI, real map scripts, a scripted
+	// camera flying over a scripted battle. It is why our features reached it at all, and in it they
+	// are pure damage -- found 2026-07-28 with all three of its Chinooks, a Helix and three supply
+	// trucks abandoning their authored flight to flee the battle they exist to fly through. It is
+	// decoration; nothing in it should take its own initiative.
+	//
+	// Keep every gate calling THIS rather than testing the game mode locally, so the rule stays one
+	// rule. (Scripted units inside real missions are a separate, narrower promise: see
+	// isSelfPreservationAllowed, which treats CMD_FROM_SCRIPT as an explicit order.)
+	Bool behaviourChangesApply();
+
+	// --- 0a. Threat assessment ------------------------------------------------------------------
+	// "How much danger am I in right now?" — the single primitive reused by every self-preservation
+	// feature. Scans enemies near a position that can actually hurt `self`, sums their estimated
+	// incoming DPS (armor-aware), and classifies the situation.
+	enum ThreatLevel
+	{
+		THREAT_SAFE = 0,   // nothing that can hurt me
+		THREAT_NUISANCE,   // annoying but survivable (e.g. a couple of crushable infantry)
+		THREAT_LETHAL      // will kill me soon if I stay
+	};
+	struct ThreatInfo
+	{
+		ThreatLevel level;
+		Real        incomingDps;   // estimated enemy damage-per-second focused on `self`
+		Int         numThreats;    // # of enemies that can damage `self`
+		Bool        allCrushable;  // `self` is a crusher AND could crush every threat found
+		Coord3D     centroid;      // mean position of the threats (valid only if numThreats > 0)
+	};
+	// scanRange in world units. `atPos` is where to assess from (usually self's position, but can be
+	// a hypothetical spot, e.g. "would I be safe over there?").
+	ThreatInfo assessThreat( const Object* self, const Coord3D* atPos, Real scanRange );
+
+	// --- Phase 2. Crush balance -----------------------------------------------------------------
+	// Should `self` auto-crush `victim` (drive over it) instead of shooting? The engine already does
+	// this for AI players (wantToSquishTarget / crush-pursuit); this EXTENDS it to human players when
+	// FEATURE_AUTO_CRUSH is on. Callers have usually already checked turret; this adds the feature
+	// gate + the crushable/allowed guards. Keeps it "not too good": only real crushers vs crushable,
+	// non-garrisoned targets, and never units flagged DONT_AUTO_CRUSH_INFANTRY.
+	Bool shouldAutoCrush( Object* self, Object* victim );
+
+	// Phase 2a follow-up (play-test 2026-07-18): while an allied crusher is in the final
+	// approach/contact moment of its crush, don't AUTO-fire at the spot its hull is about to occupy —
+	// tank shells splash (PrimaryDamageRadius) and scatter vs infantry (ScatterRadiusVsInfantry), so
+	// supporting tanks were shelling their own crusher and they killed each other. Vetoes the
+	// auto-fire gate only; explicit player force-fire is still obeyed. The hold lasts just the crush
+	// moment. GENERALSX_CRUSHGUARD=0 disables; GENERALSX_CRUSHGUARD_MARGIN tunes the danger ring.
+	Bool wouldFireHitFriendlyCrusher( Object* self, Object* victim );
+
+	// Phase 4a. Self-harm avoidance for SPLASH weapons (the nuke-cannon / Aurora "don't blow up your
+	// own base" case). Would firing `self`'s current weapon centred at `targetPos` splash friendly
+	// structures/units? "Natural" numbers: any friendly STRUCTURE in the blast vetoes; friendly UNITS
+	// veto only at >= `unitThreshold` (a lone footsoldier shouldn't stop a good shot). Tunable.
+	Bool wouldSplashHitFriendlies( Object* self, const Coord3D* targetPos, Real splashRadius, Int unitThreshold );
+
+	// Splash radius of self's current weapon (0 if none / not a splasher). And the fire-time check:
+	// would firing self's current weapon AT victim splash our own base/units? The universal fire-veto
+	// (AIAttackFireWeaponState) uses this so it covers artillery/aircraft that bypass normal acquire.
+	Real splashRadiusOf( Object* self );
+	Bool wouldFireSelfHarm( Object* self, Object* victim );
+	// Position variant — for aircraft that bomb a POINT (DeliverPayload), bypassing the ground fire gate.
+	Bool wouldFireSelfHarmAtPos( Object* self, const Coord3D* pos );
+
+	// A findClosestEnemy optionalFilter that drops auto-target candidates whose blast would self-harm.
+	// Only active for a splash-weapon unit with the feature on (isActive()==false otherwise -> pass NULL
+	// so nothing changes). Constructed cheaply; the per-candidate friendly scan runs only for splashers.
+	// Applies to AUTO-acquire only -- explicit player force-fire uses a different path and is untouched.
+	class SplashSelfHarmFilter : public PartitionFilter
+	{
+	public:
+		SplashSelfHarmFilter( Object* self );
+		Bool isActive() const { return m_radius > 0.0f; }
+		virtual Bool allow( Object* candidate ) override;
+#if defined(RTS_DEBUG)
+		virtual const char* debugGetName() override { return "SplashSelfHarmFilter"; }
+#endif
+	private:
+		Object* m_self;
+		Real    m_radius;         // splash radius; 0 => inactive
+		Int     m_unitThreshold;
+	};
+
+	// Phase 2b. Crush-evade: a crushable infantry sidesteps an enemy crusher bearing down on it.
+	// "Not too good" by design: it only reacts to a crusher CLOSING on it, does a short perpendicular
+	// hop (then resumes), and then can't evade again until a cooldown expires (`evadeReadyFrame`),
+	// so a persistent tank catches it. Caller owns `evadeReadyFrame` scratch (init 0). Returns TRUE if
+	// it dodged this frame. Gated by FEATURE_CRUSH_DODGE; only touches crushable infantry.
+	Bool updateCrushEvade( Object* self, UnsignedInt& evadeReadyFrame );
+
+	// --- 0b. Self-preservation authority gate ---------------------------------------------------
+	// Guardrail #2: self-preservation may act ONLY when the unit is on its own (idle / auto-acquired
+	// / AI-controlled), NEVER when it is executing an explicit player order (or a Stand-Ground stance,
+	// once stances land). Returns TRUE when self-preservation is permitted for this unit right now.
+	Bool isSelfPreservationAllowed( const Object* self );
+
+	// --- Phase 1. Economy self-preservation (harvester flee) ------------------------------------
+	// Runs one frame of "should this economy unit flee?" for a harvester. Returns TRUE if the unit is
+	// fleeing THIS frame — the caller must then SKIP its normal harvest/dock logic and just run the
+	// base AI update (which carries out the flee move). `fleeing` + `nextCheckFrame` are per-unit
+	// persistent scratch owned by the caller (init both to FALSE / 0). Gated by FEATURE_HARVESTER_FLEE
+	// and isSelfPreservationAllowed, so it never hijacks a hand-driven harvester. Flee destination is
+	// the nearest friendly base UNLESS the route there runs through the threat, in which case it flees
+	// to open ground away from the enemy (user's rule). Deterministic (no wall-clock).
+	// `isBuilding` = committed to a build/repair task; such a unit never flees (the worker rule,
+	// extended to dozers). Harvesters pass FALSE -- hauling supplies is not a commitment.
+	Bool updateEconomyFlee( Object* self, Bool& fleeing, UnsignedInt& nextCheckFrame,
+													Bool isBuilding = FALSE );
+
+	// GLA worker variant (user's rule): a worker that is NOT building scatters in a random-ish
+	// direction AWAY from the attacker when in lethal danger — no base preference, no crush, no
+	// at-base endure (doesn't matter where it is). `isBuilding` = caller says "committed to a build
+	// order" (then it never flees). Random direction uses the synced GameLogic RNG (deterministic).
+	// Returns TRUE if fleeing this frame (caller skips its normal work + runs the base AI).
+	// `feature` picks which menu switch governs this unit. The GLA Worker is the GLA's dozer AND its
+	// harvester, so KindOf cannot answer it -- but the hat it is currently WEARING can, and its own
+	// state machine already tracks that (AS_DOZER vs AS_SUPPLY_TRUCK). Building or idle -> the dozer
+	// switch; out hauling supplies -> the harvester switch.
+	Bool updateWorkerFlee( Object* self, Bool& fleeing, UnsignedInt& nextCheckFrame, Bool isBuilding,
+												 SmartFeature feature = FEATURE_HARVESTER_FLEE );
+
+	// --- 0e. Diagnostics ------------------------------------------------------------------------
+	// GENERALSX_AILOG: per-decision trace to stderr (zero cost when unset). Use SMARTAI_LOG(...).
+	Bool logEnabled();
+
+	// GENERALSX_ACQLOG: acquisition-path census (docs/counter-battery-and-ai-range-plan.md, Part 2).
+	// Every path that hands a unit a target logs one line, so "which route does AI combat actually
+	// take" is a count rather than a guess. It matters because the vision x GuardOuterModifier radius
+	// limits only the mood/attack-move/guard/turret scans — hunt, attack-area and squad attack all
+	// search at 9999 and are not constrained by it at all. Use ACQ_LOG(...).
+	Bool acqLogEnabled();
+
+}  // namespace SmartAI
+
+// Lightweight logging macro — evaluates args only when GENERALSX_AILOG is set.
+#define SMARTAI_LOG(...) do { if (SmartAI::logEnabled()) { fprintf(stderr, "[AILOG] " __VA_ARGS__); } } while(0)
+
+// Same shape, separate switch: the acquisition census is a whole-skirmish count and would drown
+// GENERALSX_AILOG.
+#define ACQ_LOG(...) do { if (SmartAI::acqLogEnabled()) { fprintf(stderr, "[ACQ] " __VA_ARGS__); } } while(0)
+
+#endif // _AI_SMART_BEHAVIOR_H_

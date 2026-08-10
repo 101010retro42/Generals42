@@ -38,6 +38,7 @@
 #include "GameClient/FXList.h"
 #include "GameClient/InGameUI.h"
 #include "GameLogic/Locomotor.h"
+#include "GameLogic/AISmartBehavior.h"
 #include "GameLogic/Module/SmartBombTargetHomingUpdate.h"
 #include "GameLogic/Module/GenerateMinefieldBehavior.h"
 #include "GameLogic/Module/DeliverPayloadAIUpdate.h"
@@ -715,8 +716,20 @@ StateReturnType DeliveringState::update() // Kick a dude out every so often
 			pos.x += ai->getDropOffset().x;
 			pos.y += ai->getDropOffset().y;
 			pos.z += ai->getDropOffset().z;
-			owner->fireCurrentWeapon( &pos );
-			TheGameLogic->destroyObject( item );
+			// GENERALSX Phase 4a: don't drop a splash bomb on our own base/units when this run is AUTO
+			// (e.g. an Aurora retaliating at infantry next to its own airfield -> it would blow up the
+			// airfield). Skip the drop -> keep the bomb, no self-harm. Player-ordered runs are exempt.
+			Bool playerOrdered = owner->getAIUpdateInterface()
+				&& owner->getAIUpdateInterface()->getLastCommandSource() == CMD_FROM_PLAYER;
+			if( !playerOrdered && SmartAI::wouldFireSelfHarmAtPos( owner, &pos ) )
+			{
+				SMARTAI_LOG("selfharm id=%d HOLD-BOMB would-splash-allies\n", (Int)owner->getID());
+			}
+			else
+			{
+				owner->fireCurrentWeapon( &pos );
+				TheGameLogic->destroyObject( item );
+			}
 		}
 		else
 		{

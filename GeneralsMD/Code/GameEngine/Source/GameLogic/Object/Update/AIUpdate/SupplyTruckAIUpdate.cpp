@@ -33,6 +33,7 @@
 #include "Common/ThingTemplate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/AISmartBehavior.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/SupplyCenterDockUpdate.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
@@ -79,6 +80,8 @@ SupplyTruckAIUpdate::SupplyTruckAIUpdate( Thing *thing, const ModuleData* module
 	m_numberBoxes = 0;
 	m_forcePending = FALSE;
 	m_forcedBusyPending = FALSE;
+	m_smartFleeing = FALSE;
+	m_smartFleeNextCheck = 0;
 	m_supplyTruckStateMachine = newInstance(SupplyTruckStateMachine)( getObject() );
 	m_supplyTruckStateMachine->initDefaultState();
 
@@ -96,6 +99,15 @@ SupplyTruckAIUpdate::~SupplyTruckAIUpdate()
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime SupplyTruckAIUpdate::update()
 {
+	// Retro42 smart-harvester flee (Phase 1): if this harvester is in real danger and on autopilot,
+	// take over and flee — suppressing the docking machine until it's safe again. Default OFF
+	// (GENERALSX_HARVFLEE / menu). Never overrides an explicit player order.
+	if (SmartAI::updateEconomyFlee( getObject(), m_smartFleeing, m_smartFleeNextCheck ))
+	{
+		// Fleeing this frame: skip the harvest/dock state machine; just run the base AI (which carries
+		// out the flee move). Sleep like the base update wants.
+		return AIUpdateInterface::update();
+	}
 
 	StateReturnType stRet = m_supplyTruckStateMachine->updateStateMachine();
 

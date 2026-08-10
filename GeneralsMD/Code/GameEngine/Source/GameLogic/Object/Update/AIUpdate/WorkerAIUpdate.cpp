@@ -32,6 +32,7 @@
 
 #include "Common/ActionManager.h"
 #include "Common/Team.h"
+#include "GameLogic/AISmartBehavior.h"
 #include "Common/StateMachine.h"
 #include "Common/BuildAssistant.h"
 #include "Common/GameState.h"
@@ -88,6 +89,8 @@ WorkerAIUpdate::WorkerAIUpdate( Thing *thing, const ModuleData* moduleData ) :
 	// initialize the dozer machine to nullptr, we want to do this and create it during the update
 	// implementation because at this point we don't have the object all setup
 	m_isRebuild = FALSE;
+	m_smartFleeing = FALSE;
+	m_smartFleeNextCheck = 0;
 	m_dozerMachine = nullptr;
 	for( Int i = 0; i < DOZER_NUM_TASKS; i++ )
 	{
@@ -247,6 +250,25 @@ UpdateSleepTime WorkerAIUpdate::update()
 	//
 	// create all the machines if they don't yet exist
 	createMachines();
+
+	// Retro42 smart-worker scatter-flee (Phase 1): a GLA worker that is NOT building/repairing
+	// scatters away from a lethal attacker (user's rule). Default OFF (GENERALSX_HARVFLEE / menu).
+	// "Building" = in the dozer state with an active build/repair task -> that's a commitment, never flee.
+	{
+		// A GLA Worker is the GLA's dozer AND its harvester, so its KindOf flags say BOTH and cannot
+		// pick a menu switch. The job it is doing right now can, and the worker machine already
+		// tracks it: AS_DOZER covers building and idle, AS_SUPPLY_TRUCK is out hauling supplies.
+		const Bool asDozer = ( m_workerMachine != nullptr
+			&& m_workerMachine->getCurrentStateID() == AS_DOZER );
+		Bool building = ( asDozer && getCurrentTask() != DOZER_TASK_INVALID );
+		if (SmartAI::updateWorkerFlee( getObject(), m_smartFleeing, m_smartFleeNextCheck, building,
+																	 asDozer ? SmartAI::FEATURE_DOZER_FLEE
+																					 : SmartAI::FEATURE_HARVESTER_FLEE ))
+		{
+			AIUpdateInterface::update();   // run base AI (carries out the scatter move); skip the worker machine
+			return UPDATE_SLEEP_NONE;
+		}
+	}
 
 	// DO NOT set us as being to able to move with super precision off grid locations
 	// Causes workers to get stuck.  jba.

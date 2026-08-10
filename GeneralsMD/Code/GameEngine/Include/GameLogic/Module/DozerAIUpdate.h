@@ -309,6 +309,10 @@ protected:
 
 	DozerBuildSubTask m_buildSubTask;		///< for building and actually docking for the build
 
+	// Retro42 economy self-preservation — transient scratch (not xfer'd, recomputed within a second).
+	Bool m_smartFleeing;
+	UnsignedInt m_smartFleeNextCheck;
+
 private:
 
 	void createMachines();		///< create our behavior machines we need

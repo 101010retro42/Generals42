@@ -96,6 +96,7 @@ public:
 	// virtual destructor prototype provided by memory pool declaration
 
  	virtual void aiDoCommand(const AICommandParms* parms) override;
+	virtual Bool isStaticSiege() const override;
 	virtual Bool isIdle() const override;
 	virtual UpdateSleepTime update() override;
 
@@ -109,4 +110,8 @@ protected:
 
 	DeployStateTypes				m_state;
 	UnsignedInt							m_frameToWaitForDeploy;
+	// Retro42: frame at which the "I want to move, so pack up" condition first became true. The
+	// guard machine leaves its idle state constantly, and packing up on the first frame of that cost
+	// a Nuke Cannon 6.6s of animation per lap for no travel at all. Sim state, so it is xfer'd.
+	UnsignedInt							m_undeployWantedSince;
 };
