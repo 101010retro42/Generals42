@@ -108,16 +108,23 @@ KeyboardIO *SDL3Keyboard::getKeyboard(void)
 }
 
 /**
- * Get Caps Lock state (Linux stub)
- * Returns 0 (Caps Lock not active) - Windows would query keyboard driver state
- * On Linux/SDL3, we don't track Caps Lock state yet
- * GeneralsX @build fbraz 12/02/2026 Bender
+ * Get Caps Lock state.
+ *
+ * Retro42 @bugfix 09/08/2026 This used to return 0 unconditionally -- a function that lies about
+ * hardware state. SDL_GetModState() reports the LOCK state (not "is the key held"), which is what
+ * GetKeyState(VK_CAPITAL) & 0x01 gives the Windows build.
+ *
+ * What this does NOT fix, despite appearances: typing. Text entry on this port comes from SDL text
+ * input (SDL_EVENT_TEXT_INPUT -> SDL3GameEngine::forwardTextInputEvent), where the OS has already
+ * applied the keymap including Caps Lock, so typed characters were always correctly cased. The
+ * engine's own key->character translation (Keyboard::translateKey, whose default branch is the one
+ * reader of getCapsState) is unreachable from its only caller, which passes modifier keys only.
+ * So today this feeds just the KEY_STATE_CAPSLOCK seed in Keyboard::reset(). It is fixed because
+ * the next person to use it deserves the truth, not because something visible was broken.
  */
 Bool SDL3Keyboard::getCapsState(void)
 {
-	// TODO: Phase 2 - Query SDL3 keyboard modifiers for Caps Lock
-	// For now, assume Caps Lock is not active
-	return 0;
+	return (SDL_GetModState() & SDL_KMOD_CAPS) != 0;
 }
 
 /**
@@ -249,6 +256,23 @@ KeyVal SDL3Keyboard::translateScanCodeToKeyVal(unsigned char scan)
 		case SDL_SCANCODE_ESCAPE: return KEY_ESC;      // GeneralsX @bugfix BenderAI 13/02/2026 Fix key constant name
 		case SDL_SCANCODE_RETURN: return KEY_ENTER;    // GeneralsX @bugfix BenderAI 13/02/2026 Fix key constant name
 		case SDL_SCANCODE_KP_ENTER: return KEY_KPENTER;
+		// Retro42 @bugfix: numeric keypad was unmapped (KEY_NONE) — numpad control-group and
+		// camera-bookmark hotkeys silently did nothing.
+		case SDL_SCANCODE_KP_0: return KEY_KP0;
+		case SDL_SCANCODE_KP_1: return KEY_KP1;
+		case SDL_SCANCODE_KP_2: return KEY_KP2;
+		case SDL_SCANCODE_KP_3: return KEY_KP3;
+		case SDL_SCANCODE_KP_4: return KEY_KP4;
+		case SDL_SCANCODE_KP_5: return KEY_KP5;
+		case SDL_SCANCODE_KP_6: return KEY_KP6;
+		case SDL_SCANCODE_KP_7: return KEY_KP7;
+		case SDL_SCANCODE_KP_8: return KEY_KP8;
+		case SDL_SCANCODE_KP_9: return KEY_KP9;
+		case SDL_SCANCODE_KP_PERIOD: return KEY_KPDEL;
+		case SDL_SCANCODE_KP_MULTIPLY: return KEY_KPSTAR;
+		case SDL_SCANCODE_KP_MINUS: return KEY_KPMINUS;
+		case SDL_SCANCODE_KP_PLUS: return KEY_KPPLUS;
+		case SDL_SCANCODE_KP_DIVIDE: return KEY_KPSLASH;
 		case SDL_SCANCODE_SPACE: return KEY_SPACE;
 		case SDL_SCANCODE_TAB: return KEY_TAB;
 		case SDL_SCANCODE_BACKSPACE: return KEY_BACKSPACE;
@@ -324,6 +348,22 @@ KeyVal SDL3Keyboard::translateScanCodeToKeyVal(unsigned char scan)
 		case SDL_SCANCODE_Y: return KEY_Y;
 		case SDL_SCANCODE_Z: return KEY_Z;
 		
+		// Punctuation. Retro42 @bugfix: these were missing entirely, so every punctuation key
+		// reported KEY_NONE and no CommandMap binding on one could ever fire -- the engine's own
+		// KeyNames table offers all of them (KEY_SEMICOLON, KEY_COMMA, ...) and the keyboard options
+		// menu will happily let you bind one, it just never triggered.
+		case SDL_SCANCODE_MINUS: return KEY_MINUS;
+		case SDL_SCANCODE_EQUALS: return KEY_EQUAL;
+		case SDL_SCANCODE_LEFTBRACKET: return KEY_LBRACKET;
+		case SDL_SCANCODE_RIGHTBRACKET: return KEY_RBRACKET;
+		case SDL_SCANCODE_SEMICOLON: return KEY_SEMICOLON;
+		case SDL_SCANCODE_APOSTROPHE: return KEY_APOSTROPHE;
+		case SDL_SCANCODE_GRAVE: return KEY_TICK;
+		case SDL_SCANCODE_BACKSLASH: return KEY_BACKSLASH;
+		case SDL_SCANCODE_COMMA: return KEY_COMMA;
+		case SDL_SCANCODE_PERIOD: return KEY_PERIOD;
+		case SDL_SCANCODE_SLASH: return KEY_SLASH;
+
 		default:
 			// TODO: Phase 2 - Complete mapping
 			return KEY_NONE;

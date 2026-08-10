@@ -151,6 +151,7 @@ static const LookupListRec GameMessageMetaTypeNames[] =
 	{ "DIPLOMACY",																GameMessage::MSG_META_DIPLOMACY },
 	{ "PLACE_BEACON",															GameMessage::MSG_META_PLACE_BEACON },
 	{ "DELETE_BEACON",														GameMessage::MSG_META_REMOVE_BEACON },
+	{ "CYCLE_UNIT_STANCE",												GameMessage::MSG_META_CYCLE_UNIT_STANCE },
 	{ "OPTIONS",																	GameMessage::MSG_META_OPTIONS },
 	{ "INCREASE_MAX_RENDER_FPS",									GameMessage::MSG_META_INCREASE_MAX_RENDER_FPS },
 	{ "DECREASE_MAX_RENDER_FPS",									GameMessage::MSG_META_DECREASE_MAX_RENDER_FPS },
@@ -743,6 +744,21 @@ void MetaMap::generateMetaMap()
 {
 	// TheSuperHackers @info A default mapping for MSG_META_SELECT_ALL_AIRCRAFT would be useful for Generals
 	// but is not recommended, because it will cause key mapping conflicts with original game languages.
+
+	{
+		// Retro42 stances: CommandMap.ini predates the feature, so bind a default here (the player can
+		// still rebind it in the keyboard options). Semicolon deliberately: the unmodified LETTERS are
+		// all live as control-bar command-button hotkeys once a unit is selected, which is exactly when
+		// this key is used, and punctuation is untouched by both CommandMap.ini and CommandButton.ini.
+		MetaMapRec *map = getMetaMapRec(GameMessage::MSG_META_CYCLE_UNIT_STANCE);
+		if (map->m_key == MK_NONE)
+		{
+			map->m_key = MK_SEMICOLON;
+			map->m_transition = DOWN;
+			map->m_modState = NONE;
+			map->m_usableIn = COMMANDUSABLE_GAME;
+		}
+	}
 
 	{
 		// Is useful for Generals and Zero Hour.
