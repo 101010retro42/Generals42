@@ -713,7 +713,9 @@ void DX8Caps::Check_Texture_Format_Support(WW3DFormat display_format,const D3DCA
 		}
 		else {
 			WW3DFormat format=(WW3DFormat)i;
-			SupportTextureFormat[i]=SUCCEEDED(
+			// Retro42: there is no IDirect3D8 to query — assume support and let the RHI backend's
+			// format mapper reject anything it can't actually do at use time.
+			SupportTextureFormat[i]= !Direct3D ? true : SUCCEEDED(
 				Direct3D->CheckDeviceFormat(
 					caps.AdapterOrdinal,
 					caps.DeviceType,
@@ -745,7 +747,7 @@ void DX8Caps::Check_Render_To_Texture_Support(WW3DFormat display_format,const D3
 		}
 		else {
 			WW3DFormat format=(WW3DFormat)i;
-			SupportRenderToTextureFormat[i]=SUCCEEDED(
+			SupportRenderToTextureFormat[i]= !Direct3D ? true : SUCCEEDED(
 				Direct3D->CheckDeviceFormat(
 					caps.AdapterOrdinal,
 					caps.DeviceType,
@@ -788,7 +790,7 @@ void DX8Caps::Check_Depth_Stencil_Support(WW3DFormat display_format, const D3DCA
 		else
 		{
 			WW3DZFormat format=(WW3DZFormat)i;
-			SupportDepthStencilFormat[i]=SUCCEEDED
+			SupportDepthStencilFormat[i]= !Direct3D ? true : SUCCEEDED
 			(
 				Direct3D->CheckDeviceFormat
 				(

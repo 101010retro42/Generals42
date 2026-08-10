@@ -51,6 +51,12 @@
 #endif
 
 #include "dx8wrapper.h"
+#include "rhi/rhi.h"            // Retro42 — RHI integration; always on (the old GENERALSX_RHI gate is gone)
+#include "rhi_spv_embedded.h"   // build-time SPIR-V for the hand-written shaders (rhi/shaders/, embedded by cmake/embed_spv.cmake)
+#include <cstdlib>              // getenv, atoi
+#include <cstdio>               // fopen/fwrite (capture harness)
+#include <unistd.h>             // _exit (capture harness)
+#include <vector>
 // GeneralsX @build BenderAI 10/02/2026 - Need LoadLibrary/GetProcAddress/FreeLibrary for dynamic loading
 #include "module_compat.h"
 // GeneralsX @build felipebraz 16/02/2026 - Need dlerror() for dlopen() error reporting on Linux
@@ -61,6 +67,8 @@
 #ifdef _WIN32
 #include "dx8webbrowser.h"
 #endif
+#include <set>
+#include <map>
 #include "dx8fvf.h"
 #include "dx8vertexbuffer.h"
 #include "dx8indexbuffer.h"
@@ -152,65 +160,10 @@ void DX8Wrapper::Pillarbox_Cleanup()
 
 bool DX8Wrapper::Pillarbox_Setup(int gameW, int gameH)
 {
-	Pillarbox_Cleanup();
-
-	// Determine backbuffer dimensions from the active present parameters first.
-	// GeneralsX @bugfix GitHub Copilot 27/04/2026 Using native display size here can diverge from
-	// the actual DXVK backbuffer during SDL fullscreen transitions and cause zoom/crop artifacts.
-	int bbW = (int)_PresentParameters.BackBufferWidth;
-	int bbH = (int)_PresentParameters.BackBufferHeight;
-	float density = 1.0f;
-
-	if (bbW <= 0 || bbH <= 0) {
-		if (!GetWindowSize(bbW, bbH, density)) {
-			if (!GetNativeDisplaySize(bbW, bbH, density)) {
-				bbW = gameW;
-				bbH = gameH;
-				density = 1.0f;
-			}
-		}
-	}
-
-	// No pillarbox needed if backbuffer matches game resolution
-	if (bbW == gameW && bbH == gameH) return false;
-
-	// Create offscreen render target at game resolution
-	HRESULT hr = D3DDevice->CreateTexture(gameW, gameH, 1, D3DUSAGE_RENDERTARGET,
-		D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &s_offscreenTex);
-	if (FAILED(hr)) return false;
-	s_offscreenTex->GetSurfaceLevel(0, &s_offscreenSurf);
-
-	// Create dedicated depth stencil at game resolution
-	hr = D3DDevice->CreateDepthStencilSurface(gameW, gameH,
-		_PresentParameters.AutoDepthStencilFormat, D3DMULTISAMPLE_NONE, &s_depthSurf);
-	if (FAILED(hr)) {
-		s_offscreenSurf->Release(); s_offscreenSurf = nullptr;
-		s_offscreenTex->Release(); s_offscreenTex = nullptr;
-		return false;
-	}
-
-	// Cache backbuffer size and compute aspect-correct fit rect once
-	s_bbW = bbW; s_bbH = bbH;
-	s_pixelDensity = density;
-	float gameAspect = (float)gameW / (float)gameH;
-	float bbAspect = (float)bbW / (float)bbH;
-	if (bbAspect > gameAspect) {
-		s_dstW = (int)(bbH * gameAspect); s_dstH = bbH;
-		s_dstX = (bbW - s_dstW) / 2; s_dstY = 0;
-	} else {
-		s_dstW = bbW; s_dstH = (int)(bbW / gameAspect);
-		s_dstX = 0; s_dstY = (bbH - s_dstH) / 2;
-	}
-	s_pillarboxEnabled = true;
-	fprintf(stderr, "INFO: Pillarbox: game=%dx%d, backbuffer=%dx%d, present=%ux%u, windowed=%d\n",
-		gameW,
-		gameH,
-		bbW,
-		bbH,
-		_PresentParameters.BackBufferWidth,
-		_PresentParameters.BackBufferHeight,
-		IsWindowed ? 1 : 0);
-	return true;
+	// Vulkan-only: pillarboxing was a D3D8 render-target-blit trick; the Vulkan swapchain presents
+	// the backbuffer directly, so there is nothing to set up.
+	(void)gameW; (void)gameH;
+	return false;
 }
 
 void DX8Wrapper::Pillarbox_Begin()
@@ -384,6 +337,1039 @@ D3DCOLOR							DX8Wrapper::FogColor										= 0;
 
 IDirect3D8 *					DX8Wrapper::D3DInterface								= nullptr;
 IDirect3DDevice8 *			DX8Wrapper::D3DDevice									= nullptr;
+
+// Retro42: the RHI device — the engine's single rendering device (Vulkan backend). Created
+// at device init and routed to by every draw/state call below.
+static Rhi::IDevice* s_rhiDevice = nullptr;
+
+// Retro42: Vulkan-only. The engine runs the native Vulkan RHI backend exclusively; the old
+// D3D8/DXVK reference and GLES backends were retired (see docs/vulkan-only-migration.md). Vulkan is
+// the sole backend, so these are compile-time constants. Call sites are being collapsed subsystem by
+// subsystem; until then these keep the (now single-branch) forks reading correctly.
+
+#ifdef SAGE_HAS_VULKAN
+// Vulkan surface/extensions plumbed from the SDL layer (SDL3Main.cpp) — the RHI Vulkan backend TU
+// can't call SDL, so DX8Wrapper passes these through DeviceConfig at device-create.
+extern "C" const char* const* GeneralsX_Vulkan_GetInstanceExtensions(uint32_t* count);
+extern "C" uint64_t           GeneralsX_Vulkan_CreateSurface(void* instance, void* window);
+#endif
+
+// Actual window drawable size in pixels, published by the SDL layer (SDL3Main.cpp). Create_Device sizes
+// the RHI device to this so viewport scaling + screenshot capture match the real window framebuffer.
+extern "C" int TheDrawableW, TheDrawableH;
+
+// Retro42: accessor so the VB/IB/texture wrapper classes (other TUs) can own
+// RHI resources. The Vulkan backend has no IDirect3DDevice8 and owns its vertex/index/texture
+// resources through the RHI, so a non-null device here means those resources live on the RHI.
+Rhi::IDevice* DX8Wrapper::Peek_RHI_Device() { return s_rhiDevice; }
+
+// Retro42: translate the engine's render state into RHI structs.
+// Compute-only for now — stored here and not yet used to draw (3.5.3-B wires the draw).
+static Rhi::PipelineDesc  s_rhiPipe;
+static Rhi::DrawConstants s_rhiConsts;
+
+// Retro42: greyscale hint for disabled-UI cameos. Render2DClass::Render sets the D3D8 greyscale
+// via a raw DOT3 texture-combiner the ubershader can't replicate; instead it toggles this flag
+// around the draw and BuildRhiState bakes it into the pipeline (-> luminance in the generated shader).
+static bool s_grayscale = false;
+void DX8Wrapper::Set_Grayscale(bool on) { s_grayscale = on; }
+
+// Retro42 Vulkan: per-pixel water soft edge. The flat water draw toggles this around its Draw so
+// BuildRhiState sets PipelineDesc.waterDepthMode -> the ubershader applies the depth ramp per-pixel
+// (the draw passes normalized depth in the vertex normal.z), in place of the old per-vertex ramp.
+static bool s_rhiWaterDepth = false;
+void DX8Wrapper::Set_RHI_Water_Depth(bool on) { s_rhiWaterDepth = on; }
+
+// Retro42 Vulkan: soft ALPHA particles — fade sorted translucents (explosion smoke/fire/dust)
+// near depth contact instead of hard-clipping through terrain/buildings. Armed around the sorting
+// renderer's flush; the setter verifies the scene-depth snapshot is available THIS frame before
+// arming (CaptureSceneDepth is per-frame cached), and invalidates the ShaderClass CRC so pipeline
+// derivation re-runs on both edges (the fireworks lesson). Opt-in via GENERALSX_SOFTALPHA=1
+// (parked 2026-07-07: play-testing judged the visible difference too small for a default).
+static bool s_rhiSoftAlpha = false;
+void DX8Wrapper::Set_RHI_Soft_Alpha(bool on)
+{
+	static const bool s_on = getenv("GENERALSX_SOFTALPHA") != nullptr;
+	if (!s_on || !s_rhiDevice) { s_rhiSoftAlpha = false; return; }
+	if (on && !s_rhiDevice->CaptureSceneDepth()) { s_rhiSoftAlpha = false; return; }
+	if (s_rhiSoftAlpha != on) { s_rhiSoftAlpha = on; ShaderClass::Invalidate(); }
+}
+
+// Retro42 Vulkan: the retail DEST-ALPHA soft water edge, ported for real. Proven live on DXVK
+// by kill-switch probes (2026-07-03): disabling either the shoreline-tile pass or the raw
+// SRCBLEND=DESTALPHA pokes turned DXVK's translucent shallow water opaque — so retail water =
+// frame clear seeds dest alpha (minWaterOpacity via Begin_Render), shoreline tiles write the
+// per-pixel depth ramp into ALPHA (colour writes masked), the flat water blends
+// SRCBLEND=DESTALPHA / DESTBLEND=INVDESTALPHA. (The raw pokes survived ShaderClass::Apply on
+// D3D because Apply diffs against the previously-applied shader and skips unchanged blend
+// state.) On the RHI, blend and colour masks derive from ShaderClass, so the two raw-state
+// routes below carry them: Set_RHI_Dest_Alpha_Blend scopes the water draw's blend, and
+// BuildRhiState honours the raw COLORWRITEENABLE cache while the mode is on.
+// GENERALSX_WATER_SOFTEDGE=1 opts into the enhanced water-mesh per-pixel ramp instead.
+static int s_rhiDestAlphaBlend = 0; // 0=off, 1=DestAlpha/InvDestAlpha, 2=DestAlpha/One (additive)
+void DX8Wrapper::Set_RHI_Dest_Alpha_Blend(int mode) { s_rhiDestAlphaBlend = mode; }
+static bool s_rhiShorelineAlpha = false;   // TRUE only inside the shoreline ramp pass
+void DX8Wrapper::Set_RHI_Alpha_Only_Write(bool on) { s_rhiShorelineAlpha = on; }
+bool DX8Wrapper::Is_Vulkan_Retail_Water()
+{
+	static const bool s_retail = getenv("GENERALSX_WATER_SOFTEDGE") == nullptr;
+	return s_retail;   // Vulkan-only
+}
+
+// (The opt-in GENERALSX_SPARKLE water experiment was removed 2026-08 with the SPIR-V precompile
+// port: the procedural-glint approximation of the never-shipped retail sparkle art stayed off by
+// user verdict, and graphics knobs are not kept. History: git log for Set_RHI_Water_Sparkle.)
+
+// GPU vertex skinning (Retro42). The skin renderer sets the bone-index stream + palette per object;
+// the next draw(s) go onto the skinning ubershader variant (pd.skinningEnabled) reading rest-pose stream 0.
+static bool     s_rhiGpuSkin = false;
+static unsigned s_rhiBoneVB  = 0;
+static bool     s_rhiGpuSkinInstanced = false;   // Phase 2: this draw is an instanced skinned batch
+static bool     s_rhiGpuSkinVertexPull = false;  // Phase 3: this draw reads a compute-deformed output SSBO (no vertex input, no palette in the VS)
+static unsigned s_rhiInstanceCount = 1;
+void DX8Wrapper::Set_RHI_GPU_Skin(unsigned boneVBHandle) { s_rhiGpuSkin = (boneVBHandle != 0); s_rhiBoneVB = boneVBHandle; }
+void DX8Wrapper::Clear_RHI_GPU_Skin() { s_rhiGpuSkin = false; s_rhiBoneVB = 0; s_rhiGpuSkinInstanced = false; s_rhiGpuSkinVertexPull = false; s_rhiInstanceCount = 1; }
+void DX8Wrapper::Set_RHI_Bone_Palette(const float* mats, int matrixCount)
+{
+	if (s_rhiDevice && mats && matrixCount > 0) s_rhiDevice->SetBonePalette(mats, (size_t)matrixCount * 64u);
+}
+// Phase 2 (instanced): upload all instances' palettes (each 64 mat4, padded) + draw them in one call.
+void DX8Wrapper::Set_RHI_GPU_Skin_Instanced(unsigned boneVBHandle, unsigned instanceCount)
+{
+	s_rhiGpuSkin = (boneVBHandle != 0); s_rhiBoneVB = boneVBHandle;
+	s_rhiGpuSkinInstanced = (boneVBHandle != 0) && instanceCount > 0;
+	s_rhiInstanceCount = instanceCount ? instanceCount : 1;
+}
+unsigned DX8Wrapper::Set_RHI_Bone_Palettes_Instanced(const float* mats, int instanceCount)
+{
+	if (s_rhiDevice && mats && instanceCount > 0) return s_rhiDevice->SetBonePalettesInstanced(mats, (unsigned)instanceCount);
+	return 0xFFFFFFFFu;
+}
+float* DX8Wrapper::Reserve_RHI_Bone_Palettes_Instanced(int instanceCount, unsigned& baseRow)
+{
+	baseRow = 0xFFFFFFFFu;
+	if (s_rhiDevice && instanceCount > 0) return s_rhiDevice->ReserveBonePalettesInstanced((unsigned)instanceCount, baseRow);
+	return nullptr;
+}
+// Phase 3 (compute skinning): queue the deform of `restSSBO` (vertCount verts) by the just-uploaded
+// instanced palettes at `baseRow`, over `instanceCount` instances, into the per-frame output SSBO; the
+// following instanced draw goes onto the vertex-pull variant reading that output. Returns false (and stays
+// on the non-skin state) when the palette upload or the deform reservation didn't fit this frame.
+bool DX8Wrapper::Set_RHI_GPU_Skin_VertexPull(unsigned restSSBO, unsigned vertCount, unsigned instanceCount, unsigned baseRow)
+{
+	s_rhiGpuSkinVertexPull = false;
+	if (!s_rhiDevice || !restSSBO || vertCount == 0 || instanceCount == 0 || baseRow == 0xFFFFFFFFu) return false;
+	Rhi::BufferHandle rb; rb.id = restSSBO;
+	if (s_rhiDevice->ComputeSkinDispatch(rb, vertCount, instanceCount, baseRow) == 0xFFFFFFFFu) return false;
+	s_rhiGpuSkinVertexPull = true;
+	s_rhiInstanceCount = instanceCount;
+	return true;
+}
+// Retro42 Vulkan: UNIFIED TERRAIN SHADER — the retail terrain.pso semantics as a single
+// programmable draw, replacing the 4-pass fixed-function decomposition (base/blend/cloud/lightmap).
+// Retail ps.1.1 (disassembled from shaders.big): tex t0(uv0); tex t1(uv1);
+//   lrp r0, v0.a, t1, t0;  mul r0, r0, v0;  [mul r0, r0, t2(cloud); mul r0, r0, t3(lightmap)]
+// The multipass FF fallback the old port emulated is retail dead code, and its pass split broke the
+// flipped/diagonal blend cells (the hard blend-square artifact — see memory vulkan-terrain-blend-
+// artifact). One draw instead of four also cuts terrain draw count 4x.
+// GENERALSX_NOTERRAINPS=1 reverts to the old multipass emulation.
+bool DX8Wrapper::Is_Vulkan_Terrain_Unified()
+{
+	static const bool s_on = getenv("GENERALSX_NOTERRAINPS") == nullptr;
+	return s_on;   // Vulkan-only
+}
+static bool  s_rhiTerrainUnified = false;
+static float s_rhiTerrainMats[8];               // cloud (scale.xy, offset.xy) + lightmap (scale.xy, offset.xy)
+static unsigned s_rhiTerrainCloudTex = 0, s_rhiTerrainLightTex = 0;   // RHI texture handles
+static Rhi::ShaderHandle s_terrainVS{}, s_terrainPS[8] = {};          // ps variant: bit0=cloud, bit1=lightmap, bit2=single-tex alpha-blend (3-way tiles)
+static int s_rhiTerrainVariant = 0;
+static bool EnsureTerrainShaders(int variant)
+{
+	static bool failed = false;
+	if (failed || !DX8Wrapper::Peek_RHI_Device()) return false;
+	Rhi::IDevice* dev = DX8Wrapper::Peek_RHI_Device();
+	if (!s_terrainVS.id) {
+		// rhi/shaders/terrain.vert (embedded SPIR-V). Depth invariance + the exact FF transform
+		// association order are load-bearing — see that file's comments.
+		s_terrainVS = dev->CreateShader(Rhi::ShaderStage::Vertex, RhiSpv::terrain_vert, RhiSpv::terrain_vert_words * 4);
+		if (!s_terrainVS.id) { failed = true; return false; }
+	}
+	if (!s_terrainPS[variant].id) {
+		// rhi/shaders/terrain.frag, pre-specialized per variant bit set (-DTERRAIN_VARIANT=0..7).
+		static const struct { const uint32_t* w; size_t n; } kPS[8] = {
+			{ RhiSpv::terrain_v0_frag, RhiSpv::terrain_v0_frag_words },
+			{ RhiSpv::terrain_v1_frag, RhiSpv::terrain_v1_frag_words },
+			{ RhiSpv::terrain_v2_frag, RhiSpv::terrain_v2_frag_words },
+			{ RhiSpv::terrain_v3_frag, RhiSpv::terrain_v3_frag_words },
+			{ RhiSpv::terrain_v4_frag, RhiSpv::terrain_v4_frag_words },
+			{ RhiSpv::terrain_v5_frag, RhiSpv::terrain_v5_frag_words },
+			{ RhiSpv::terrain_v6_frag, RhiSpv::terrain_v6_frag_words },
+			{ RhiSpv::terrain_v7_frag, RhiSpv::terrain_v7_frag_words },
+		};
+		s_terrainPS[variant] = dev->CreateShader(Rhi::ShaderStage::Pixel, kPS[variant & 7].w, kPS[variant & 7].n * 4);
+		if (!s_terrainPS[variant].id) { failed = true; return false; }
+	}
+	return true;
+}
+void DX8Wrapper::Set_RHI_Terrain_Unified(const float* cloudScaleOffset, const float* lightScaleOffset,
+                                         TextureClass* cloudTex, TextureClass* lightTex, bool blendTile)
+{
+	s_rhiTerrainUnified = (cloudScaleOffset != nullptr) && Is_Vulkan_Terrain_Unified();
+	if (!s_rhiTerrainUnified) return;
+	memcpy(s_rhiTerrainMats,     cloudScaleOffset, 16);
+	memcpy(s_rhiTerrainMats + 4, lightScaleOffset, 16);
+	s_rhiTerrainCloudTex = cloudTex ? cloudTex->Get_RHI_Handle() : 0;
+	s_rhiTerrainLightTex = lightTex ? lightTex->Get_RHI_Handle() : 0;
+	s_rhiTerrainVariant  = (cloudTex ? 1 : 0) | (lightTex ? 2 : 0) | (blendTile ? 4 : 0);
+}
+
+// Re-arm the unified path for the 3-way extra-blend tiles (CURRENTLY UNUSED: the 3-way tiles go
+// through the fixed road-shader route instead — the unified blend variant needs its output alpha
+// reconciled with the dest-alpha water before it can be re-enabled; see the fireworks postmortem
+// in memory vulkan-terrain-blend-artifact). Kept for the lightmap-darkening revisit.
+void DX8Wrapper::Rearm_RHI_Terrain_Unified_Blend(TextureClass* cloudTex, TextureClass* lightTex)
+{
+	if (!Is_Vulkan_Terrain_Unified()) return;
+	s_rhiTerrainUnified  = true;
+	s_rhiTerrainCloudTex = cloudTex ? cloudTex->Get_RHI_Handle() : 0;
+	s_rhiTerrainLightTex = lightTex ? lightTex->Get_RHI_Handle() : 0;
+	s_rhiTerrainVariant  = (cloudTex ? 1 : 0) | (lightTex ? 2 : 0) | 4;
+}
+void DX8Wrapper::Disarm_RHI_Terrain_Unified() { s_rhiTerrainUnified = false; }
+
+// Retro42: tree wind-sway wave vectors for the ubershader (PipelineDesc.treeSway). Slot 0 = no
+// sway; slots 1..MAX_SWAY_TYPES carry swayFactor[0..]. Set per tree-draw by W3DTreeBuffer::drawTrees.
+static bool  s_treeSway = false;
+static float s_glesTreeSwayData[11][4] = {};
+void DX8Wrapper::Set_Tree_Sway(const float* waveXYZ, int count) {
+	memset(s_glesTreeSwayData, 0, sizeof(s_glesTreeSwayData));
+	if (count > 10) count = 10;
+	for (int i = 0; i < count; ++i) {
+		s_glesTreeSwayData[i+1][0] = waveXYZ[i*3+0];
+		s_glesTreeSwayData[i+1][1] = waveXYZ[i*3+1];
+		s_glesTreeSwayData[i+1][2] = waveXYZ[i*3+2];
+	}
+	s_treeSway = true;
+}
+void DX8Wrapper::Clear_Tree_Sway() { s_treeSway = false; }
+
+// Retro42: road cloud-shadow stage. Roads bind the cloud texture to stage 1 and want it modulated
+// over the road (camera-space planar projection), but the road's ShaderClass (_PresetAlphaShader) defines no
+// detail stage, so ShaderClass::Apply at draw time resets stage 1 to DISABLE — dropping the raw stage state
+// the road set() poked. This flag lets BuildRhiState inject the stage-1 cloud directly into the pipeline
+// (immune to the Apply clobber), exactly like the tree-sway flag above. Set per road draw, cleared in
+// RoadShader2Stage::reset(). The cloud texture binding and the D3DTS_TEXTURE1 matrix survive Apply on their
+// own (Apply touches neither), so only the stage op + texgen need forcing here.
+// The static lightmap (noise2) rides along as a forced stage 2 when s_roadLight is set: same planar
+// projection as the cloud minus the cloud's scroll translation, passed as a uv delta the ubershader
+// adds for texgen stages after the first (DrawConstants.texGenDelta). This is what keeps road / 3-way
+// blend-tile pixels matching the unified-terrain pass, which applies cloud AND lightmap — without it
+// the blend tiles popped as hard bright squares inside every dark lightmap patch.
+static bool s_roadCloud = false;
+static bool s_roadLight = false;
+static float s_roadLightDelta[2] = {0.0f, 0.0f};
+void DX8Wrapper::Set_Road_Noise(bool cloud, bool light, float lightDeltaU, float lightDeltaV)
+{
+	s_roadCloud = cloud;
+	s_roadLight = light;
+	s_roadLightDelta[0] = lightDeltaU;
+	s_roadLightDelta[1] = lightDeltaV;
+}
+
+// Water per-pixel shroud stage (see dx8wrapper.h + drawTrapezoidWater). Forced in BuildRhiState
+// like the road noise stages — the water's ShaderClass::Apply resets stage 1 at draw time, so raw
+// stage-state pokes alone would be clobbered.
+static bool s_waterShroud = false;
+void DX8Wrapper::Set_Water_Shroud(bool on) { s_waterShroud = on; }
+
+// Mid-frame render-target switch (render-to-texture, e.g. scene-depth capture).
+void DX8Wrapper::Set_RHI_Render_Target(TextureClass* rt)
+{
+	if (!s_rhiDevice) return;
+	Rhi::TextureHandle th; th.id = rt ? rt->Get_RHI_Handle() : 0;
+	s_rhiDevice->SetRenderTarget(th, Rhi::TextureHandle{});
+}
+
+static Rhi::BlendFactor RhiSrcBlend(int s)
+{
+	switch (s) {
+	case ShaderClass::SRCBLEND_ZERO:                return Rhi::BlendFactor::Zero;
+	case ShaderClass::SRCBLEND_ONE:                 return Rhi::BlendFactor::One;
+	case ShaderClass::SRCBLEND_SRC_ALPHA:           return Rhi::BlendFactor::SrcAlpha;
+	case ShaderClass::SRCBLEND_ONE_MINUS_SRC_ALPHA: return Rhi::BlendFactor::InvSrcAlpha;
+	} return Rhi::BlendFactor::One;
+}
+static Rhi::BlendFactor RhiDstBlend(int d)
+{
+	switch (d) {
+	case ShaderClass::DSTBLEND_ZERO:                 return Rhi::BlendFactor::Zero;
+	case ShaderClass::DSTBLEND_ONE:                  return Rhi::BlendFactor::One;
+	case ShaderClass::DSTBLEND_SRC_COLOR:            return Rhi::BlendFactor::SrcColor;
+	case ShaderClass::DSTBLEND_ONE_MINUS_SRC_COLOR:  return Rhi::BlendFactor::InvSrcColor;
+	case ShaderClass::DSTBLEND_SRC_ALPHA:            return Rhi::BlendFactor::SrcAlpha;
+	case ShaderClass::DSTBLEND_ONE_MINUS_SRC_ALPHA:  return Rhi::BlendFactor::InvSrcAlpha;
+	} return Rhi::BlendFactor::Zero;
+}
+static Rhi::CompareFunc RhiDepthFunc(int c)
+{
+	switch (c) {
+	case ShaderClass::PASS_NEVER:    return Rhi::CompareFunc::Never;
+	case ShaderClass::PASS_LESS:     return Rhi::CompareFunc::Less;
+	case ShaderClass::PASS_EQUAL:    return Rhi::CompareFunc::Equal;
+	case ShaderClass::PASS_LEQUAL:   return Rhi::CompareFunc::LEqual;
+	case ShaderClass::PASS_GREATER:  return Rhi::CompareFunc::Greater;
+	case ShaderClass::PASS_NOTEQUAL: return Rhi::CompareFunc::NotEqual;
+	case ShaderClass::PASS_GEQUAL:   return Rhi::CompareFunc::GEqual;
+	case ShaderClass::PASS_ALWAYS:   return Rhi::CompareFunc::Always;
+	} return Rhi::CompareFunc::LEqual;
+}
+
+// Retro42: map raw D3D render-state values (as cached by Set_DX8_Render_State) to RHI enums.
+// Used by the stencil-shadow bridge below — the volumetric shadow system drives the pipeline through
+// these raw states rather than ShaderClass.
+static Rhi::CompareFunc RhiCmpFromD3D(unsigned c)
+{
+	switch (c) {
+	case D3DCMP_NEVER:        return Rhi::CompareFunc::Never;
+	case D3DCMP_LESS:         return Rhi::CompareFunc::Less;
+	case D3DCMP_EQUAL:        return Rhi::CompareFunc::Equal;
+	case D3DCMP_LESSEQUAL:    return Rhi::CompareFunc::LEqual;
+	case D3DCMP_GREATER:      return Rhi::CompareFunc::Greater;
+	case D3DCMP_NOTEQUAL:     return Rhi::CompareFunc::NotEqual;
+	case D3DCMP_GREATEREQUAL: return Rhi::CompareFunc::GEqual;
+	case D3DCMP_ALWAYS:       return Rhi::CompareFunc::Always;
+	} return Rhi::CompareFunc::Always;
+}
+static Rhi::StencilOp RhiStencilOpFromD3D(unsigned o)
+{
+	switch (o) {
+	case D3DSTENCILOP_KEEP:    return Rhi::StencilOp::Keep;
+	case D3DSTENCILOP_ZERO:    return Rhi::StencilOp::Zero;
+	case D3DSTENCILOP_REPLACE: return Rhi::StencilOp::Replace;
+	case D3DSTENCILOP_INCRSAT: return Rhi::StencilOp::IncrSat;
+	case D3DSTENCILOP_DECRSAT: return Rhi::StencilOp::DecrSat;
+	case D3DSTENCILOP_INVERT:  return Rhi::StencilOp::Invert;
+	case D3DSTENCILOP_INCR:    return Rhi::StencilOp::Incr;
+	case D3DSTENCILOP_DECR:    return Rhi::StencilOp::Decr;
+	} return Rhi::StencilOp::Keep;
+}
+static Rhi::BlendFactor RhiBlendFromD3D(unsigned b)
+{
+	switch (b) {
+	case D3DBLEND_ZERO:         return Rhi::BlendFactor::Zero;
+	case D3DBLEND_ONE:          return Rhi::BlendFactor::One;
+	case D3DBLEND_SRCALPHA:     return Rhi::BlendFactor::SrcAlpha;
+	case D3DBLEND_INVSRCALPHA:  return Rhi::BlendFactor::InvSrcAlpha;
+	case D3DBLEND_SRCCOLOR:     return Rhi::BlendFactor::SrcColor;
+	case D3DBLEND_INVSRCCOLOR:  return Rhi::BlendFactor::InvSrcColor;
+	case D3DBLEND_DESTCOLOR:    return Rhi::BlendFactor::DstColor;
+	case D3DBLEND_INVDESTCOLOR: return Rhi::BlendFactor::InvDstColor;
+	case D3DBLEND_DESTALPHA:    return Rhi::BlendFactor::DstAlpha;
+	case D3DBLEND_INVDESTALPHA: return Rhi::BlendFactor::InvDstAlpha;
+	} return Rhi::BlendFactor::One;
+}
+
+static void BuildRhiState(const RenderStateStruct& rs, Rhi::PipelineDesc& pd, Rhi::DrawConstants& dc)
+{
+	const ShaderClass& sh = rs.shader;
+	pd = Rhi::PipelineDesc{};
+	dc = Rhi::DrawConstants{};
+
+	// blend & color write mask logic (W3D overrides blend modes to disable color write)
+	const int src = sh.Get_Src_Blend_Func();
+	const int dst = sh.Get_Dst_Blend_Func();
+	if (sh.Get_Color_Mask() != ShaderClass::COLOR_WRITE_ENABLE) {
+		pd.srcBlend = Rhi::BlendFactor::Zero;
+		pd.dstBlend = Rhi::BlendFactor::One;
+		pd.blendEnable = true;
+	} else {
+		pd.srcBlend = RhiSrcBlend(src);
+		pd.dstBlend = RhiDstBlend(dst);
+		pd.blendEnable = !(src == ShaderClass::SRCBLEND_ONE && dst == ShaderClass::DSTBLEND_ZERO);
+	}
+	// depth
+	pd.depthFunc  = RhiDepthFunc(sh.Get_Depth_Compare());
+	pd.depthWrite = (sh.Get_Depth_Mask() == ShaderClass::DEPTH_WRITE_ENABLE);
+	pd.depthTest  = (sh.Get_Depth_Compare() != ShaderClass::PASS_ALWAYS) || pd.depthWrite;
+	// color write (engine ignores ShaderClass color mask and always uses 0xF)
+	pd.colorWriteMask = 0xF;
+	// alpha test — mirror ShaderClass::Apply() exactly: ref 0x60 with GREATEREQUAL, but if the
+	// (final) source blend factor is INVSRCALPHA the engine flips to (0xff-0x60, LESSEQUAL).
+	// 0x60 is the engine's chosen reference that looks best with mip-mapped alpha textures.
+	pd.alphaTestEnable = (sh.Get_Alpha_Test() == ShaderClass::ALPHATEST_ENABLE);
+	if (pd.srcBlend == Rhi::BlendFactor::InvSrcAlpha) {
+		pd.alphaRef = 0xff - 0x60; pd.alphaFunc = Rhi::CompareFunc::LEqual;
+	} else {
+		pd.alphaRef = 0x60;        pd.alphaFunc = Rhi::CompareFunc::GEqual;
+	}
+	// cull (winding validated in iterate)
+	pd.cull = (sh.Get_Cull_Mode() == ShaderClass::CULL_MODE_ENABLE) ? Rhi::CullMode::Back : Rhi::CullMode::None;
+
+	// Retro42: stencil shadow VOLUMES drive the pipeline through raw Set_DX8_Render_State pokes
+	// (stencil + colour-write + cull + depth + blend) issued AFTER Set_Shader, which the ShaderClass-
+	// derived pipeline above never sees. Only the volumetric shadow passes enable stencil, so when the
+	// cached STENCILENABLE is set, pull those states from the render-state cache so the RHI backend
+	// honours them. Gated on STENCILENABLE => all normal rendering (stencil off) is byte-for-byte
+	// unchanged. (No-op on D3D8, which applies raw render states to the device directly.)
+	if (DX8Wrapper::Get_DX8_Render_State(D3DRS_STENCILENABLE)) {
+		pd.stencilEnable    = true;
+		pd.stencilFunc      = RhiCmpFromD3D(DX8Wrapper::Get_DX8_Render_State(D3DRS_STENCILFUNC));
+		pd.stencilRef       = DX8Wrapper::Get_DX8_Render_State(D3DRS_STENCILREF);
+		pd.stencilReadMask  = DX8Wrapper::Get_DX8_Render_State(D3DRS_STENCILMASK);
+		pd.stencilWriteMask = DX8Wrapper::Get_DX8_Render_State(D3DRS_STENCILWRITEMASK);
+		pd.stencilFail      = RhiStencilOpFromD3D(DX8Wrapper::Get_DX8_Render_State(D3DRS_STENCILFAIL));
+		pd.stencilDepthFail = RhiStencilOpFromD3D(DX8Wrapper::Get_DX8_Render_State(D3DRS_STENCILZFAIL));
+		pd.stencilPass      = RhiStencilOpFromD3D(DX8Wrapper::Get_DX8_Render_State(D3DRS_STENCILPASS));
+
+		// colour-write: the volume-fill passes mask colour off (COLORWRITEENABLE=0) so only stencil
+		// is written. 0x12345678 = "never written" sentinel -> leave at full.
+		const unsigned cw = DX8Wrapper::Get_DX8_Render_State(D3DRS_COLORWRITEENABLE);
+		if (cw != 0x12345678u) {
+			unsigned m = 0;
+			if (cw & D3DCOLORWRITEENABLE_RED)   m |= 1;
+			if (cw & D3DCOLORWRITEENABLE_GREEN) m |= 2;
+			if (cw & D3DCOLORWRITEENABLE_BLUE)  m |= 4;
+			if (cw & D3DCOLORWRITEENABLE_ALPHA) m |= 8;
+			pd.colorWriteMask = m;
+		}
+
+		// cull flips CW<->CCW between the front-face (incr) and back-face (decr) volume passes.
+		switch (DX8Wrapper::Get_DX8_Render_State(D3DRS_CULLMODE)) {
+		case D3DCULL_NONE: pd.cull = Rhi::CullMode::None;  break;
+		case D3DCULL_CW:   pd.cull = Rhi::CullMode::Back;  break;
+		case D3DCULL_CCW:  pd.cull = Rhi::CullMode::Front; break;
+		}
+
+		// depth: volumes test (LEQUAL) without writing; the darkening quad uses ZFUNC=ALWAYS.
+		pd.depthFunc  = RhiCmpFromD3D(DX8Wrapper::Get_DX8_Render_State(D3DRS_ZFUNC));
+		pd.depthWrite = DX8Wrapper::Get_DX8_Render_State(D3DRS_ZWRITEENABLE) != 0;
+		pd.depthTest  = true;
+
+		// blend: the darkening pass multiplies dst by src colour (DESTCOLOR/ZERO); the no-colour-write-
+		// caps volume-fill fallback also uses blend to mask colour.
+		const unsigned abe = DX8Wrapper::Get_DX8_Render_State(D3DRS_ALPHABLENDENABLE);
+		if (abe != 0x12345678u) {
+			pd.blendEnable = abe != 0;
+			if (pd.blendEnable) {
+				pd.srcBlend = RhiBlendFromD3D(DX8Wrapper::Get_DX8_Render_State(D3DRS_SRCBLEND));
+				pd.dstBlend = RhiBlendFromD3D(DX8Wrapper::Get_DX8_Render_State(D3DRS_DESTBLEND));
+			}
+		}
+	}
+
+	// Retro42 Vulkan: honor D3DRS_ZBIAS as a pipeline depth bias (negative constant factor = toward
+	// the viewer, in minimum-resolvable-depth units — the D3D8 semantic). Wired for the shoreline
+	// dest-alpha ramp: it re-draws terrain-coplanar tiles with PASS_LEQUAL and must win the depth tie
+	// (ULP-level losses left unwritten seed alpha = dark "radiating" spots in shell-map shallows).
+	{
+		const unsigned zb = DX8Wrapper::Get_DX8_Render_State(D3DRS_ZBIAS);
+		if (zb != 0 && zb != 0x12345678u) pd.depthBias = -(float)(int)zb;
+	}
+
+	// Retro42: greyscale disabled-UI cameos (set by Render2DClass::Render around the draw).
+	if (s_grayscale) pd.grayscale = true;
+
+	// Retro42 Vulkan: per-pixel water soft edge (see Set_RHI_Water_Depth). It replaced the older
+	// per-vertex depth ramp, which drawTrapezoidWater folded into the vertex alpha.
+	if (s_rhiWaterDepth) pd.waterDepthMode = true;
+
+	// Retro42 Vulkan: soft alpha particles (see Set_RHI_Soft_Alpha above).
+	if (s_rhiSoftAlpha) pd.softDepthMode = true;
+
+	// Retro42 Vulkan: retail dest-alpha soft water edge (see Set_RHI_Dest_Alpha_Blend above).
+	// DETERMINISTIC alpha-channel ownership: the frame clear seeds dest alpha (minWaterOpacity)
+	// and ONLY the shoreline ramp pass may write it — every other pipeline gets an RGB-only mask.
+	// (The previous approach honoured the raw COLORWRITEENABLE cache, but pipeline derivation is
+	// skipped on ShaderClass CRC matches, so pipelines derived while the cache held 0xF leaked
+	// alpha writes over the ramp — tide-flickering opaque water blobs on the shellmap shore.)
+	if (DX8Wrapper::Is_Vulkan_Retail_Water()) {
+		pd.colorWriteMask = s_rhiShorelineAlpha ? 0x8u : 0x7u;
+		if (s_rhiDestAlphaBlend) {
+			pd.blendEnable = true;
+			pd.srcBlend = Rhi::BlendFactor::DstAlpha;
+			pd.dstBlend = (s_rhiDestAlphaBlend == 2) ? Rhi::BlendFactor::One : Rhi::BlendFactor::InvDstAlpha;
+			// DIAG (GENERALSX_DBG_WATERALPHA=1): drop the dest term so the screen shows
+			// waterColor * destAlpha — visualizes the shoreline ramp's alpha channel through the
+			// water draw itself (brightness steps = dest-alpha steps).
+			static const bool s_dbgWaterAlpha = getenv("GENERALSX_DBG_WATERALPHA") != nullptr;
+			if (s_dbgWaterAlpha) pd.dstBlend = Rhi::BlendFactor::Zero;
+		}
+	}
+
+
+	// fog — mirror ShaderClass::Apply() exactly: fog is gated on the GLOBAL fog enable
+	// (DX8Wrapper::Get_Fog_Enable()) AND the shader's per-shader fog func. (Previously this
+	// ignored the global gate and enabled fog whenever the func wasn't DISABLE, applying
+	// garbage start/end and fogging the whole scene toward black — the L4 dimming.) Start/end
+	// are global engine state (set once via Set_Fog, stored in the cached render states);
+	// color depends on the fog func (FOG_SCALE_FRAGMENT=black, FOG_WHITE=white).
+	if (DX8Wrapper::Get_Fog_Enable()) {
+		D3DCOLOR fogColor = DX8Wrapper::Get_Fog_Color();
+		switch (sh.Get_Fog_Func()) {
+		case ShaderClass::FOG_ENABLE:         pd.fogEnable = true; break;
+		case ShaderClass::FOG_SCALE_FRAGMENT: pd.fogEnable = true; fogColor = 0; break;
+		case ShaderClass::FOG_WHITE:          pd.fogEnable = true; fogColor = 0xffffffu; break;
+		default:                              pd.fogEnable = false; break; // FOG_DISABLE
+		}
+		if (pd.fogEnable) {
+			dc.fogColor[0] = ((fogColor >> 16) & 0xff) / 255.0f; // D3DCOLOR is ARGB
+			dc.fogColor[1] = ((fogColor >> 8)  & 0xff) / 255.0f;
+			dc.fogColor[2] = ( fogColor        & 0xff) / 255.0f;
+			dc.fogColor[3] = ((fogColor >> 24) & 0xff) / 255.0f;
+			const unsigned s = DX8Wrapper::Get_DX8_Render_State(D3DRS_FOGSTART);
+			const unsigned e = DX8Wrapper::Get_DX8_Render_State(D3DRS_FOGEND);
+			dc.fogStart = *reinterpret_cast<const float*>(&s);
+			dc.fogEnd   = *reinterpret_cast<const float*>(&e);
+		}
+	}
+	// Texture stages — derive the two fixed-function stages exactly like ShaderClass::Apply()
+	// (ZH uses at most 2). Stage 0 = primary gradient x texturing; stage 1 = the post-detail
+	// color/alpha funcs. Only the color/alpha OPS+ARGS are derived; texcoord index / UV mappers
+	// stay engine-owned (VertexMaterialClass) and are NOT routed.
+	// NOTE: the derived stages feed the ubershader; subsystems that poke texture-stage state
+	// directly after Apply (Render2DClass grayscale, W3DShaderManager) would be clobbered if
+	// these were applied blindly, so those leak sites still have to migrate.
+	{
+		typedef Rhi::TexArg A; typedef Rhi::TexOp O;
+		const unsigned texOpCaps = DX8Wrapper::Get_Current_Caps()->Get_DX8_Caps().TextureOpCaps;
+		const bool textured = (sh.Get_Texturing() == ShaderClass::TEXTURING_ENABLE);
+
+		// ---- Stage 0: primary gradient ----
+		O pricOp = O::SelectArg1, priaOp = O::SelectArg1;
+		A pricA1 = A::Diffuse, pricA2 = A::Diffuse, priaA1 = A::Diffuse, priaA2 = A::Diffuse;
+		if (textured) {
+			switch (sh.Get_Primary_Gradient()) {
+			case ShaderClass::GRADIENT_DISABLE: // decal: pass the texture through
+				pricOp = O::SelectArg1; pricA1 = A::Texture; pricA2 = A::Current;
+				priaOp = O::SelectArg1; priaA1 = A::Texture; priaA2 = A::Current; break;
+			case ShaderClass::GRADIENT_ADD:
+				pricOp = (texOpCaps & D3DTEXOPCAPS_ADD) ? O::Add : O::Modulate;
+				pricA1 = A::Texture; pricA2 = A::Diffuse;
+				priaOp = O::Modulate; priaA1 = A::Texture; priaA2 = A::Diffuse; break;
+			case ShaderClass::GRADIENT_MODULATE2X:
+				pricOp = (texOpCaps & D3DTEXOPCAPS_MODULATE2X) ? O::Modulate2x : O::Modulate;
+				pricA1 = A::Texture; pricA2 = A::Diffuse;
+				priaOp = O::Modulate; priaA1 = A::Texture; priaA2 = A::Diffuse; break;
+			// GRADIENT_BUMPENVMAP / BUMPENVMAPLUMINANCE need a bump matrix that TexStageOps cannot
+			// carry yet -> fall back to MODULATE (the engine's own no-caps fallback). ZH shell map
+			// does not use bump mapping; full support is deferred.
+			case ShaderClass::GRADIENT_MODULATE:
+			default:
+				pricOp = O::Modulate; pricA1 = A::Texture; pricA2 = A::Diffuse;
+				priaOp = O::Modulate; priaA1 = A::Texture; priaA2 = A::Diffuse; break;
+			}
+		} else {
+			switch (sh.Get_Primary_Gradient()) {
+			case ShaderClass::GRADIENT_DISABLE:
+				pricOp = O::Disable; pricA1 = A::Texture; pricA2 = A::Current;
+				priaOp = O::Disable; priaA1 = A::Texture; priaA2 = A::Current; break;
+			default: // MODULATE / ADD with no texture -> just select the diffuse gradient
+				pricOp = O::SelectArg2; pricA1 = A::Texture; pricA2 = A::Diffuse;
+				priaOp = O::SelectArg2; priaA1 = A::Texture; priaA2 = A::Diffuse; break;
+			}
+		}
+		if (WW3D::Is_Coloring_Enabled()) { pricA2 = priaA2 = A::TFactor; pricOp = priaOp = O::SelectArg2; }
+		pd.stages[0].colorOp = pricOp; pd.stages[0].colorArg1 = pricA1; pd.stages[0].colorArg2 = pricA2;
+		pd.stages[0].alphaOp = priaOp; pd.stages[0].alphaArg1 = priaA1; pd.stages[0].alphaArg2 = priaA2;
+
+		// ---- Stage 1: post-detail color + alpha ----
+		O seccOp = O::Disable, secaOp = O::Disable;
+		A seccA1 = A::Texture, seccA2 = A::Current, secaA1 = A::Texture, secaA2 = A::Current;
+		if (textured) {
+			switch (sh.Get_Post_Detail_Color_Func()) {
+			case ShaderClass::DETAILCOLOR_DETAIL:      seccOp = O::SelectArg1; break;
+			case ShaderClass::DETAILCOLOR_SCALE:       seccOp = O::Modulate;   break;
+			case ShaderClass::DETAILCOLOR_INVSCALE:    seccOp = O::AddSmooth;  break;
+			case ShaderClass::DETAILCOLOR_ADD:         seccOp = O::Add;        break;
+			case ShaderClass::DETAILCOLOR_SUB:         seccOp = O::Subtract; seccA1 = A::Texture; seccA2 = A::Current; break;
+			case ShaderClass::DETAILCOLOR_SUBR:        seccOp = O::Subtract; seccA1 = A::Current; seccA2 = A::Texture; break;
+			case ShaderClass::DETAILCOLOR_BLEND:       seccOp = O::BlendTexAlpha;     break;
+			case ShaderClass::DETAILCOLOR_DETAILBLEND: seccOp = O::BlendCurrentAlpha; break;
+			default: break; // DETAILCOLOR_DISABLE
+			}
+			switch (sh.Get_Post_Detail_Alpha_Func()) {
+			case ShaderClass::DETAILALPHA_DETAIL:   secaOp = O::SelectArg1; break;
+			case ShaderClass::DETAILALPHA_SCALE:    secaOp = O::Modulate;   break;
+			case ShaderClass::DETAILALPHA_INVSCALE: secaOp = O::AddSmooth;  break;
+			default: break; // DETAILALPHA_DISABLE
+			}
+		}
+		pd.stages[1].colorOp = seccOp; pd.stages[1].colorArg1 = seccA1; pd.stages[1].colorArg2 = seccA2;
+		pd.stages[1].alphaOp = secaOp; pd.stages[1].alphaArg1 = secaA1; pd.stages[1].alphaArg2 = secaA2;
+		pd.activeStageCount = (seccOp != O::Disable || secaOp != O::Disable) ? 2 : 1;
+
+		// Retro42: honor a stage-1 texture injected directly through texture-stage state
+		// (W3DShaderManager::setShroudTex) rather than via the ShaderClass detail funcs. The shroud for
+		// trees/props is bound to stage 1 with raw D3DTSS_COLOROP=MODULATE (COLORARG1=TEXTURE,ARG2=CURRENT),
+		// which the shader-derived stage above leaves Disabled -> the stage (and shroud texture) was dropped
+		// from the pipeline, so trees rendered un-fogged on top of the shroud. When a real texture is bound
+		// to stage 1 and the shader did not itself define a detail stage, derive stage 1 from the raw stage
+		// states.
+		if (seccOp == O::Disable && secaOp == O::Disable && rs.Textures[1]) {
+			const unsigned rawCOp = DX8Wrapper::Get_DX8_Texture_Stage_State(1, D3DTSS_COLOROP);
+			if (rawCOp != 0 && rawCOp != D3DTOP_DISABLE) {
+				auto mapOp = [](unsigned d) -> O {
+					switch (d) {
+						case D3DTOP_SELECTARG1:        return O::SelectArg1;
+						case D3DTOP_SELECTARG2:        return O::SelectArg2;
+						case D3DTOP_MODULATE:          return O::Modulate;
+						case D3DTOP_MODULATE2X:        return O::Modulate2x;
+						case D3DTOP_ADD:               return O::Add;
+						case D3DTOP_ADDSIGNED:         return O::AddSigned;
+						case D3DTOP_ADDSMOOTH:         return O::AddSmooth;
+						case D3DTOP_SUBTRACT:          return O::Subtract;
+						case D3DTOP_BLENDTEXTUREALPHA: return O::BlendTexAlpha;
+						case D3DTOP_BLENDCURRENTALPHA: return O::BlendCurrentAlpha;
+						case D3DTOP_DOTPRODUCT3:       return O::Dot3;
+						default:                       return O::Modulate;
+					}
+				};
+				auto mapArg = [](unsigned d) -> A {
+					switch (d & D3DTA_SELECTMASK) {
+						case D3DTA_DIFFUSE:  return A::Diffuse;
+						case D3DTA_TEXTURE:  return A::Texture;
+						case D3DTA_TFACTOR:  return A::TFactor;
+						case D3DTA_SPECULAR: return A::Specular;
+						case D3DTA_CURRENT:
+						default:             return A::Current;
+					}
+				};
+				const unsigned rawAOp = DX8Wrapper::Get_DX8_Texture_Stage_State(1, D3DTSS_ALPHAOP);
+				pd.stages[1].colorOp   = mapOp(rawCOp);
+				pd.stages[1].colorArg1 = mapArg(DX8Wrapper::Get_DX8_Texture_Stage_State(1, D3DTSS_COLORARG1));
+				pd.stages[1].colorArg2 = mapArg(DX8Wrapper::Get_DX8_Texture_Stage_State(1, D3DTSS_COLORARG2));
+				pd.stages[1].alphaOp   = (rawAOp == 0 || rawAOp == D3DTOP_DISABLE) ? O::Disable : mapOp(rawAOp);
+				pd.stages[1].alphaArg1 = mapArg(DX8Wrapper::Get_DX8_Texture_Stage_State(1, D3DTSS_ALPHAARG1));
+				pd.stages[1].alphaArg2 = mapArg(DX8Wrapper::Get_DX8_Texture_Stage_State(1, D3DTSS_ALPHAARG2));
+				pd.activeStageCount = 2;
+			}
+		}
+	}
+
+	// Per-stage texcoord SET selection (D3DTSS_TEXCOORDINDEX). The fixed-function pipeline can route
+	// any of the FVF's texcoord sets to a stage; the terrain blend pass uses set 1 (the second tile UV)
+	// while the base pass uses set 0. The ubershader honours stages[i].texCoordIndex, so mirror the D3D
+	// stage state here. (Only the low bits select the set; the high TCI flags e.g. CAMERASPACE aren't
+	// supported and clamp to 0..3 in the shader.)
+	for (unsigned i = 0; i < 2; ++i) {
+		const unsigned tci = DX8Wrapper::Get_DX8_Texture_Stage_State(i, D3DTSS_TEXCOORDINDEX);
+		const unsigned ttf = DX8Wrapper::Get_DX8_Texture_Stage_State(i, D3DTSS_TEXTURETRANSFORMFLAGS);
+		pd.stages[i].texCoordIndex = tci & 0x7;
+		// D3DTSS_TCI_CAMERASPACEPOSITION (0x20000) -> the stage generates uv from the camera-space
+		// vertex position through the texture matrix (terrain cloud/lightmap planar projection).
+		pd.stages[i].texGenCameraSpace = (ttf != D3DTTFF_DISABLE) && ((tci & 0xFFFF0000u) == D3DTSS_TCI_CAMERASPACEPOSITION);
+	}
+
+	// Retro42: inject the road cloud-shadow as stage 1 (set by RoadShader2Stage::set, see
+	// s_roadCloud above). Forced here rather than via raw stage state because the road's ShaderClass::
+	// Apply at draw time resets stage 1 to DISABLE. The cloud texture is bound to stage 1 and its projection
+	// matrix is at D3DTS_TEXTURE1 (read by the texMatStage logic below); we only force the stage-1 op (cloud
+	// MODULATE current, keep the road alpha mask) and the camera-space texgen.
+	if (s_roadCloud && rs.Textures[1]) {
+		typedef Rhi::TexArg A; typedef Rhi::TexOp O;
+		pd.stages[0].texGenCameraSpace = false;	// road samples its own UV set 0
+		pd.stages[1].colorOp = O::Modulate; pd.stages[1].colorArg1 = A::Texture; pd.stages[1].colorArg2 = A::Current;
+		pd.stages[1].alphaOp = O::SelectArg2; pd.stages[1].alphaArg1 = A::Texture; pd.stages[1].alphaArg2 = A::Current;
+		pd.stages[1].texGenCameraSpace = true;
+		pd.activeStageCount = 2;
+		// Static lightmap (noise2) as stage 2: modulate like the cloud, sampling at the cloud's texgen
+		// uv + texGenDelta (set below with the other constants). Keeps the road/blend-tile pixels
+		// matching the base terrain, which applies BOTH noise maps (retail's road pixel shader did
+		// road * cloud * noise in one pass exactly like this).
+		if (s_roadLight && rs.Textures[2]) {
+			pd.stages[2].colorOp = O::Modulate; pd.stages[2].colorArg1 = A::Texture; pd.stages[2].colorArg2 = A::Current;
+			pd.stages[2].alphaOp = O::SelectArg2; pd.stages[2].alphaArg1 = A::Texture; pd.stages[2].alphaArg2 = A::Current;
+			pd.stages[2].texGenCameraSpace = true;
+			pd.activeStageCount = 3;
+		}
+		// (water shroud injection below is mutually exclusive with the road stages — different draws.)
+		// DIAG (GENERALSX_DBG_ROADNOISEVIS): render the road/3-way tiles' NOISE SAMPLE as raw colour so
+		// alignment with the terrain's noise (GENERALSX_TERRAINPS_DBG=6/7) can be judged by pattern
+		// continuity across tile boundaries. 1 = the stage-1 cloud sample; 2 = the stage-2 lightmap sample.
+		static const int s_dbgRoadNoiseVis = [] { const char* v = getenv("GENERALSX_DBG_ROADNOISEVIS"); return v ? atoi(v) : 0; }();
+		if (s_dbgRoadNoiseVis == 1) {
+			pd.stages[1].colorOp = O::SelectArg1;                      // cloud sample only
+			pd.stages[2].colorOp = O::Disable; pd.stages[2].alphaOp = O::Disable;
+			pd.activeStageCount = 2;
+		} else if (s_dbgRoadNoiseVis == 2 && pd.activeStageCount == 3) {
+			pd.stages[1].colorOp = O::SelectArg2;                      // passthrough current
+			pd.stages[2].colorOp = O::SelectArg1;                      // lightmap sample only
+		}
+	}
+
+	// Retro42 Vulkan: water per-pixel shroud (see Set_Water_Shroud / drawTrapezoidWater) — force
+	// stage 1 = shroud-window texture modulate with camera-space texgen (matrix at D3DTS_TEXTURE1,
+	// set by W3DShaderManager::setShroudTex(1)). Alpha keeps the water's own opacity (SelectArg2) so
+	// only the colour darkens; retail's water shader multiplied the shroud texture as t3 the same way.
+	if (s_waterShroud && rs.Textures[1]) {
+		typedef Rhi::TexArg A; typedef Rhi::TexOp O;
+		pd.stages[0].texGenCameraSpace = false;	// water samples its own scrolling UV set 0
+		pd.stages[1].colorOp = O::Modulate; pd.stages[1].colorArg1 = A::Texture; pd.stages[1].colorArg2 = A::Current;
+		pd.stages[1].alphaOp = O::SelectArg2; pd.stages[1].alphaArg1 = A::Texture; pd.stages[1].alphaArg2 = A::Current;
+		pd.stages[1].texGenCameraSpace = true;
+		pd.activeStageCount = 2;
+	}
+
+	// material + lighting — derive from VertexMaterialClass (rs.material), mirroring
+	// VertexMaterialClass::Apply(): build the D3DMATERIAL8 colours, the lighting enable (forced
+	// off while WW3D "coloring" debug-tint mode is active, exactly like the engine) and the
+	// ambient/diffuse/emissive colour sources (ColorSourceType maps 1:1 to D3DMCS_* and to our
+	// Rhi::MaterialSource enum). Specular enable comes from the SHADER's secondary gradient, not
+	// the material (mirrors ShaderClass: D3DRS_SPECULARENABLE = Get_Secondary_Gradient()!=DISABLE).
+	if (rs.material) {
+		VertexMaterialClass* m = rs.material;
+		Vector3 amb, dif, spec, emis;
+		m->Get_Ambient(&amb); m->Get_Diffuse(&dif); m->Get_Specular(&spec); m->Get_Emissive(&emis);
+		const float opacity = m->Get_Opacity();
+		dc.materialAmbient[0]=amb.X;  dc.materialAmbient[1]=amb.Y;  dc.materialAmbient[2]=amb.Z;  dc.materialAmbient[3]=1.0f;
+		dc.materialDiffuse[0]=dif.X;  dc.materialDiffuse[1]=dif.Y;  dc.materialDiffuse[2]=dif.Z;  dc.materialDiffuse[3]=opacity;
+		dc.materialSpecular[0]=spec.X; dc.materialSpecular[1]=spec.Y; dc.materialSpecular[2]=spec.Z; dc.materialSpecular[3]=1.0f;
+		dc.materialEmissive[0]=emis.X; dc.materialEmissive[1]=emis.Y; dc.materialEmissive[2]=emis.Z; dc.materialEmissive[3]=1.0f;
+		dc.materialPower = m->Get_Shininess();
+		pd.lightingEnable = WW3D::Is_Coloring_Enabled() ? false : m->Get_Lighting();
+		pd.diffuseSource  = (Rhi::MaterialSource)m->Get_Diffuse_Color_Source();
+		pd.ambientSource  = (Rhi::MaterialSource)m->Get_Ambient_Color_Source();
+		pd.emissiveSource = (Rhi::MaterialSource)m->Get_Emissive_Color_Source();
+	}
+	pd.specularEnable = (sh.Get_Secondary_Gradient() != ShaderClass::SECONDARY_GRADIENT_DISABLE);
+
+	// Fixed-function lighting — gather the enabled DIRECTIONAL lights + global ambient so the
+	// ubershader can do per-vertex N·L (mirrors what a D3D device did internally). Only relevant
+	// when lighting is enabled and the vertex has a normal; the shader guards on both.
+	if (pd.lightingEnable) {
+		const unsigned amb = DX8Wrapper::Get_DX8_Render_State(D3DRS_AMBIENT);
+		dc.globalAmbient[0] = ((amb >> 16) & 0xff) / 255.0f;   // D3DCOLOR ARGB
+		dc.globalAmbient[1] = ((amb >> 8)  & 0xff) / 255.0f;
+		dc.globalAmbient[2] = ( amb        & 0xff) / 255.0f;
+		dc.globalAmbient[3] = 1.0f;
+		unsigned lc = 0;
+		for (unsigned i = 0; i < 4 && lc < 4; ++i) {
+			if (!rs.LightEnable[i] || rs.Lights[i].Type != D3DLIGHT_DIRECTIONAL) continue;
+			const D3DLIGHT8& L = rs.Lights[i];
+			// D3DLIGHT8.Direction is the direction the light travels; N·L wants the direction TOWARD it.
+			float dx = -L.Direction.x, dy = -L.Direction.y, dz = -L.Direction.z;
+			float len = sqrtf(dx*dx + dy*dy + dz*dz); if (len < 1e-6f) len = 1.0f;
+			dc.lightDir[lc][0] = dx/len; dc.lightDir[lc][1] = dy/len; dc.lightDir[lc][2] = dz/len; dc.lightDir[lc][3] = 0.0f;
+			dc.lightDiffuse[lc][0] = L.Diffuse.r; dc.lightDiffuse[lc][1] = L.Diffuse.g;
+			dc.lightDiffuse[lc][2] = L.Diffuse.b; dc.lightDiffuse[lc][3] = L.Diffuse.a;
+			++lc;
+		}
+		pd.lightCount = lc;
+	}
+
+	// vertex format from the bound VB
+	if (rs.vertex_buffers[0]) {
+		pd.vertexLayout.fvf       = rs.vertex_buffers[0]->FVF_Info().Get_FVF();
+		pd.vertexLayout.stride[0] = rs.vertex_buffers[0]->FVF_Info().Get_FVF_Size();
+	}
+	pd.skinningEnabled = s_rhiGpuSkin && !s_rhiGpuSkinInstanced;   // Phase 1 (per-object UBO palette)
+	pd.skinningInstanced = s_rhiGpuSkinInstanced;                  // Phase 2 (texel-buffer palette, gl_InstanceIndex)
+	pd.skinningVertexPull = s_rhiGpuSkinVertexPull;               // Phase 3 (compute-deformed output SSBO, no vertex input)
+	pd.topology = Rhi::Topology::TriangleList;
+
+	// constants — transforms (transpose convention validated in iterate; material extracted later)
+	// Read transforms directly from D3D to capture any immediate-mode hacks (e.g. ZBias
+	// modifying the projection matrix directly on the device).
+	{
+		// Retro42: no D3D device to query — use the engine's cached transforms. These are
+		// the SAME (transposed/D3D-layout) matrices the device would hold: render_state.world/view
+		// (set transposed by Set_Transform) and the ProjectionMatrix member. The shader's
+		// uProj*uView*uWorld*aPos (GL column-major reads them transposed) reproduces D3D's pos*W*V*P.
+		memcpy(dc.world, &rs.world,                      sizeof(dc.world));
+		memcpy(dc.view,  &rs.view,                       sizeof(dc.view));
+		memcpy(dc.proj,  &DX8Wrapper::Peek_Projection_Matrix(), sizeof(dc.proj));
+		// Texture-transform matrix for camera-space texgen (terrain cloud/lightmap, shroud). setShroudTex
+		// (and the cloud setup) put the matrix at D3DTS_TEXTURE0+stage, so read it from whichever stage
+		// actually uses texgen — terrain's shroud is on stage 0 (D3DTS_TEXTURE0) but the tree shroud is on
+		// stage 1 (setShroudTex(1) -> D3DTS_TEXTURE1). The shader has one shared texgen matrix/vGenTexCoord,
+		// matching at most one texgen stage per draw. Stored RAW like world/view (the GL column-major read
+		// yields the transpose the column-vector shader needs). Harmless when no stage uses texgen.
+		unsigned texMatStage = 0;
+		for (unsigned i = 0; i < 2; ++i) { if (pd.stages[i].texGenCameraSpace) { texMatStage = i; break; } }
+		memcpy(dc.texMatrix, &DX8Wrapper::Get_DX8_Transform_Cached((D3DTRANSFORMSTATETYPE)(D3DTS_TEXTURE0 + texMatStage)), sizeof(dc.texMatrix));
+		// Road/3-way-blend lightmap stage: uv offset from the cloud projection to the (unscrolled)
+		// lightmap projection, consumed by texgen stages after the matrix owner (see rhi.h). Written
+		// unconditionally — dc is the persistent s_rhiConsts, so a stale delta would otherwise leak
+		// into later multi-texgen draws.
+		dc.texGenDelta[0] = s_roadLight ? s_roadLightDelta[0] : 0.0f;
+		dc.texGenDelta[1] = s_roadLight ? s_roadLightDelta[1] : 0.0f;
+		if (getenv("GENERALSX_DBG_NOISEMAT") && (pd.stages[0].texGenCameraSpace || pd.stages[1].texGenCameraSpace)) {
+			static int s_nmn = 0;
+			if (s_nmn++ < 2) fprintf(stderr, "[NOISEMAT ff] %.5f %.5f %.5f %.5f | %.5f %.5f %.5f %.5f | %.5f %.5f %.5f %.5f | %.5f %.5f %.5f %.5f\n",
+				dc.texMatrix[0],dc.texMatrix[1],dc.texMatrix[2],dc.texMatrix[3],dc.texMatrix[4],dc.texMatrix[5],dc.texMatrix[6],dc.texMatrix[7],
+				dc.texMatrix[8],dc.texMatrix[9],dc.texMatrix[10],dc.texMatrix[11],dc.texMatrix[12],dc.texMatrix[13],dc.texMatrix[14],dc.texMatrix[15]);
+			// road/3-way noise draws: dump the texgen matrix + delta a few times (these are the draws
+			// under investigation for the cloud "teeth"; the 2-print cap above is spent on the first
+			// texgen draws of the process, usually the shroud).
+			static int s_nmr = 0;
+			if (s_roadCloud && s_nmr++ < 4) fprintf(stderr, "[NOISEMAT road] light=%d delta=(%.5f %.5f) M= %.6f %.6f %.6f %.6f | %.6f %.6f %.6f %.6f | %.6f %.6f %.6f %.6f | %.6f %.6f %.6f %.6f\n",
+				(int)s_roadLight, dc.texGenDelta[0], dc.texGenDelta[1],
+				dc.texMatrix[0],dc.texMatrix[1],dc.texMatrix[2],dc.texMatrix[3],dc.texMatrix[4],dc.texMatrix[5],dc.texMatrix[6],dc.texMatrix[7],
+				dc.texMatrix[8],dc.texMatrix[9],dc.texMatrix[10],dc.texMatrix[11],dc.texMatrix[12],dc.texMatrix[13],dc.texMatrix[14],dc.texMatrix[15]);
+		}
+		// Tree wind sway (replaces Trees.vso). W3DTreeBuffer::drawTrees sets the wave vectors for the
+		// duration of the tree draw; the ubershader displaces each vertex by treeSway[swayType].
+		if (s_treeSway) {
+			pd.treeSway = true;
+			memcpy(dc.treeSway, s_glesTreeSwayData, sizeof(dc.treeSway));
+		}
+	}
+}
+
+// Retro42: return a cached RHI sampler that carries the wrap mode the engine cached for this
+// texture stage (D3DTSS_ADDRESSU/V), for the backend to apply when it binds the texture. Samplers
+// are created once per address combo and never freed (a handful of combos for the app lifetime).
+static Rhi::SamplerHandle RhiWrapSamplerForStage(unsigned stage)
+{
+	auto mapAddr = [](unsigned d3d) -> Rhi::AddressMode {
+		switch (d3d) {
+			case D3DTADDRESS_CLAMP:
+			case D3DTADDRESS_BORDER:     return Rhi::AddressMode::Clamp;
+			case D3DTADDRESS_MIRROR:
+			case D3DTADDRESS_MIRRORONCE: return Rhi::AddressMode::Mirror;
+			case D3DTADDRESS_WRAP:
+			default:                     return Rhi::AddressMode::Wrap;  // includes the unset 0x12345678 sentinel
+		}
+	};
+	Rhi::AddressMode u = mapAddr(DX8Wrapper::Get_DX8_Texture_Stage_State(stage, D3DTSS_ADDRESSU));
+	Rhi::AddressMode v = mapAddr(DX8Wrapper::Get_DX8_Texture_Stage_State(stage, D3DTSS_ADDRESSV));
+	// Honor D3DTSS_MIPFILTER=NONE (no mip sampling). Only an explicit NONE disables mips; the unset sentinel
+	// and POINT/LINEAR keep mips on. The projected shadow decals (shadow.tga) set NONE — without this the
+	// Vulkan sampler mip-blurs the soft shadow blob into long black streaks when minified on slopes.
+	unsigned mipf = DX8Wrapper::Get_DX8_Texture_Stage_State(stage, D3DTSS_MIPFILTER);
+	bool mipmap = (mipf != D3DTEXF_NONE);
+
+	unsigned key = ((unsigned)u << 4) | (unsigned)v | (mipmap ? 0x100u : 0u);
+	static std::map<unsigned, Rhi::SamplerHandle> s_cache;
+	auto it = s_cache.find(key);
+	if (it != s_cache.end()) return it->second;
+	Rhi::SamplerDesc sd; sd.addrU = u; sd.addrV = v; sd.addrW = u; sd.mipmap = mipmap;
+	Rhi::SamplerHandle sh = s_rhiDevice->CreateSampler(sd);
+	s_cache[key] = sh;
+	return sh;
+}
+
+// Retro42: issue one DX8 draw through the RHI instead of calling
+// DrawIndexedPrimitive directly. Uses the s_rhiPipe/s_rhiConsts computed in
+// Apply_Render_State_Changes and "adopts" the engine's current D3D buffers/textures
+// (Option 2). Per-draw pipeline create + adopt + cleanup — churny but transitional.
+static void DrawViaRhi(const RenderStateStruct& rs, unsigned primitive_type,
+                       unsigned short start_index, unsigned short polygon_count,
+                       unsigned short min_vertex_index, unsigned short vertex_count)
+{
+	// Vulkan-only: the buffers are RHI-owned (no D3D8 object); use the stored handle directly.
+	DX8VertexBufferClass* vbClass = static_cast<DX8VertexBufferClass*>(rs.vertex_buffers[0]);
+	DX8IndexBufferClass*  ibClass = static_cast<DX8IndexBufferClass*>(rs.index_buffer);
+	if (!vbClass || !ibClass) return;
+
+	Rhi::Topology topo = (primitive_type == D3DPT_TRIANGLESTRIP) ? Rhi::Topology::TriangleStrip
+	                   : (primitive_type == D3DPT_LINELIST)      ? Rhi::Topology::LineList
+	                                                             : Rhi::Topology::TriangleList;
+	s_rhiPipe.topology = topo;
+	// GENERALSX_SHADOWLOG=1: dump the resolved state of every unique stencil-enabled draw (the shadow-volume
+	// fill pass should have colorWriteMask=0 or a ZERO/ONE blend so it's invisible; a visible black volume =
+	// that state not reaching the pipeline). Deduped by state key.
+	{
+		static const bool s_shadowLog = getenv("GENERALSX_SHADOWLOG") != nullptr;
+		if (s_shadowLog && (s_rhiPipe.stencilEnable || DX8Wrapper::Get_DX8_Render_State(D3DRS_STENCILENABLE))) {
+			static std::set<uint64_t> seen;
+			uint64_t k = ((uint64_t)s_rhiPipe.colorWriteMask) ^ ((uint64_t)s_rhiPipe.blendEnable<<8)
+			           ^ ((uint64_t)(int)s_rhiPipe.srcBlend<<16) ^ ((uint64_t)(int)s_rhiPipe.dstBlend<<24)
+			           ^ ((uint64_t)(int)s_rhiPipe.stencilFunc<<32) ^ ((uint64_t)(int)s_rhiPipe.stencilPass<<40);
+			if (seen.insert(k).second) {
+				StringClass nm = rs.Textures[0] ? rs.Textures[0]->Get_Texture_Name() : StringClass("(none)");
+				fprintf(stderr, "[SHADOWLOG] stencilEn=%d cwMask=0x%X blendEn=%d src=%d dst=%d stFunc=%d stPass=%d stRef=0x%X verts=%u tex='%s'\n",
+					s_rhiPipe.stencilEnable, s_rhiPipe.colorWriteMask, s_rhiPipe.blendEnable,
+					(int)s_rhiPipe.srcBlend, (int)s_rhiPipe.dstBlend, (int)s_rhiPipe.stencilFunc,
+					(int)s_rhiPipe.stencilPass, s_rhiPipe.stencilRef, (unsigned)vertex_count,
+					nm.Peek_Buffer());
+			}
+		}
+	}
+	unsigned index_count = (topo == Rhi::Topology::TriangleStrip) ? (unsigned)(polygon_count + 2)
+	                     : (topo == Rhi::Topology::LineList)       ? (unsigned)(polygon_count * 2)
+	                                                              : (unsigned)(polygon_count * 3);
+
+	// Unified terrain (see Set_RHI_Terrain_Unified): swap the terrain-tile draws onto the retail
+	// terrain.pso equivalent. Injected here (not in BuildRhiState) because the enable happens in
+	// the shader manager's set(), after BuildRhiState already derived s_rhiPipe.
+	const bool terrainDraw = s_rhiTerrainUnified && EnsureTerrainShaders(s_rhiTerrainVariant);
+	const Rhi::ShaderHandle savedVS = s_rhiPipe.vs, savedPS = s_rhiPipe.ps;
+	if (terrainDraw) { s_rhiPipe.vs = s_terrainVS; s_rhiPipe.ps = s_terrainPS[s_rhiTerrainVariant]; }
+	Rhi::PipelineHandle ph  = s_rhiDevice->CreatePipeline(s_rhiPipe);
+	if (terrainDraw) { s_rhiPipe.vs = savedVS; s_rhiPipe.ps = savedPS; }
+	// Soft alpha particles: the ubershader variant samples the scene-depth snapshot at slot 7.
+	if (s_rhiSoftAlpha)
+		s_rhiDevice->SetTexture(7, Rhi::TextureHandle{ Rhi::kSceneDepthTextureId }, Rhi::SamplerHandle{});
+	Rhi::BufferHandle vbh, ibh;
+	vbh.id = vbClass->Get_RHI_Handle();
+	ibh.id = ibClass->Get_RHI_Handle();
+
+	s_rhiDevice->SetPipeline(ph);
+	s_rhiDevice->SetVertexBuffer(0, vbh, 0);
+	// GPU skinning: bind the per-vertex bone-index stream at binding 1 (the VS reads location 8 from it).
+	if (s_rhiGpuSkin && s_rhiBoneVB) { Rhi::BufferHandle bh; bh.id = s_rhiBoneVB; s_rhiDevice->SetVertexBuffer(1, bh, 0); }
+	s_rhiDevice->SetIndexBuffer(ibh, Rhi::IndexType::U16);
+
+	// Textures: RHI-owned — bind the stored handle directly every draw (the engine's D3D sampler/filter
+	// state is baked into the pipeline; the backend sets sane default params).
+	{
+		// DIAG (GENERALSX_DRAWLOG=1): one line per unique stage-0 texture name + FVF, deduped, so we can
+		// see WHICH textures the 2D UI path is drawing without per-frame spam.
+		static const bool s_drawLog = getenv("GENERALSX_DRAWLOG") != nullptr;
+		if (s_drawLog) {
+			static std::set<unsigned> seen;
+			unsigned h0 = rs.Textures[0] ? rs.Textures[0]->Get_RHI_Handle() : 0;
+			if (seen.insert(h0).second) {
+				StringClass nm = rs.Textures[0] ? rs.Textures[0]->Get_Texture_Name() : StringClass("(none)");
+				fprintf(stderr, "[DRAWLOG] tex#%u fvf=0x%X verts=%u '%s'\n",
+					h0, (unsigned)s_rhiPipe.vertexLayout.fvf, (unsigned)vertex_count, nm.Peek_Buffer());
+			}
+		}
+		for (unsigned i = 0; i < s_rhiPipe.activeStageCount && i < 8; ++i) {
+			Rhi::TextureHandle th; th.id = rs.Textures[i] ? rs.Textures[i]->Get_RHI_Handle() : 0;
+			// Honor the engine's per-stage D3D address mode (WRAP by default; CLAMP for atlases like the
+			// terrain texture/shroud) + mip filter (NONE for shadow decals). The backend applies this to
+			// the texture object so tiling/scrolling surfaces (water) wrap instead of clamping to the edge.
+			s_rhiDevice->SetTexture(i, th, RhiWrapSamplerForStage(i));
+		}
+		// Unbind units above the active stage count so a previous draw's textures/samplers don't leak
+		// into this pipeline (stale/deleted bindings -> undefined sampling on strict drivers).
+		for (unsigned i = s_rhiPipe.activeStageCount; i < 8; ++i)
+			s_rhiDevice->SetTexture(i, Rhi::TextureHandle{}, Rhi::SamplerHandle{});
+	}
+	s_rhiDevice->SetConstants(s_rhiConsts);
+	// Unified terrain: bind cloud/lightmap at slots 1/2 (the FF-derived activeStageCount is 1, so
+	// the loops above bound only the atlas and reset slots 1+ to the dummy) and hand the two noise
+	// texgen matrices to the vertex stage. Wrap+mips sampler — the retail noise stages use WRAP.
+	if (terrainDraw) {
+		Rhi::TextureHandle cth; cth.id = s_rhiTerrainCloudTex;
+		Rhi::TextureHandle lth; lth.id = s_rhiTerrainLightTex;
+		if (cth.id) s_rhiDevice->SetTexture(1, cth, RhiWrapSamplerForStage(2));
+		if (lth.id) s_rhiDevice->SetTexture(2, lth, RhiWrapSamplerForStage(2));
+		s_rhiDevice->SetUserConstants(Rhi::ShaderStage::Vertex, s_rhiTerrainMats, sizeof(s_rhiTerrainMats));
+	}
+
+	if (s_rhiGpuSkinInstanced || s_rhiGpuSkinVertexPull)   // Phase 2/3: one instanced draw for all instances of this model
+		s_rhiDevice->DrawIndexedInstanced(index_count, s_rhiInstanceCount,
+		                                  (unsigned)(start_index + rs.iba_offset), (int)(rs.index_base_offset + rs.vba_offset));
+	else
+		s_rhiDevice->DrawIndexed(index_count, (unsigned)(start_index + rs.iba_offset), (int)(rs.index_base_offset + rs.vba_offset),
+		                         (unsigned)min_vertex_index, (unsigned)vertex_count);
+
+	// VB/IB/textures are RHI-owned by the engine buffer/texture classes (freed in their dtors);
+	// nothing transient to destroy here. Only the per-draw pipeline handle is ours.
+	s_rhiDevice->Destroy(ph);
+
+}
+
+// Retro42 Vulkan: SOFT particles — the instanced additive billboards fade where they approach the
+// geometry behind them (sampling the CaptureSceneDepth snapshot) instead of hard-clipping through
+// terrain/buildings. Hand-written programmable pair: the vertex stage is the fixed-function
+// generator's particle expansion (see the golden dump) plus a view-space-depth varying; the fragment
+// stage linearizes the scene depth via the projection terms (D3D _33/_43) and scales the additive
+// colour by the depth gap. GENERALSX_NOSOFTPART reverts; GENERALSX_SOFTPART_DIST = fade distance in
+// world units (default 4).
+static Rhi::ShaderHandle s_softPartVS{}, s_softPartPS{};
+static bool EnsureSoftParticleShaders()
+{
+	if (s_softPartVS.id && s_softPartPS.id) return true;
+	static bool failed = false;
+	if (failed || !DX8Wrapper::Peek_RHI_Device()) return false;
+	// rhi/shaders/softpart.{vert,frag} (embedded SPIR-V). The fade distance is the fixed
+	// kSoftDist = 4.0 in the FS (the GENERALSX_SOFTPART_DIST/_DBG knobs were removed).
+	Rhi::IDevice* dev = DX8Wrapper::Peek_RHI_Device();
+	s_softPartVS = dev->CreateShader(Rhi::ShaderStage::Vertex, RhiSpv::softpart_vert, RhiSpv::softpart_vert_words * 4);
+	s_softPartPS = dev->CreateShader(Rhi::ShaderStage::Pixel, RhiSpv::softpart_frag, RhiSpv::softpart_frag_words * 4);
+	if (!s_softPartVS.id || !s_softPartPS.id) { failed = true; return false; }
+	return true;
+}
+
+// Retro42 Vulkan: instanced particle billboards. The caller (PointGroupClass::Render) has set the
+// particle ShaderClass/Texture/Material + identity world/view transforms; we build the pipeline from
+// that (via Apply_Render_State_Changes -> s_rhiPipe/s_rhiConsts) but override it into particle-instancing
+// mode with a per-instance vertex layout, then hand the contiguous instance array to the backend which
+// streams it through its per-frame ring and GPU-expands one quad per instance. Vulkan-only.
+void DX8Wrapper::Draw_Particles_Instanced(const void* instanceData, unsigned instanceStride, unsigned instanceCount)
+{
+	if (!s_rhiDevice || !instanceData || instanceCount == 0) return;
+	Apply_Render_State_Changes();   // resolve the particle shader/texture/transforms into s_rhiPipe/s_rhiConsts
+
+	// Soft particles: snapshot the scene depth (once per frame) and swap onto the depth-fading
+	// programmable pair. Falls back to the generator's hard-edged particle shader if unavailable.
+	static const bool s_noSoft = getenv("GENERALSX_NOSOFTPART") != nullptr;
+	const bool soft = !s_noSoft && s_rhiDevice->CaptureSceneDepth() && EnsureSoftParticleShaders();
+
+	Rhi::PipelineDesc pd = s_rhiPipe;
+	pd.topology = Rhi::Topology::TriangleList;
+	pd.particleInstanced = true;
+	pd.cull = Rhi::CullMode::None;                 // particles are double-sided
+	if (soft) { pd.vs = s_softPartVS; pd.ps = s_softPartPS; }
+	Rhi::VertexLayout vl{};
+	vl.attrs[0] = { 0, Rhi::Format::Float3, 0,  0 };   // center (view space)
+	vl.attrs[1] = { 1, Rhi::Format::Float2, 12, 0 };   // size, angle
+	vl.attrs[2] = { 2, Rhi::Format::BGRA8,  20, 0 };   // D3DCOLOR
+	vl.attrs[3] = { 3, Rhi::Format::Float3, 24, 0 };   // frame UV offset.xy + scale.z
+	vl.count = 4; vl.stride[0] = instanceStride; vl.instanced[0] = true;
+	pd.vertexLayout = vl;
+
+	Rhi::PipelineHandle ph = s_rhiDevice->CreatePipeline(pd);
+	s_rhiDevice->SetPipeline(ph);
+	for (unsigned i = 0; i < pd.activeStageCount && i < 8; ++i) {
+		Rhi::TextureHandle th; th.id = render_state.Textures[i] ? render_state.Textures[i]->Get_RHI_Handle() : 0;
+		s_rhiDevice->SetTexture(i, th, RhiWrapSamplerForStage(i));
+	}
+	for (unsigned i = pd.activeStageCount; i < 8; ++i) s_rhiDevice->SetTexture(i, Rhi::TextureHandle{}, Rhi::SamplerHandle{});
+	if (soft) s_rhiDevice->SetTexture(7, Rhi::TextureHandle{ Rhi::kSceneDepthTextureId }, Rhi::SamplerHandle{});
+	s_rhiDevice->SetConstants(s_rhiConsts);
+	s_rhiDevice->DrawParticlesInstanced(instanceData, instanceStride, instanceCount);
+	s_rhiDevice->Destroy(ph);
+}
+
+// Retro42 Vulkan: additive-particle instance BATCHING. Each PointGroupClass::Render accumulates its
+// billboards here (grouped by texture) instead of issuing its own draw; DoParticles flushes them all at
+// the end of particle rendering as a few instanced draws (one per texture) instead of ~500 tiny ones —
+// the actual draw-call win, and it collapses the many-consecutive-draws case.
+struct PartBatch { TextureClass* tex; unsigned stride; unsigned count; std::vector<char> bytes; };
+static std::vector<PartBatch> s_partBatches;
+
+void DX8Wrapper::Accumulate_Particles_Instanced(const void* data, unsigned stride, unsigned count, TextureClass* tex)
+{
+	if (!data || count == 0 || stride == 0) return;
+	PartBatch* b = nullptr;
+	for (auto& pb : s_partBatches) if (pb.tex == tex && pb.stride == stride) { b = &pb; break; }
+	if (!b) { s_partBatches.push_back(PartBatch{ tex, stride, 0, {} }); b = &s_partBatches.back(); }
+	const char* d = (const char*)data;
+	b->bytes.insert(b->bytes.end(), d, d + (size_t)stride * count);
+	b->count += count;
+}
+
+void DX8Wrapper::Flush_Particle_Batches()
+{
+	if (s_partBatches.empty()) return;
+	Matrix4x4 pident(true);
+	Set_Transform(D3DTS_WORLD, pident);   // billboards are already in view space
+	Set_Transform(D3DTS_VIEW, pident);
+	ShaderClass sh = ShaderClass::_PresetAdditiveShader;   // all batched here are additive (SRC=ONE,DST=ONE)
+	sh.Set_Primary_Gradient(ShaderClass::GRADIENT_MODULATE);
+	sh.Set_Texturing(ShaderClass::TEXTURING_ENABLE);
+	sh.Set_Cull_Mode(ShaderClass::CULL_MODE_DISABLE);
+	for (auto& b : s_partBatches) {
+		Set_Shader(sh);
+		Set_Texture(0, b.tex);
+		Draw_Particles_Instanced(b.bytes.data(), b.stride, b.count);
+	}
+	s_partBatches.clear();
+}
+// Retro42: live device-status query wrapping
+// TestCooperativeLevel, so effect/engine code stops touching the raw device for device-loss.
+DX8Wrapper::DeviceStatus DX8Wrapper::Get_Device_Status()
+{
+	// Vulkan-only: no D3D8 device-loss concept — the swapchain is always usable. (Without this,
+	// WW3D::Begin_Render would see DEVICE_LOST and skip ALL rendering.)
+	return DEVICE_READY;
+}
+
 IDirect3DSurface8 *			DX8Wrapper::CurrentRenderTarget						= nullptr;
 IDirect3DSurface8 *			DX8Wrapper::CurrentDepthBuffer						= nullptr;
 IDirect3DSurface8 *			DX8Wrapper::DefaultRenderTarget						= nullptr;
@@ -568,68 +1554,22 @@ bool DX8Wrapper::Init(void * hwnd, bool lite)
 	Invalidate_Cached_Render_States();
 
 	if (!lite) {
-		// GeneralsX @build BenderAI 10/02/2026 - Platform-specific DLL/SO/DYLIB loading (Phase 5: macOS)
-#ifdef _WIN32
-		D3D8Lib = LoadLibrary("D3D8.DLL");
-#elif defined(__APPLE__)
-		fprintf(stderr, "DEBUG: DX8Wrapper::Init() - Loading libdxvk_d3d8.dylib (macOS)...\n");
-		D3D8Lib = LoadLibrary("libdxvk_d3d8.dylib");
-		fprintf(stderr, "DEBUG: DX8Wrapper::Init() - LoadLibrary result: %p\n", (void*)D3D8Lib);
-		if (D3D8Lib == nullptr) {
-			const char* error = dlerror();
-			fprintf(stderr, "ERROR: DX8Wrapper::Init() - dlerror(): %s\n", error ? error : "unknown");
-		}
-#else
-		fprintf(stderr, "DEBUG: DX8Wrapper::Init() - Loading libdxvk_d3d8.so (Linux)...\n");
-		D3D8Lib = LoadLibrary("libdxvk_d3d8.so");
-		fprintf(stderr, "DEBUG: DX8Wrapper::Init() - LoadLibrary result: %p\n", (void*)D3D8Lib);
-		if (D3D8Lib == nullptr) {
-			const char* error = dlerror();
-			fprintf(stderr, "ERROR: DX8Wrapper::Init() - dlerror(): %s\n", error ? error : "unknown");
-		}
-#endif
-
-		if (D3D8Lib == nullptr) {
-			fprintf(stderr, "ERROR: DX8Wrapper::Init() - Failed to load D3D8 library\n");
-			return false;	// Return false at this point if init failed
-		}
-
-		fprintf(stderr, "DEBUG: DX8Wrapper::Init() - Getting Direct3DCreate8 function pointer...\n");
-		Direct3DCreate8Ptr = (Direct3DCreate8Type) GetProcAddress(D3D8Lib, "Direct3DCreate8");
-		if (Direct3DCreate8Ptr == nullptr) {
-			fprintf(stderr, "ERROR: DX8Wrapper::Init() - Failed to get Direct3DCreate8 function\n");
-			return false;
-		}
-
-		/*
-		** Create the D3D interface object
-		*/
-		WWDEBUG_SAY(("Create Direct3D8"));
-		fprintf(stderr, "DEBUG: DX8Wrapper::Init() - About to call Direct3DCreate8(D3D_SDK_VERSION=%d)\n", D3D_SDK_VERSION);
-		fprintf(stderr, "DEBUG: DX8Wrapper::Init() - Window handle: %p\n", hwnd);
-		{
-			// TheSuperHackers @bugfix xezon 13/06/2025 Front load the system dbghelp.dll to prevent
-			// the graphics driver from potentially loading the old game dbghelp.dll and then crashing the game process.
-			DbgHelpGuard dbgHelpGuard;
-
-			D3DInterface = Direct3DCreate8Ptr(D3D_SDK_VERSION);		// TODO: handle failure cases...
-		}
-		fprintf(stderr, "DEBUG: DX8Wrapper::Init() - Direct3DCreate8 returned: %p\n", (void*)D3DInterface);
-		if (D3DInterface == nullptr) {
-			fprintf(stderr, "ERROR: DX8Wrapper::Init() - Direct3DCreate8 returned NULL (DXVK failed to create D3D8 interface)\n");
-			return(false);
-		}
+		// Vulkan-only: no D3D8 interface to load/enumerate. Register one synthetic render device so
+		// Set_Render_Device()/Create_Device() proceed; the native Vulkan RHI device is created later
+		// in Create_Device().
+		RenderDeviceDescClass desc;
+		desc.set_device_name("Vulkan (native)");
+		desc.set_driver_name("Vulkan");
+		desc.set_driver_version("1.1");
+		desc.add_resolution(DEFAULT_RESOLUTION_WIDTH, DEFAULT_RESOLUTION_HEIGHT, DEFAULT_BIT_DEPTH);
+		_RenderDeviceNameTable.Add(StringClass("Vulkan (native)", true));
+		_RenderDeviceShortNameTable.Add(StringClass("Vulkan", true));
+		_RenderDeviceDescriptionTable.Add(desc);
 		IsInitted = true;
-
-		/*
-		** Enumerate the available devices
-		*/
-		WWDEBUG_SAY(("Enumerate devices"));
-		Enumerate_Devices();
-		WWDEBUG_SAY(("DX8Wrapper Init completed"));
+		fprintf(stderr, "[RHI] DX8Wrapper::Init — Vulkan mode (no D3D8 device); synthetic render device registered\n");
 	}
 
-	return(true);
+	return true;
 }
 
 void DX8Wrapper::Shutdown()
@@ -798,119 +1738,46 @@ bool DX8Wrapper::Create_Device()
 {
 	WWASSERT(D3DDevice==nullptr);	// for now, once you've created a device, you're stuck with it!
 
-	D3DCAPS8 caps;
-	if
-	(
-		FAILED
-		(
-			D3DInterface->GetDeviceCaps
-			(
-				CurRenderDevice,
-				WW3D_DEVTYPE,
-				&caps
-			)
-		)
-	)
+	// Vulkan-only: no IDirect3DDevice8. Bring up the native Vulkan RHI device (it presents through its
+	// own swapchain) and skip ALL D3D8 caps/adapter/device creation. From here the engine tolerates
+	// _Get_D3D_Device8()==nullptr.
+	_DX8SingleThreaded = true;
+	s_rhiDevice = Rhi::CreateDevice(Rhi::Backend::Vulkan);
+	if (!s_rhiDevice) { fprintf(stderr, "[RHI] Vulkan device creation FAILED\n"); return false; }
+	Rhi::DeviceConfig cfg;
+	cfg.nativeWindow = _Hwnd;                               // SDL_Window* (ApplicationHWnd)
+	// Size the device to the ACTUAL drawable (window pixels), not the engine's present params —
+	// the default framebuffer is the window, and viewport scaling + capture key off this.
+	cfg.width        = TheDrawableW > 0 ? (uint32_t)TheDrawableW : _PresentParameters.BackBufferWidth;
+	cfg.height       = TheDrawableH > 0 ? (uint32_t)TheDrawableH : _PresentParameters.BackBufferHeight;
+	cfg.vsync        = true;
+	// Vulkan presents itself via its own swapchain; it needs the SDL surface extensions + a
+	// surface-creation callback (the backend TU can't call SDL).
+#ifdef SAGE_HAS_VULKAN
 	{
-		return false;
+		uint32_t extCount = 0;
+		cfg.vkInstanceExtensions     = GeneralsX_Vulkan_GetInstanceExtensions(&extCount);
+		cfg.vkInstanceExtensionCount = extCount;
+		cfg.vkCreateSurface          = &GeneralsX_Vulkan_CreateSurface;
+		cfg.vkCreateSurfaceUser      = _Hwnd;              // the SDL_Window* to build a surface for
 	}
-
-	::ZeroMemory(&CurrentAdapterIdentifier, sizeof(D3DADAPTER_IDENTIFIER8));
-
-	if
-	(
-		FAILED
-		(
-			D3DInterface->GetAdapterIdentifier
-			(
-				CurRenderDevice,
-				D3DENUM_NO_WHQL_LEVEL,
-				&CurrentAdapterIdentifier
-			)
-			)
-	)
-	{
-		return false;
-	}
-
-	Vertex_Processing_Behavior=(caps.DevCaps&D3DDEVCAPS_HWTRANSFORMANDLIGHT) ?
-		D3DCREATE_MIXED_VERTEXPROCESSING : D3DCREATE_SOFTWARE_VERTEXPROCESSING;
-
-	// enable this when all 'get' dx calls are removed KJM
-	/*if (caps.DevCaps&D3DDEVCAPS_PUREDEVICE)
-	{
-		Vertex_Processing_Behavior|=D3DCREATE_PUREDEVICE;
-	}*/
-
-#ifdef CREATE_DX8_MULTI_THREADED
-	Vertex_Processing_Behavior|=D3DCREATE_MULTITHREADED;
-	_DX8SingleThreaded=false;
-#else
-	_DX8SingleThreaded=true;
 #endif
-
-	if (DX8Wrapper_PreserveFPU)
-		Vertex_Processing_Behavior |= D3DCREATE_FPU_PRESERVE;
-
-#ifdef CREATE_DX8_FPU_PRESERVE
-	Vertex_Processing_Behavior|=D3DCREATE_FPU_PRESERVE;
-#endif
-
-	// TheSuperHackers @bugfix xezon 13/06/2025 Front load the system dbghelp.dll to prevent
-	// the graphics driver from potentially loading the old game dbghelp.dll and then crashing the game process.
-	DbgHelpGuard dbgHelpGuard;
-
-	HRESULT hr=D3DInterface->CreateDevice
-	(
-		CurRenderDevice,
-		WW3D_DEVTYPE,
-		_Hwnd,
-		Vertex_Processing_Behavior,
-		&_PresentParameters,
-		&D3DDevice
-	);
-
-	if (FAILED(hr))
-	{
-		// The device selection may fail because the device lied that it supports 32 bit zbuffer with 16 bit
-		// display. This happens at least on Voodoo2.
-
-		if ((_PresentParameters.BackBufferFormat==D3DFMT_R5G6B5 ||
-			_PresentParameters.BackBufferFormat==D3DFMT_X1R5G5B5 ||
-			_PresentParameters.BackBufferFormat==D3DFMT_A1R5G5B5) &&
-			(_PresentParameters.AutoDepthStencilFormat==D3DFMT_D32 ||
-			_PresentParameters.AutoDepthStencilFormat==D3DFMT_D24S8 ||
-			_PresentParameters.AutoDepthStencilFormat==D3DFMT_D24X8))
-		{
-			_PresentParameters.AutoDepthStencilFormat=D3DFMT_D16;
-			hr = D3DInterface->CreateDevice
-			(
-				CurRenderDevice,
-				WW3D_DEVTYPE,
-				_Hwnd,
-				Vertex_Processing_Behavior,
-				&_PresentParameters,
-				&D3DDevice
-			);
-
-			if (FAILED(hr))
-			{
-				return false;
-			}
-        }
-		else
-		{
-				return false;
-		}
-	}
-
-	dbgHelpGuard.deactivate();
-
-	/*
-	** Initialize all subsystems
-	*/
+	if (!s_rhiDevice->Init(cfg)) { fprintf(stderr, "[RHI] Vulkan device init FAILED\n"); return false; }
+	fprintf(stderr, "[RHI] Vulkan backend device created (%ux%u)\n", cfg.width, cfg.height);
 	Do_Onetime_Device_Dependent_Inits();
 	return true;
+}
+
+// Retro42: window-resize entry point for the RHI backend. The SDL layer (SDL3GameEngine)
+// calls this on SDL_EVENT_WINDOW_RESIZED with the new drawable pixel size. We update the RHI device's
+// framebuffer size; the engine keeps rendering at its logical resolution and SetViewport rescales it
+// to the new framebuffer (see m_logicalW/H tracking).
+extern "C" void GeneralsX_RHI_OnResize(int w, int h)
+{
+	// TODO(vulkan): the RHI backend updated the RHI framebuffer size here; on Vulkan the swapchain is
+	// recreated on VK_ERROR_OUT_OF_DATE instead, so this is a no-op. Wire s_rhiDevice->OnResize if
+	// explicit resize handling is ever needed.
+	(void)w; (void)h;
 }
 
 bool DX8Wrapper::Reset_Device(bool reload_assets)
@@ -996,6 +1863,13 @@ void DX8Wrapper::Release_Device()
 		** Shutdown all subsystems
 		*/
 		Do_Onetime_Device_Dependent_Shutdowns();
+
+		// Retro42: tear down the RHI device before the borrowed D3D8
+		// device goes away.
+		if (s_rhiDevice) {
+			Rhi::DestroyDevice(s_rhiDevice);
+			s_rhiDevice = nullptr;
+		}
 
 		/*
 		** Release the device
@@ -1324,140 +2198,19 @@ bool DX8Wrapper::Set_Render_Device(int dev, int width, int height, int bits, int
 	_PresentParameters.FullScreen_PresentationInterval = D3DPRESENT_INTERVAL_DEFAULT;
 	_PresentParameters.FullScreen_RefreshRateInHz = D3DPRESENT_RATE_DEFAULT;
 
-	/*
-	** Set up the buffer formats.  Several issues here:
-	** - if in windowed mode, the backbuffer must use the current display format.
-	** - the depth buffer must use
-	*/
-	if (IsWindowed) {
-
-		D3DDISPLAYMODE desktop_mode;
-		::ZeroMemory(&desktop_mode, sizeof(D3DDISPLAYMODE));
-		D3DInterface->GetAdapterDisplayMode( CurRenderDevice, &desktop_mode );
-
-		DisplayFormat=_PresentParameters.BackBufferFormat = desktop_mode.Format;
-
-		// In windowed mode, define the bitdepth from desktop mode (as it can't be changed)
-		switch (_PresentParameters.BackBufferFormat) {
-		case D3DFMT_X8R8G8B8:
-		case D3DFMT_A8R8G8B8:
-		case D3DFMT_R8G8B8: BitDepth=32; break;
-		case D3DFMT_A4R4G4B4:
-		case D3DFMT_A1R5G5B5:
-		case D3DFMT_R5G6B5: BitDepth=16; break;
-		case D3DFMT_L8:
-		case D3DFMT_A8:
-		case D3DFMT_P8: BitDepth=8; break;
-		default:
-			// Unknown backbuffer format probably means the device can't do windowed
-			return false;
-		}
-
-		if (BitDepth==32 && D3DInterface->CheckDeviceType(0,D3DDEVTYPE_HAL,desktop_mode.Format,D3DFMT_A8R8G8B8, TRUE) == D3D_OK)
-		{	//promote 32-bit modes to include destination alpha
-			_PresentParameters.BackBufferFormat = D3DFMT_A8R8G8B8;
-		}
-
-		/*
-		** Find a appropriate Z buffer
-		*/
-		if (!Find_Z_Mode(DisplayFormat,_PresentParameters.BackBufferFormat,&_PresentParameters.AutoDepthStencilFormat))
-		{
-			// If opening 32 bit mode failed, try 16 bit, even if the desktop happens to be 32 bit
-			if (BitDepth==32) {
-				BitDepth=16;
-				_PresentParameters.BackBufferFormat=D3DFMT_R5G6B5;
-				if (!Find_Z_Mode(_PresentParameters.BackBufferFormat,_PresentParameters.BackBufferFormat,&_PresentParameters.AutoDepthStencilFormat)) {
-					_PresentParameters.AutoDepthStencilFormat=D3DFMT_UNKNOWN;
-				}
-			}
-			else {
-				_PresentParameters.AutoDepthStencilFormat=D3DFMT_UNKNOWN;
-			}
-		}
-
-	} else {
-
-		/*
-		** Try to find a mode that matches the user's desired bit-depth.
-		*/
-		Find_Color_And_Z_Mode(ResolutionWidth,ResolutionHeight,BitDepth,&DisplayFormat,
-			&_PresentParameters.BackBufferFormat,&_PresentParameters.AutoDepthStencilFormat);
-	}
-
-	/*
-	** Set default for depth stencil format if auto Z buffer failed.
-	*/
-	if (_PresentParameters.AutoDepthStencilFormat==D3DFMT_UNKNOWN) {
-		if (BitDepth==32) {
-			_PresentParameters.AutoDepthStencilFormat=D3DFMT_D32;
-		}
-		else {
-			_PresentParameters.AutoDepthStencilFormat=D3DFMT_D16;
-		}
-	}
-
-	/*
-	** Check the devices support for the requested MSAA mode then setup the multi sample type
-	*/
-	if (MultiSampleAntiAliasing > D3DMULTISAMPLE_NONE) {
-
-		HRESULT hrBack = D3DInterface->CheckDeviceMultiSampleType(
-			CurRenderDevice,
-			D3DDEVTYPE_HAL,
-			_PresentParameters.BackBufferFormat,
-			IsWindowed,
-			MultiSampleAntiAliasing
-		);
-
-		HRESULT hrDepth = D3DInterface->CheckDeviceMultiSampleType(
-			CurRenderDevice,
-			D3DDEVTYPE_HAL,
-			_PresentParameters.AutoDepthStencilFormat,
-			IsWindowed,
-			MultiSampleAntiAliasing
-		);
-
-		if (FAILED(hrBack) || FAILED(hrDepth)) {
-			// IF we fail then disable MSAA entirely.
-			// External code needs to retrieve the configured MSAA mode after device creation
-			WWDEBUG_SAY(("Requested MSAA Mode Not Supported"));
-			MultiSampleAntiAliasing = D3DMULTISAMPLE_NONE;
-		}
-	}
-
-	_PresentParameters.MultiSampleType = MultiSampleAntiAliasing;
-
-	/*
-	** Time to actually create the device.
-	*/
-	StringClass displayFormat;
-	StringClass backbufferFormat;
-
-	Get_Format_Name(DisplayFormat,&displayFormat);
-	Get_Format_Name(_PresentParameters.BackBufferFormat,&backbufferFormat);
-
-	WWDEBUG_SAY(("Using Display/BackBuffer Formats: %s/%s",displayFormat.str(),backbufferFormat.str()));
-
-	bool ret;
-
-	if (reset_device)
+	// Retro42: there is no D3DInterface to negotiate display/
+	// Z formats against. Pick sane formats and create the RHI device directly, skipping all the
+	// D3D8 format/Z-mode probing below.
 	{
-		WWDEBUG_SAY(("DX8Wrapper::Set_Render_Device is resetting the device."));
-		ret = Reset_Device(restore_assets);	//reset device without restoring data - we're likely switching out of the app.
+		DisplayFormat = _PresentParameters.BackBufferFormat = D3DFMT_A8R8G8B8;
+		_PresentParameters.AutoDepthStencilFormat = D3DFMT_D24S8;
+		bool ret = Create_Device();
+		if (ret) {
+			Render2DClass::Set_Screen_Resolution(RectClass(0, 0, ResolutionWidth, ResolutionHeight));
+			Pillarbox_Setup(ResolutionWidth, ResolutionHeight);
+		}
+		return ret;
 	}
-	else
-		ret = Create_Device();
-
-	WWDEBUG_SAY(("Reset/Create_Device done, reset_device=%d, restore_assets=%d", reset_device, restore_assets));
-
-	if (ret)
-	{
-		Render2DClass::Set_Screen_Resolution( RectClass( 0, 0, ResolutionWidth, ResolutionHeight ) );
-		Pillarbox_Setup(ResolutionWidth, ResolutionHeight);
-	}
-
-	return ret;
 }
 
 bool DX8Wrapper::Set_Next_Render_Device()
@@ -1534,9 +2287,9 @@ int DX8Wrapper::Get_Swap_Interval()
 
 bool DX8Wrapper::Has_Stencil()
 {
-	bool has_stencil = (_PresentParameters.AutoDepthStencilFormat == D3DFMT_D24S8 ||
-						_PresentParameters.AutoDepthStencilFormat == D3DFMT_D24X4S4);
-	return has_stencil;
+	// Vulkan-only: the swapchain always has an 8-bit stencil buffer, so stencil shadow volumes are
+	// always available.
+	return true;
 }
 
 int DX8Wrapper::Get_Render_Device_Count()
@@ -2000,11 +2753,8 @@ void DX8Wrapper::Begin_Scene()
 {
 	DX8_THREAD_ASSERT();
 
-#if ENABLE_EMBEDDED_BROWSER
-	DX8WebBrowser::Update();
-#endif
-
-	DX8CALL(BeginScene());
+	// Vulkan-only: no D3D8 BeginScene; the RHI begins the frame.
+	if (s_rhiDevice) s_rhiDevice->BeginFrame();
 
 	// GeneralsX @build BenderAI 10/02/2026 - Embedded browser Windows-only
 #ifdef _WIN32
@@ -2016,64 +2766,10 @@ void DX8Wrapper::End_Scene(bool flip_frames)
 {
 	DX8_THREAD_ASSERT();
 
-	// Pillarbox: restore backbuffer + blit offscreen, all within the current scene
-	if (s_pillarboxActive && s_offscreenTex) {
-		Pillarbox_End();
-		// GeneralsX @bugfix GitHub Copilot 10/05/2026 Re-sync cached DX8 state after the pillarbox blit mutates global render state at the end of the frame.
-		Invalidate_Cached_Render_States();
-	}
-	DX8CALL(EndScene());
-
-	// GeneralsX @build BenderAI 10/02/2026 - Embedded browser Windows-only
-#ifdef _WIN32
-	DX8WebBrowser::Render(0);
-#endif
-
-	if (flip_frames) {
-		DX8_Assert();
-		HRESULT hr;
-		{
-			WWPROFILE("DX8Device::Present()");
-			hr=_Get_D3D_Device8()->Present(nullptr, nullptr, nullptr, nullptr);
-		}
-
-		DX8_RECORD_DX8_CALLS();
-
-		if (SUCCEEDED(hr)) {
-#ifdef EXTENDED_STATS
-			if (stats.m_sleepTime) {
-				::Sleep(stats.m_sleepTime);
-			}
-#endif
-			IsDeviceLost=false;
-			FrameCount++;
-		}
-		else {
-			IsDeviceLost=true;
-		}
-
-		// If the device was lost we need to check for cooperative level and possibly reset the device
-		if (hr==D3DERR_DEVICELOST) {
-			hr=_Get_D3D_Device8()->TestCooperativeLevel();
-			if (hr==D3DERR_DEVICENOTRESET) {
-				WWDEBUG_SAY(("DX8Wrapper::End_Scene is resetting the device."));
-				Reset_Device();
-			}
-			else {
-				// Sleep it not active
-				ThreadClass::Sleep_Ms(200);
-			}
-		}
-		else {
-			DX8_ErrorCode(hr);
-		}
-	}
-
-	// Each frame, release all of the buffers and textures.
-	Set_Vertex_Buffer(nullptr);
-	Set_Index_Buffer(nullptr,0);
-	for (int i=0;i<CurrentCaps->Get_Max_Textures_Per_Pass();++i) Set_Texture(i,nullptr);
-	Set_Material(nullptr);
+	// Vulkan-only: no D3D8 EndScene/Present. The RHI ends the frame (EndFrame presents via the
+	// swapchain when flipping). Frame capture is handled inside the Vulkan backend's BeginFrame/
+	// EndFrame, not here.
+	if (s_rhiDevice && flip_frames) { s_rhiDevice->EndFrame(); FrameCount++; }
 }
 
 
@@ -2137,6 +2833,19 @@ void DX8Wrapper::Clear(bool clear_color, bool clear_z_stencil, const Vector3 &co
 {
 	DX8_THREAD_ASSERT();
 
+	// Retro42: route Clear through the RHI when enabled. The RHI
+	// D3D8 backend replicates the "stencil only if present" logic below, so this is
+	// behavior-identical; it's our first real RHI execution path.
+	if (s_rhiDevice) {
+		Rhi::ClearParams cp;
+		cp.color = clear_color;
+		cp.depthStencil = clear_z_stencil;
+		cp.rgba[0] = color.X; cp.rgba[1] = color.Y; cp.rgba[2] = color.Z; cp.rgba[3] = dest_alpha;
+		cp.depth = z; cp.stencil = stencil;
+		s_rhiDevice->Clear(cp);
+		return;
+	}
+
 	// If we try to clear a stencil buffer which is not there, the entire call will fail
 	// KJM fixed this to get format from back buffer (incase render to texture is used)
 	/*bool has_stencil = (	_PresentParameters.AutoDepthStencilFormat == D3DFMT_D15S1 ||
@@ -2173,9 +2882,65 @@ void DX8Wrapper::Clear(bool clear_color, bool clear_z_stencil, const Vector3 &co
 	}
 }
 
+bool DX8Wrapper::Debug_Capture_BackBuffer_BMP(const char* path)
+{
+	IDirect3DDevice8* dev = _Get_D3D_Device8();
+	if (!dev) { fprintf(stderr, "[CAP] no device\n"); return false; }
+
+	IDirect3DSurface8* bb = nullptr;
+	HRESULT hr = dev->GetBackBuffer(0, D3DBACKBUFFER_TYPE_MONO, &bb);
+	if (FAILED(hr) || !bb) { fprintf(stderr, "[CAP] GetBackBuffer failed 0x%lx\n", (unsigned long)hr); return false; }
+
+	D3DSURFACE_DESC d; bb->GetDesc(&d);
+	IDirect3DSurface8* sys = nullptr;
+	hr = dev->CreateImageSurface(d.Width, d.Height, d.Format, &sys);
+	if (FAILED(hr) || !sys) { fprintf(stderr, "[CAP] CreateImageSurface failed 0x%lx\n", (unsigned long)hr); bb->Release(); return false; }
+
+	hr = dev->CopyRects(bb, nullptr, 0, sys, nullptr);
+	fprintf(stderr, "[CAP] CopyRects hr=0x%lx fmt=%d %ux%u\n", (unsigned long)hr, (int)d.Format, d.Width, d.Height);
+
+	D3DLOCKED_RECT lr;
+	hr = sys->LockRect(&lr, nullptr, D3DLOCK_READONLY);
+	if (FAILED(hr)) { fprintf(stderr, "[CAP] LockRect failed 0x%lx\n", (unsigned long)hr); sys->Release(); bb->Release(); return false; }
+
+	FILE* f = fopen(path, "wb");
+	if (!f) { fprintf(stderr, "[CAP] fopen '%s' failed\n", path); sys->UnlockRect(); sys->Release(); bb->Release(); return false; }
+
+	const int W = (int)d.Width, H = (int)d.Height;
+	const int rowSize = (W * 3 + 3) & ~3;            // padded to 4 bytes
+	const unsigned dataSize = (unsigned)rowSize * H;
+	const unsigned fileSize = 54 + dataSize;
+	unsigned char fh[14] = {'B','M', 0,0,0,0, 0,0, 0,0, 54,0,0,0};
+	fh[2]=fileSize&0xff; fh[3]=(fileSize>>8)&0xff; fh[4]=(fileSize>>16)&0xff; fh[5]=(fileSize>>24)&0xff;
+	unsigned char ih[40] = {40,0,0,0, 0,0,0,0, 0,0,0,0, 1,0, 24,0, 0,0,0,0, 0,0,0,0, 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+	ih[4]=W&0xff; ih[5]=(W>>8)&0xff; ih[6]=(W>>16)&0xff; ih[7]=(W>>24)&0xff;
+	ih[8]=H&0xff; ih[9]=(H>>8)&0xff; ih[10]=(H>>16)&0xff; ih[11]=(H>>24)&0xff;
+	fwrite(fh,1,14,f); fwrite(ih,1,40,f);
+
+	// Back buffer is 32-bit BGRA/BGRX (little-endian ARGB); BMP rows are bottom-up, BGR.
+	std::vector<unsigned char> row(rowSize, 0);
+	const unsigned char* base = (const unsigned char*)lr.pBits;
+	for (int y = H - 1; y >= 0; --y) {
+		const unsigned char* src = base + (size_t)y * lr.Pitch;
+		for (int x = 0; x < W; ++x) { row[x*3+0]=src[x*4+0]; row[x*3+1]=src[x*4+1]; row[x*3+2]=src[x*4+2]; }
+		fwrite(row.data(), 1, rowSize, f);
+	}
+	fclose(f);
+	sys->UnlockRect(); sys->Release(); bb->Release();
+	fprintf(stderr, "[CAP] wrote %s (%dx%d)\n", path, W, H);
+	return true;
+}
+
 void DX8Wrapper::Set_Viewport(CONST D3DVIEWPORT8* pViewport)
 {
 	DX8_THREAD_ASSERT();
+	// Retro42: route through the RHI when enabled (identical call).
+	if (s_rhiDevice && pViewport) {
+		s_rhiDevice->SetViewport((int)pViewport->X, (int)pViewport->Y,
+		                         (int)pViewport->Width, (int)pViewport->Height,
+		                         pViewport->MinZ, pViewport->MaxZ);
+		return;
+	}
 	DX8CALL(SetViewport(pViewport));
 }
 
@@ -2456,11 +3221,11 @@ void DX8Wrapper::Draw(
 		case BUFFER_TYPE_DX8:
 		case BUFFER_TYPE_DYNAMIC_DX8:
 			{
-/*				if ((start_index+render_state.iba_offset+polygon_count*3) > render_state.index_buffer->Get_Index_Count())
-				{	WWASSERT_PRINT(0,"OVERFLOWING INDEX BUFFER");
-					///@todo: MUST FIND OUT WHY THIS HAPPENS WITH LOTS OF PARTICLES ON BIG FIGHT!  -MW
+				// Retro42: route this draw through the RHI when enabled.
+				if (s_rhiDevice) {
+					DrawViaRhi(render_state, primitive_type, start_index, polygon_count, min_vertex_index, vertex_count);
 					break;
-				}*/
+				}
 				DX8_RECORD_RENDER(polygon_count,vertex_count,render_state.shader);
 				DX8_RECORD_DRAW_CALLS();
 				DX8CALL(DrawIndexedPrimitive(
@@ -2551,6 +3316,180 @@ void DX8Wrapper::Draw_Strip(
 	unsigned short vertex_count)
 {
 	Draw(D3DPT_TRIANGLESTRIP,start_index,polygon_count,min_vertex_index,vertex_count);
+}
+
+// Immediate-mode user-pointer draw (the shape of DrawPrimitiveUP). This is the single
+// translation boundary: build a minimal Rhi::VertexLayout (stride + FVF) and a Topology, then
+// issue the RHI's DrawUserPrimitives. With no RHI device there is nothing left to draw
+// through, so the call does nothing.
+void DX8Wrapper::Draw_User_Primitives(
+	D3DPRIMITIVETYPE primitive_type,
+	const void* vertices,
+	unsigned vertex_count,
+	unsigned stride,
+	DWORD fvf)
+{
+	if (!vertices || vertex_count == 0) return;
+
+	if (s_rhiDevice) {
+		Rhi::VertexLayout layout;
+		layout.stride[0] = stride;
+		layout.fvf       = fvf;
+		Rhi::Topology topo = (primitive_type == D3DPT_TRIANGLESTRIP) ? Rhi::Topology::TriangleStrip
+		                   : (primitive_type == D3DPT_LINELIST)      ? Rhi::Topology::LineList
+		                   :                                           Rhi::Topology::TriangleList;
+
+		// Retro42: the RHI backend draws only what a bound pipeline encodes (a D3D8 device instead
+		// kept its render states live) — and immediate-mode user primitives
+		// (the stencil-shadow darkening quad) never go through Apply_Render_State_Changes, so no
+		// pipeline reflecting the caller's raw render-state pokes is bound. Build one inline from the
+		// cached states (stencil test + blend) and the user FVF here. No texturing (activeStageCount=0
+		// -> FragColor is the vertex diffuse colour); the screen-space XYZRHW path is selected by FVF.
+		{
+			Rhi::PipelineDesc pd;
+			pd.vertexLayout      = layout;
+			pd.topology          = topo;
+			pd.activeStageCount  = 0;
+			pd.lightingEnable    = false;
+			pd.cull              = Rhi::CullMode::None;   // 2D screen quad: winding-independent
+			pd.colorWriteMask    = 0xF;
+
+			pd.depthTest  = Get_DX8_Render_State(D3DRS_ZENABLE) != 0;
+			pd.depthFunc  = RhiCmpFromD3D(Get_DX8_Render_State(D3DRS_ZFUNC));
+			pd.depthWrite = Get_DX8_Render_State(D3DRS_ZWRITEENABLE) != 0;
+
+			const unsigned abe = Get_DX8_Render_State(D3DRS_ALPHABLENDENABLE);
+			pd.blendEnable = (abe != 0x12345678u) && (abe != 0);
+			if (pd.blendEnable) {
+				pd.srcBlend = RhiBlendFromD3D(Get_DX8_Render_State(D3DRS_SRCBLEND));
+				pd.dstBlend = RhiBlendFromD3D(Get_DX8_Render_State(D3DRS_DESTBLEND));
+			}
+
+			if (Get_DX8_Render_State(D3DRS_STENCILENABLE)) {
+				pd.stencilEnable    = true;
+				pd.stencilFunc      = RhiCmpFromD3D(Get_DX8_Render_State(D3DRS_STENCILFUNC));
+				pd.stencilRef       = Get_DX8_Render_State(D3DRS_STENCILREF);
+				pd.stencilReadMask  = Get_DX8_Render_State(D3DRS_STENCILMASK);
+				pd.stencilWriteMask = Get_DX8_Render_State(D3DRS_STENCILWRITEMASK);
+				pd.stencilFail      = RhiStencilOpFromD3D(Get_DX8_Render_State(D3DRS_STENCILFAIL));
+				pd.stencilDepthFail = RhiStencilOpFromD3D(Get_DX8_Render_State(D3DRS_STENCILZFAIL));
+				pd.stencilPass      = RhiStencilOpFromD3D(Get_DX8_Render_State(D3DRS_STENCILPASS));
+			}
+
+			Rhi::PipelineHandle ph = s_rhiDevice->CreatePipeline(pd);
+			s_rhiDevice->SetPipeline(ph);
+			s_rhiDevice->SetConstants(s_rhiConsts);
+			s_rhiDevice->DrawUserPrimitives(pd.vertexLayout, topo, vertices, vertex_count);
+			s_rhiDevice->Destroy(ph);
+			return;
+		}
+
+		// Fallback (no custom pipeline): draw with the current bound state.
+		s_rhiDevice->DrawUserPrimitives(layout, topo, vertices, vertex_count);
+		return;
+	}
+}
+
+// Thin CreateVertexBuffer wrapper — moves the raw device call out of effect code into the
+// chokepoint. Returns the raw buffer (so the caller can Lock/stream it directly) or nullptr.
+IDirect3DVertexBuffer8* DX8Wrapper::_Create_DX8_Vertex_Buffer(unsigned length, DWORD usage, DWORD fvf, D3DPOOL pool)
+{
+	IDirect3DDevice8* dev = _Get_D3D_Device8();
+	if (!dev) return nullptr;
+	IDirect3DVertexBuffer8* vb = nullptr;
+	if (FAILED(dev->CreateVertexBuffer(length, usage, fvf, pool, &vb)))
+		return nullptr;
+	return vb;
+}
+
+// Thin CreateIndexBuffer wrapper (sibling of _Create_DX8_Vertex_Buffer) so effect code that
+// streams its own raw index buffer creates it through the chokepoint.
+IDirect3DIndexBuffer8* DX8Wrapper::_Create_DX8_Index_Buffer(unsigned length, DWORD usage, D3DFORMAT format, D3DPOOL pool)
+{
+	IDirect3DDevice8* dev = _Get_D3D_Device8();
+	if (!dev) return nullptr;
+	IDirect3DIndexBuffer8* ib = nullptr;
+	if (FAILED(dev->CreateIndexBuffer(length, usage, format, pool, &ib)))
+		return nullptr;
+	return ib;
+}
+
+// Reads back a width×height region of the current render target into buf via a temp system
+// surface. Absorbs the raw framebuffer-readback (GetRenderTarget/CreateImageSurface/CopyRects/
+// Lock) out of effect code. (A native path would implement this as a vkCmdCopyImageToBuffer
+// staging readback behind the same signature.)
+int DX8Wrapper::Copy_Render_Target_Region(void* buf, int bufSize, int x, int y, int width, int height)
+{
+	IDirect3DDevice8* dev = _Get_D3D_Device8();
+	if (!dev) return 0;
+
+	IDirect3DSurface8* surface = nullptr;     // current render target
+	IDirect3DSurface8* tempSurface = nullptr; // system-memory copy we can lock
+	int result = 0;
+	HRESULT hr;
+	D3DSURFACE_DESC desc;
+	RECT srcRect;
+	POINT dstPoint;
+	D3DLOCKED_RECT lrect;
+
+	dev->GetRenderTarget(&surface);
+	if (!surface) goto done;
+
+	surface->GetDesc(&desc);
+
+	srcRect.left = x; srcRect.top = y; srcRect.right = x + width; srcRect.bottom = y + height;
+	dstPoint.x = 0; dstPoint.y = 0;
+
+	hr = dev->CreateImageSurface(width, height, desc.Format, &tempSurface);
+	if (hr != S_OK) goto done;
+
+	hr = dev->CopyRects(surface, &srcRect, 1, tempSurface, &dstPoint);
+	if (hr != S_OK) goto done;
+
+	hr = tempSurface->LockRect(&lrect, nullptr, D3DLOCK_READONLY);
+	if (hr != S_OK) goto done;
+
+	tempSurface->GetDesc(&desc);
+	if ((int)desc.Size < bufSize) bufSize = (int)desc.Size;
+	memcpy(buf, lrect.pBits, bufSize);
+	result = bufSize;
+	tempSurface->UnlockRect();
+
+done:
+	if (surface) surface->Release();
+	if (tempSurface) tempSurface->Release();
+	return result;
+}
+
+// Non-indexed draw from a caller-owned raw IDirect3DVertexBuffer8 (snow point-sprites). The D3D8
+// "adopt" backend used to wrap the buffer and route it through DrawBufferPrimitives; the native
+// Vulkan backend never implemented that override (it is a no-op), so this path has always drawn
+// nothing on Vulkan. With the D3D8 backend retired it is now an explicit no-op.
+// ⚠ KNOWN GAP: snow does not render through here on Vulkan — needs a native buffer-draw path
+// (dynamic-ring upload), tracked in docs/vulkan-only-migration.md.
+void DX8Wrapper::Draw_Buffer_Primitives(
+	D3DPRIMITIVETYPE /*primitive_type*/,
+	IDirect3DVertexBuffer8* /*vertex_buffer*/,
+	unsigned /*stride*/,
+	DWORD /*fvf*/,
+	unsigned /*start_vertex*/,
+	unsigned /*vertex_count*/)
+{
+}
+
+// Indexed sibling of Draw_Buffer_Primitives (projected terrain shadow). Same story: the native
+// Vulkan backend's DrawIndexedBufferPrimitives is a no-op, so this drew nothing on Vulkan; now an
+// explicit no-op after the D3D8 adopt backend was retired. Callers that have a native path (e.g.
+// W3DVolumetricShadow) branch to it before reaching here.
+// ⚠ KNOWN GAP: projected terrain shadows via this path do not render on Vulkan — see
+// docs/vulkan-only-migration.md.
+void DX8Wrapper::Draw_Buffer_Indexed_Primitives(
+	D3DPRIMITIVETYPE /*primitive_type*/,
+	IDirect3DVertexBuffer8* /*vertex_buffer*/, unsigned /*stride*/, DWORD /*fvf*/,
+	IDirect3DIndexBuffer8* /*index_buffer*/, unsigned /*base_vertex_index*/,
+	unsigned /*min_index*/, unsigned /*num_vertices*/, unsigned /*start_index*/, unsigned /*prim_count*/,
+	const Matrix4x4& /*world_transform*/)
+{
 }
 
 // ----------------------------------------------------------------------------
@@ -2699,6 +3638,13 @@ void DX8Wrapper::Apply_Render_State_Changes()
 				0));
 			DX8_RECORD_INDEX_BUFFER_CHANGE();
 		}
+	}
+
+	// Retro42: compute the equivalent RHI state from render_state.
+	// Compute-only — the result is not yet used to draw (3.5.3-B routes Draw), so this is a
+	// no-op render-wise; it just exercises the translation so we can validate it builds/boots.
+	if (s_rhiDevice) {
+		BuildRhiState(render_state, s_rhiPipe, s_rhiConsts);
 	}
 
 	render_state_changed&=((unsigned)WORLD_IDENTITY|(unsigned)VIEW_IDENTITY);
@@ -3316,10 +4262,29 @@ void DX8Wrapper::_Update_Texture(TextureClass *system, TextureClass *video)
 
 void DX8Wrapper::Compute_Caps(WW3DFormat display_format)
 {
-	DX8_THREAD_ASSERT();
-	DX8_Assert();
-	delete CurrentCaps;
-	CurrentCaps=new DX8Caps(_Get_D3D8(),D3DDevice,display_format,Get_Current_Adapter_Identifier());
+	// Retro42: there is no IDirect3D8/Device8 to query. Synthesize a D3DCAPS8
+	// with sane values for a modern programmable GPU and build the caps via the caps-by-value
+	// DX8Caps ctor (which does NOT call Init_Caps / touch the null device). Leave PS/VS versions 0
+	// so the engine takes its fixed-function paths (handled by the ubershader). Texture/RT/
+	// depth format support is assumed (Direct3D==null short-circuits the CheckDeviceFormat probes).
+	{
+		D3DCAPS8 caps;
+		memset(&caps, 0, sizeof(caps));
+		caps.DevCaps                = D3DDEVCAPS_HWTRANSFORMANDLIGHT;
+		caps.MaxSimultaneousTextures= 8;
+		caps.MaxTextureBlendStages  = 8;
+		caps.MaxActiveLights        = 8;
+		caps.MaxStreams             = 1;
+		caps.MaxTextureWidth        = 8192;
+		caps.MaxTextureHeight       = 8192;
+		caps.MaxPointSize           = 64.0f;          // particles / snow point sprites
+		caps.RasterCaps             = D3DPRASTERCAPS_ZBIAS;   // terrain/decal depth layering
+		caps.TextureOpCaps          = D3DTEXOPCAPS_MODULATEALPHA_ADDCOLOR | D3DTEXOPCAPS_DOTPRODUCT3;
+		caps.TextureCaps            = D3DPTEXTURECAPS_MIPMAP;
+		delete CurrentCaps;
+		CurrentCaps = new DX8Caps(nullptr, caps, display_format, Get_Current_Adapter_Identifier());
+		return;
+	}
 }
 
 
@@ -3509,8 +4474,8 @@ SurfaceClass * DX8Wrapper::_Get_DX8_Back_Buffer(unsigned int num)
 {
 	DX8_THREAD_ASSERT();
 
-	IDirect3DSurface8 * bb;
-	SurfaceClass *surf=nullptr;
+	IDirect3DSurface8 * bb = nullptr;   // Retro42: GetBackBuffer no-ops with no device; must
+	SurfaceClass *surf=nullptr;          // not be left uninitialized (also a latent D3D8 failure bug).
 	DX8CALL(GetBackBuffer(num,D3DBACKBUFFER_TYPE_MONO,&bb));
 	if (bb)
 	{
@@ -3528,6 +4493,19 @@ DX8Wrapper::Create_Render_Target (int width, int height, WW3DFormat format)
 	DX8_THREAD_ASSERT();
 	DX8_Assert();
 	DX8_RECORD_DX8_CALLS();
+
+	// Retro42 Vulkan: no D3D device/caps to consult — create the TextureClass with the
+	// render-target flag; the RHI backend forces render targets to the swapchain format (so every
+	// pipeline can draw into them) and the D3D-surface checks below don't apply.
+	if (s_rhiDevice) {
+		TextureClass* tex = NEW_REF(TextureClass,(width,height,WW3D_FORMAT_A8R8G8B8,MIP_LEVELS_1,TextureClass::POOL_DEFAULT,true));
+		if (tex && tex->Get_RHI_Handle() == 0) {
+			WWDEBUG_SAY(("DX8Wrapper - RHI render target creation failed!"));
+			REF_PTR_RELEASE(tex);
+			return nullptr;
+		}
+		return tex;
+	}
 
 	// Use the current display format if format isn't specified
 	if (format==WW3D_FORMAT_UNKNOWN) {

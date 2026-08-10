@@ -25,6 +25,12 @@ endif()
 # macOS port option (Phase 5)
 option(SAGE_USE_MOLTENVK "Use MoltenVK for Vulkan on macOS (Phase 5 macOS port)" OFF)
 
+# Retro42 native Vulkan RHI backend — the engine's ONLY renderer, so this is ON by default and
+# the build requires the Vulkan SDK. When ON, WW3D2/CMakeLists finds Vulkan, links Vulkan::Vulkan,
+# and defines SAGE_HAS_VULKAN (guards rhi/vulkan/rhi_vulkan.cpp). Turning it OFF produces a binary
+# with no renderer (headless/CI experiments only).
+option(SAGE_USE_VULKAN "Use native Vulkan RHI backend (the only renderer)" ON)
+
 # SagePatch — optional QoL features for casual play (screenshot, cursor lock,
 # brightness, camera/scroll INI overrides). Compiles to a separate shared lib
 # that is loaded via DYLD_INSERT_LIBRARIES (macOS) / LD_PRELOAD (Linux) at runtime.
@@ -152,4 +158,14 @@ if(APPLE AND SAGE_USE_MOLTENVK)
     message(STATUS "MoltenVK (Vulkan on macOS) detected and enabled")
     message(STATUS "  Vulkan SDK: ${Vulkan_INCLUDE_DIRS}")
     message(STATUS "  MoltenVK: Will translate Vulkan to Metal")
+endif()
+
+# Retro42 native Vulkan RHI backend — global via core_config so BOTH the backend
+# (WW3D2/rhi/vulkan/rhi_vulkan.cpp) and the SDL surface/extension thunks (Main/SDL3Main.cpp)
+# compile the Vulkan bits.
+if(SAGE_USE_VULKAN)
+    find_package(Vulkan REQUIRED)
+    target_compile_definitions(core_config INTERFACE SAGE_HAS_VULKAN)
+    target_link_libraries(core_config INTERFACE Vulkan::Vulkan)
+    message(STATUS "Native Vulkan RHI backend enabled (SAGE_USE_VULKAN); Vulkan: ${Vulkan_INCLUDE_DIRS}")
 endif()

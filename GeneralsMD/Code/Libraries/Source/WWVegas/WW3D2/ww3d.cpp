@@ -806,20 +806,18 @@ WW3DErrorType WW3D::Begin_Render(bool clear,bool clearz,const Vector3 & color, f
 
 	WWPROFILE("WW3D::Begin_Render");
 	WWASSERT(IsInitted);
-	HRESULT hr;
 
 	SNAPSHOT_SAY(("=========================================="));
 	SNAPSHOT_SAY(("========== WW3D::Begin_Render ============"));
 	SNAPSHOT_SAY(("==========================================\n"));
 
-	if (DX8Wrapper::_Get_D3D_Device8() && (hr=DX8Wrapper::_Get_D3D_Device8()->TestCooperativeLevel()) != D3D_OK)
+	DX8Wrapper::DeviceStatus device_status = DX8Wrapper::Get_Device_Status();
+	if (device_status != DX8Wrapper::DEVICE_READY)
 	{
-        // If the device was lost, do not render until we get it back
-        if( D3DERR_DEVICELOST == hr )
-            return WW3D_ERROR_GENERIC;	//other app has the device
-
-        // Check if the device needs to be reset
-        if( D3DERR_DEVICENOTRESET == hr )
+        // Device not usable this frame. If it merely needs a reset, do that; if it's lost
+        // (another app owns it) we just wait. Either way skip rendering. (This replaced a raw
+        // TestCooperativeLevel() branch on D3DERR_DEVICELOST/DEVICENOTRESET.)
+        if( device_status == DX8Wrapper::DEVICE_NEEDS_RESET )
         {
             WWDEBUG_SAY(("WW3D::Begin_Render is resetting the device."));
             DX8Wrapper::Reset_Device();

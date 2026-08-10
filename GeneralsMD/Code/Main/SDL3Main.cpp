@@ -19,7 +19,7 @@
 /*
 ** SDL3Main.cpp
 **
-** Entry point for Linux builds using SDL3 windowing and DXVK graphics.
+** Entry point for Linux builds using SDL3 windowing and native Vulkan graphics.
 **
 ** TheSuperHackers @feature CnC_Generals_Linux 07/02/2026
 ** Entry point replaces WinMain() for Linux builds.
@@ -30,6 +30,9 @@
 
 // SYSTEM INCLUDES
 #include <SDL3/SDL.h>
+#ifdef SAGE_HAS_VULKAN
+#include <vulkan/vulkan.h>   // before SDL_vulkan.h so VkInstance/VkSurfaceKHR/VK_NULL_HANDLE resolve
+#endif
 #include <SDL3/SDL_vulkan.h>
 #include <cstdlib>
 #include <cctype>
@@ -77,6 +80,31 @@ HWND ApplicationHWnd = nullptr;  ///< our application window handle
 // GeneralsX @feature felipebraz 16/02/2026
 // SDL3 window created in main() before GameMain(), stored globally for engine access
 SDL_Window* TheSDL3Window = nullptr;
+
+
+#ifdef SAGE_HAS_VULKAN
+// Vulkan surface/extensions plumbed back to the RHI Vulkan backend via DeviceConfig — the backend TU
+// can't call SDL. GetInstanceExtensions returns the VK_KHR_*surface extensions the swapchain needs;
+// CreateSurface builds a VkSurfaceKHR for the backend's VkInstance and returns it by value (0 = fail).
+extern "C" const char* const* GeneralsX_Vulkan_GetInstanceExtensions(uint32_t* count)
+{
+	return SDL_Vulkan_GetInstanceExtensions(count);
+}
+extern "C" uint64_t GeneralsX_Vulkan_CreateSurface(void* instance, void* window)
+{
+	VkSurfaceKHR surface = VK_NULL_HANDLE;
+	if (!SDL_Vulkan_CreateSurface((SDL_Window*)window, (VkInstance)instance, nullptr, &surface)) {
+		fprintf(stderr, "FATAL: SDL_Vulkan_CreateSurface failed: %s\n", SDL_GetError());
+		return 0;
+	}
+	uint64_t out = 0; memcpy(&out, &surface, sizeof(surface));   // handle-by-value (pointer or uint64_t)
+	return out;
+}
+#endif
+
+// Actual drawable size in pixels. DX8Wrapper reads these to size the RHI device so the viewport
+// scaling + screenshot capture match the real framebuffer.
+extern "C" { int TheDrawableW = 0, TheDrawableH = 0; }
 
 // GAME TEXT FILE PATHS
 // TheSuperHackers @build felipebraz 13/02/2026
@@ -243,7 +271,7 @@ int main(int argc, char* argv[])
 
 	fprintf(stderr, "=================================================\n");
 	fprintf(stderr, " Command & Conquer Generals: Zero Hour (Linux)\n");
-	fprintf(stderr, " SDL3 + DXVK Build\n");
+	fprintf(stderr, " SDL3 + Vulkan Build\n");
 	fprintf(stderr, "=================================================\n\n");
 
 	try {
@@ -268,6 +296,9 @@ int main(int argc, char* argv[])
 		// For now, let CommandLine::parseCommandLineForStartup() handle this
 		CommandLine::parseCommandLineForStartup();
 
+		// Retro42: Vulkan-only. The engine always runs the native Vulkan RHI backend; the old
+		// GENERALSX_RHI_BACKEND gles3/dxvk selection was retired (docs/vulkan-only-migration.md).
+
 		// GeneralsX @bugfix Copilot 17/05/2026 Skip SDL3 window bootstrap for CLI/headless replay execution.
 		const bool isHeadlessMode = (TheGlobalData != nullptr && TheGlobalData->m_headless);
 		if (isHeadlessMode) {
@@ -284,28 +315,44 @@ int main(int argc, char* argv[])
 			return 1;
 		}
 
-		// Set DXVK WSI driver before loading Vulkan
-		setenv("DXVK_WSI_DRIVER", "SDL3", 1);
-
 		// GeneralsX @bugfix BenderAI 06/03/2026 - Exclude LLVMpipe Vulkan ICD before loading Vulkan.
 		// libvulkan_lvp.so crashes during static initialization with LLVM 20.x when the Vulkan
 		// loader enumerates all ICDs. Restrict to hardware ICDs first.
 		FilterSoftwareVulkanICDs();
 		FilterPipeWireOpenAL();
 
-		// Load Vulkan library for DXVK DirectX8→Vulkan translation
+		// Load the Vulkan library (the native RHI backend resolves its entry points via SDL).
 		fprintf(stderr, "INFO: Loading Vulkan library...\n");
 		if (!SDL_Vulkan_LoadLibrary(nullptr)) {
 			fprintf(stderr, "WARNING: Failed to load Vulkan: %s\n", SDL_GetError());
 			fprintf(stderr, "WARNING: Continuing without Vulkan (may use software rendering)\n");
 		}
 
-		// Create SDL3 window with Vulkan support
+		// Create the SDL3 Vulkan window. The native backend renders DIRECTLY into the swapchain and the
+		// compositor shows it fullscreen. On Wayland the surface reports currentExtent=UINT32_MAX — WE
+		// pick the swapchain size — and never gets a resize event to follow, so a small window = a small
+		// swapchain the compositor UPSCALES to the screen (blurry/"scaled" menu with blobby thin lines).
+		// Size the window to the FULL display and request HIGH-DPI pixels so the swapchain equals the
+		// screen's native pixels and renders 1:1 (no upscale).
 		fprintf(stderr, "INFO: Creating SDL3 Vulkan window...\n");
-		Uint32 windowFlags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN;  // Start hidden, show after D3D init
+		Uint32 windowFlags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN   // Start hidden, show after render init
+		                   | SDL_WINDOW_VULKAN | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+		int winW = 1024, winH = 768;
+		{
+			const SDL_DisplayMode* dm = SDL_GetCurrentDisplayMode(SDL_GetPrimaryDisplay());
+			if (dm && dm->w > 0 && dm->h > 0) { winW = dm->w; winH = dm->h; }
+			// GENERALSX_WINDOW=WxH: force the window/swapchain size. Needed for HEADLESS captures
+			// (SDL_VIDEODRIVER=offscreen reports a 1024x768 display) to match the on-screen 2880x1920.
+			if (const char* ws = getenv("GENERALSX_WINDOW")) {
+				int w = 0, h = 0;
+				if (sscanf(ws, "%dx%d", &w, &h) == 2 && w > 0 && h > 0) { winW = w; winH = h; }
+			}
+			fprintf(stderr, "INFO: Vulkan window size = %dx%d (display %dx%d)\n",
+				winW, winH, dm ? dm->w : 0, dm ? dm->h : 0);
+		}
 		TheSDL3Window = SDL_CreateWindow(
 			"Command & Conquer Generals: Zero Hour",
-			1024, 768,  // Default resolution
+			winW, winH,
 			windowFlags
 		);
 
@@ -318,9 +365,18 @@ int main(int argc, char* argv[])
 		// Store window handle globally (cast SDL_Window* to HWND for compatibility)
 		ApplicationHWnd = (HWND)TheSDL3Window;
 		fprintf(stderr, "INFO: SDL3 window created successfully\n");
+
+		// Hand the actual DRAWABLE PIXEL size (which HIGH_PIXEL_DENSITY may scale above the requested
+		// point size) to the RHI via TheDrawableW/H, so DX8Wrapper sizes the Vulkan device/swapchain
+		// to the screen's native pixels (currentExtent is UINT32_MAX on Wayland, so the backend falls
+		// back to this cfg size). This is what makes the menu render 1:1 at native res, not upscaled.
+		if (TheSDL3Window) {
+			SDL_GetWindowSizeInPixels(TheSDL3Window, &TheDrawableW, &TheDrawableH);
+			fprintf(stderr, "INFO: Vulkan drawable (pixels) = %dx%d\n", TheDrawableW, TheDrawableH);
+		}
 		}
 
-		// Call cross-platform game entry point
+		// Call cross-platform game entry point (runs through the native Vulkan RHI backend).
 		exitcode = GameMain();
 
 		fprintf(stderr, "INFO: GameMain() returned with code %d\n", exitcode);
@@ -339,7 +395,14 @@ int main(int argc, char* argv[])
 		TheSDL3Window = nullptr;
 		ApplicationHWnd = nullptr;
 	}
-	SDL_Quit();
+	// Retro42 @bugfix 10/07/2026 Do NOT call SDL_Quit() here. It crashes in
+	// SDL_QuitMouse (SDL_VideoQuit) on exit after a game session — the mouse/cursor subsystem
+	// teardown dereferences state already freed during game shutdown, and it reproduces on every
+	// clean exit (players see the game "crash" whenever they leave a skirmish). Since we _exit()
+	// below, the OS reclaims the window, GPU resources and all memory anyway — same rationale as
+	// the _exit() global-dtor skip. GENERALSX_SDL_QUIT=1 restores the call for debugging.
+	if (getenv("GENERALSX_SDL_QUIT") != nullptr)
+		SDL_Quit();
 
 	// GeneralsX @bugfix BenderAI 14/02/2026 Cleanup Version singleton
 	if (TheVersion) {

@@ -370,7 +370,10 @@ Render2DSentenceClass::Build_Textures ()
 		//
 		//	Copy the contents of the texture from the surface
 		//
-		DX8Wrapper::_Copy_DX8_Rects (curr_surface->Peek_D3D_Surface (), nullptr, 0, texture_surface->Peek_D3D_Surface (), nullptr);
+		// Vulkan-only: no IDirect3DSurface8. Copy the CPU glyph pixels from the source surface straight
+		// into the texture surface — its Unlock() uploads them to the texture's RHI handle
+		// (Get_Surface_Level already wired Set_RHI_Upload_Target).
+		texture_surface->Copy (curr_surface->Get_RHI_CPU_Bits ());
 		REF_PTR_RELEASE (texture_surface);
 
 		//
@@ -1853,6 +1856,9 @@ FontCharsClass::Store_Freetype_Char (WCHAR ch)
 	uint16 *curr_buffer_p = BufferList[BufferList.Count() - 1]->Buffer;
 	curr_buffer_p += CurrPixelOffset;
 
+	// Retro42 @bugfix: zero out the character buffer to prevent uninitialized memory artifacts
+	memset(curr_buffer_p, 0, char_width * CharHeight * sizeof(uint16));
+
 	//
 	//	Calculate bitmap offsets (match GDI baseline)
 	//
@@ -1870,10 +1876,12 @@ FontCharsClass::Store_Freetype_Char (WCHAR ch)
 	//	Copy FreeType bitmap to our buffer (convert 8-bit gray → 16-bit format)
 	//
 	for ( unsigned int row = 0; row < glyph->bitmap.rows; row++ ) {
+		if ( y_offset + row >= CharHeight ) continue; // Prevent spilling into next character's memory
 		int src_index = row * glyph->bitmap.pitch;
 		int dst_index = (y_offset + row) * char_width;
 
 		for ( unsigned int col = 0; col < glyph->bitmap.width; col++ ) {
+			if ( x_offset + col >= char_width ) continue; // Prevent spilling into next row
 			//
 			//	Get 8-bit grayscale pixel
 			//

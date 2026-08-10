@@ -102,6 +102,7 @@ class ZTextureClass;
 class LightClass;
 class SurfaceClass;
 class DX8Caps;
+namespace Rhi { class IDevice; }   // Retro42: RHI resource ownership
 
 struct DX8FrameStatistics
 {
@@ -153,14 +154,19 @@ WWINLINE void DX8_ErrorCode(unsigned res)
 	Log_DX8_ErrorCode(res);
 }
 
+// Retro42: DX8CALL issues an immediate call on the raw D3D8 device. There is no such device
+// any more (_Get_D3D_Device8()==nullptr) and all immediate render/texture state is RHI-owned,
+// so these calls simply no-op. The null guard makes that automatic; it was harmless on the
+// retired D3D8 path, where the device was never null at these sites. do/while keeps it a
+// single safe statement in if/else contexts.
 #ifdef WWDEBUG
 #define DX8CALL_HRES(x,res) DX8_Assert(); res = DX8Wrapper::_Get_D3D_Device8()->x; DX8_ErrorCode(res); DX8Wrapper::Increment_DX8_CallCount();
-#define DX8CALL(x) DX8_Assert(); DX8_ErrorCode(DX8Wrapper::_Get_D3D_Device8()->x); DX8Wrapper::Increment_DX8_CallCount();
+#define DX8CALL(x) do { IDirect3DDevice8* _dx8dev_ = DX8Wrapper::_Get_D3D_Device8(); if (_dx8dev_) { DX8_ErrorCode(_dx8dev_->x); DX8Wrapper::Increment_DX8_CallCount(); } } while(0)
 #define DX8CALL_D3D(x) DX8_Assert(); DX8_ErrorCode(DX8Wrapper::_Get_D3D8()->x); DX8Wrapper::Increment_DX8_CallCount();
 #define DX8_THREAD_ASSERT() if (_DX8SingleThreaded) { WWASSERT_PRINT(DX8Wrapper::_Get_Main_Thread_ID()==ThreadClass::_Get_Current_Thread_ID(),"DX8Wrapper::DX8 calls must be called from the main thread!"); }
 #else
 #define DX8CALL_HRES(x,res) res = DX8Wrapper::_Get_D3D_Device8()->x; DX8Wrapper::Increment_DX8_CallCount();
-#define DX8CALL(x) DX8Wrapper::_Get_D3D_Device8()->x; DX8Wrapper::Increment_DX8_CallCount();
+#define DX8CALL(x) do { IDirect3DDevice8* _dx8dev_ = DX8Wrapper::_Get_D3D_Device8(); if (_dx8dev_) { _dx8dev_->x; DX8Wrapper::Increment_DX8_CallCount(); } } while(0)
 #define DX8CALL_D3D(x) DX8Wrapper::_Get_D3D8()->x; DX8Wrapper::Increment_DX8_CallCount();
 #define DX8_THREAD_ASSERT() ;
 #endif
@@ -217,9 +223,9 @@ struct RenderStateStruct
 	Matrix4x4 view;
 	unsigned vertex_buffer_types[MAX_VERTEX_STREAMS];
 	unsigned index_buffer_type;
-	unsigned short vba_offset;
+	unsigned vba_offset;	// Retro42: widened — the per-frame arena offset (baseVertex) can exceed 65535
 	unsigned short vba_count;
-	unsigned short iba_offset;
+	unsigned iba_offset;	// Retro42: widened — arena index offset (firstIndex) can exceed 65535
 	VertexBufferClass* vertex_buffers[MAX_VERTEX_STREAMS];
 	IndexBufferClass* index_buffer;
 	unsigned short index_base_offset;
@@ -296,6 +302,14 @@ public:
 
 	static bool Is_Device_Lost() { return IsDeviceLost; }
 	static bool Is_Initted() { return IsInitted; }
+
+	// Backend-agnostic live device status. Wraps the raw
+	// IDirect3DDevice8::TestCooperativeLevel() check so effect/engine code never touches the
+	// device directly to query device-loss. Maps the D3D HRESULT to an abstract status; a null
+	// device reports DEVICE_LOST (not usable). This is the shape the RHI IDevice will expose,
+	// so callers migrated here move to the RHI for free once it owns the device.
+	enum DeviceStatus { DEVICE_READY, DEVICE_LOST, DEVICE_NEEDS_RESET };
+	static DeviceStatus Get_Device_Status();
 
 	static bool Has_Stencil ();
 	static void Get_Format_Name(unsigned int format, StringClass *tex_format);
@@ -382,11 +396,51 @@ public:
 		unsigned short polygon_count,
 		unsigned short min_vertex_index,
 		unsigned short vertex_count);
+	// Retro42 Vulkan: GPU-instanced particle billboards. instanceData is `instanceCount` contiguous
+	// records of `instanceStride` bytes {vec3 view-space center; float size; float angle; D3DCOLOR}.
+	// The current ShaderClass/Texture/transforms (set by the caller) drive blend/texture; Vulkan-only.
+	static void Draw_Particles_Instanced(const void* instanceData, unsigned instanceStride, unsigned instanceCount);
+	// Retro42 Vulkan: accumulate additive-particle billboards (grouped by texture) and flush them as a
+	// few instanced draws at the end of particle rendering (DoParticles), instead of one draw per system.
+	static void Accumulate_Particles_Instanced(const void* instanceData, unsigned instanceStride, unsigned instanceCount, TextureClass* tex);
+	static void Flush_Particle_Batches();
 	static void Draw_Strip(
 		unsigned short start_index,
 		unsigned short index_count,
 		unsigned short min_vertex_index,
 		unsigned short vertex_count);
+	// Immediate-mode draw from a user vertex pointer (no bound vertex buffer) — the shape of D3D8
+	// DrawPrimitiveUP, always routed through the RHI (the old GENERALSX_RHI gate and the direct
+	// device path are both gone). For small one-off draws (e.g. the occluded player-color stencil
+	// overlay) where building a vertex buffer isn't worth it. The caller sets render state
+	// beforehand.
+	static void Draw_User_Primitives(
+		D3DPRIMITIVETYPE primitive_type,
+		const void* vertices,
+		unsigned vertex_count,
+		unsigned stride,
+		DWORD fvf);
+	// Non-indexed draw from a caller-owned raw vertex buffer (no engine VertexBufferClass), for
+	// self-managed effect renderers that stream into their own dynamic buffer (e.g. snow point
+	// sprites). The caller sets render state beforehand. vertex_count is the vertex count
+	// (== point/line/tri-strip element count as appropriate). Now an explicit no-op: no native
+	// buffer-draw path exists — see the definition and docs/vulkan-only-migration.md.
+	static void Draw_Buffer_Primitives(
+		D3DPRIMITIVETYPE primitive_type,
+		IDirect3DVertexBuffer8* vertex_buffer,
+		unsigned stride,
+		DWORD fvf,
+		unsigned start_vertex,
+		unsigned vertex_count);
+	// Indexed sibling of Draw_Buffer_Primitives, for self-managed effect renderers
+	// (e.g. projected/volumetric shadows). Also an explicit no-op now — callers with a
+	// native path branch to it before reaching here (see the definition).
+	static void Draw_Buffer_Indexed_Primitives(
+		D3DPRIMITIVETYPE primitive_type,
+		IDirect3DVertexBuffer8* vertex_buffer, unsigned stride, DWORD fvf,
+		IDirect3DIndexBuffer8* index_buffer, unsigned base_vertex_index,
+		unsigned min_index, unsigned num_vertices, unsigned start_index, unsigned prim_count,
+		const Matrix4x4& world_transform);
 
 	/*
 	** Resources
@@ -437,6 +491,86 @@ public:
 
 	static IDirect3DSurface8 * _Create_DX8_Surface(unsigned int width, unsigned int height, WW3DFormat format);
 	static IDirect3DSurface8 * _Create_DX8_Surface(const char *filename);
+	// Thin wrapper over the device's CreateVertexBuffer so effect code (e.g. snow point
+	// sprites) that needs a raw, self-Lock-ed dynamic buffer creates it through the chokepoint
+	// instead of the raw device. Returns nullptr on failure.
+	static IDirect3DVertexBuffer8 * _Create_DX8_Vertex_Buffer(unsigned length, DWORD usage, DWORD fvf, D3DPOOL pool);
+	static IDirect3DIndexBuffer8 * _Create_DX8_Index_Buffer(unsigned length, DWORD usage, D3DFORMAT format, D3DPOOL pool);
+	// Retro42 Vulkan: toggle luminance (greyscale) output for the next draw(s). Used by Render2DClass to
+	// grey-out disabled UI cameos, replacing the D3D8 DOT3 texture-combiner the ubershader can't do.
+	static void Set_Grayscale(bool on);
+	// Retro42: supply the per-frame tree wind-sway wave vectors for the next draw(s), replacing the
+	// Trees.vso vertex shader (which can't load on the RHI). waveXYZ is `count` contiguous xyz triples
+	// (swayFactor[0..count-1]); they map to ubershader slots 1..count (slot 0 = no sway). Clear after.
+	static void Set_Tree_Sway(const float* waveXYZ, int count);
+	static void Clear_Tree_Sway();
+	// Road / 3-way-blend-tile noise stages: cloud modulated at stage 1 (matrix at D3DTS_TEXTURE1),
+	// optional static lightmap modulated at stage 2 sampling at cloudUV + (lightDeltaU, lightDeltaV)
+	// (the two planar projections differ only by the cloud scroll). Cleared in RoadShader2Stage::reset.
+	static void Set_Road_Noise(bool cloud, bool light, float lightDeltaU = 0.0f, float lightDeltaV = 0.0f);
+	// Water per-pixel shroud: force stage 1 = shroud-window texture modulate with camera-space
+	// texgen (matrix at D3DTS_TEXTURE1, bound via W3DShaderManager::setShroudTex(1)) on the water
+	// surface draw — retail's water shader multiplies the shroud texture as t3. Scoped to the draw.
+	static void Set_Water_Shroud(bool on);
+	// Retro42 Vulkan: route draws into an offscreen render-target texture (mid-frame RT pass
+	// suspend/resume). Pass null to resume the main pass. The texture must have been created as a
+	// render target (Create_Render_Target). Used by the resurrected reflective sea's mirror render.
+	static void Set_RHI_Render_Target(TextureClass* rt);
+	// Retro42 Vulkan: reflective-sea pipeline swap (wave.vso/pso semantics). While armed, draws go
+	// through the sea VS/PS: standard Constants UBO transforms, screen-projected reflection uv
+	// perturbed per-pixel by the bump texture (params = [bumpScale, vFlip, 0, 0]). The reflection
+	// texture is bound at slot 1 by the draw path. Scoped to the sea patch draws.
+	// Retro42 Vulkan: toggle the per-pixel water soft edge around the flat water draw (see rhi.h
+	// PipelineDesc.waterDepthMode). Replaces the per-vertex depth ramp the old backends used.
+	static void Set_RHI_Water_Depth(bool on);
+	static void Set_RHI_Soft_Alpha(bool on);   // soft alpha particles (sorted translucents; Vulkan)
+	// Retro42 Vulkan: TRUE when flat water renders the retail dest-alpha soft edge (shoreline
+	// ramp tiles + SRCBLEND=DESTALPHA water — proven live on DXVK by kill-switch probes). Default
+	// on Vulkan; GENERALSX_WATER_SOFTEDGE=1 opts into the enhanced water-mesh per-pixel ramp.
+	static bool Is_Vulkan_Retail_Water();
+	// Scoped raw-state route for the water draw's dest-alpha blend (mode 1 = INVDESTALPHA dst,
+	// mode 2 = additive/ONE dst, 0 = off). No-op on the RHI/D3D8.
+	static void Set_RHI_Dest_Alpha_Blend(int mode);
+	// Scoped alpha-only colour mask for the shoreline ramp pass (dest-alpha water mode). In that
+	// mode all OTHER pipelines are forced to RGB-only so the ramp can't be polluted.
+	static void Set_RHI_Alpha_Only_Write(bool on);
+	// GPU vertex skinning (Retro42). Before a skinned object's draws: SetBonePalette uploads its bone
+	// matrices (matrixCount 4x4, row-major like world); Set_RHI_GPU_Skin(boneVB) binds the per-vertex
+	// bone-index stream + selects the skinning shader variant; Clear_RHI_GPU_Skin restores the FF path.
+	static void Set_RHI_Bone_Palette(const float* mats, int matrixCount);
+	static void Set_RHI_GPU_Skin(unsigned boneVBHandle);
+	static void Clear_RHI_GPU_Skin();
+	// Phase 2 (instanced): upload all instances' palettes at once (returns base row) then draw the whole
+	// batch of `instanceCount` instances in one call selecting the skinning-instanced shader variant.
+	static unsigned Set_RHI_Bone_Palettes_Instanced(const float* mats, int instanceCount);
+	// Zero-copy: reserve instanceCount palette slots in the bone SSBO and return a write pointer (slot stride
+	// = 64*16 floats) so the caller builds palettes straight into GPU memory. Sets baseRow; nullptr if full.
+	static float* Reserve_RHI_Bone_Palettes_Instanced(int instanceCount, unsigned& baseRow);
+	static void Set_RHI_GPU_Skin_Instanced(unsigned boneVBHandle, unsigned instanceCount);
+	// Phase 3 (GPU COMPUTE skinning): deform the model's rest SSBO by the just-uploaded instanced palettes
+	// (baseRow) in a compute pre-pass and select the vertex-pull shader for the following instanced draw.
+	// Returns false when the deform didn't fit this frame — the caller then skips the draw.
+	static bool Set_RHI_GPU_Skin_VertexPull(unsigned restSSBO, unsigned vertCount, unsigned instanceCount, unsigned baseRow);
+	// Retro42 Vulkan: UNIFIED TERRAIN — the retail terrain.pso as one programmable draw
+	// (lerp(base@uv0, blend@uv1, vertexAlpha) x diffuse x cloud x lightmap), replacing the 4-pass
+	// FF decomposition whose pass split broke diagonal blend cells. Enable for the following
+	// terrain-tile draws with the two camera-space noise matrices + cloud/lightmap textures
+	// (either may be null); nullptr cloudMat disables. GENERALSX_NOTERRAINPS reverts to multipass.
+	static void Set_RHI_Terrain_Unified(const float* cloudScaleOffset, const float* lightScaleOffset,
+	                                    TextureClass* cloudTex, TextureClass* lightTex,
+	                                    bool blendTile = false);
+	static bool Is_Vulkan_Terrain_Unified();
+	static void Rearm_RHI_Terrain_Unified_Blend(TextureClass* cloudTex, TextureClass* lightTex);
+	static void Disarm_RHI_Terrain_Unified();
+	static Rhi::IDevice* Peek_RHI_Device();
+	// Cached device-layout projection (P_dev). Lets the RHI draw path read the current projection
+	// without a D3D device (Get_Transform(PROJECTION) would query the null device).
+	static const Matrix4x4& Peek_Projection_Matrix() { return ProjectionMatrix; }
+	// Copies a width×height region of the CURRENT render target at (x,y) into `buf` (up to
+	// bufSize bytes), via a temp system-memory surface. Returns bytes copied, or 0 on failure.
+	// Absorbs the raw GetRenderTarget/CreateImageSurface/CopyRects/Lock framebuffer-readback out
+	// of effect code (e.g. W3DSmudge heat-distortion support test).
+	static int Copy_Render_Target_Region(void* buf, int bufSize, int x, int y, int width, int height);
 	static IDirect3DSurface8 * _Get_DX8_Front_Buffer();
 	static SurfaceClass * _Get_DX8_Back_Buffer(unsigned int num=0);
 
@@ -451,6 +585,10 @@ public:
 	static void _Update_Texture(TextureClass *system, TextureClass *video);
 	static void Flush_DX8_Resource_Manager(unsigned int bytes=0);
 	static unsigned int Get_Free_Texture_RAM();
+
+	// Retro42 — capture harness: read the back buffer and write a 24-bit BMP to
+	// an absolute path. Returns true on success. Used by the automated RHI diff loop.
+	static bool Debug_Capture_BackBuffer_BMP(const char* path);
 
 	static unsigned _Get_Main_Thread_ID() { return _MainThreadID; }
 	static const D3DADAPTER_IDENTIFIER8& Get_Current_Adapter_Identifier() { return CurrentAdapterIdentifier; }
@@ -547,6 +685,32 @@ public:
 
 	static void Set_Vertex_Shader_Constant(int reg, const void* data, int count);
 	static void Set_Pixel_Shader_Constant(int reg, const void* data, int count);
+	// Shader-handle deletion chokepoint (sibling of _Create_DX8_*); keeps effect code off the
+	// raw device. With no D3D8 device these no-op; the RHI frees its own shader objects.
+	static void _Delete_DX8_Vertex_Shader(DWORD handle);
+	static void _Delete_DX8_Pixel_Shader(DWORD handle);
+	// Render-target + programmable-shader creation chokepoints. Thin HRESULT pass-throughs to the
+	// raw D3D8 device (they preserve the caller's exact hr-checking); with no such device they
+	// return E_FAIL. Used by W3DShaderManager's render-to-texture path and custom shader loading.
+	static HRESULT _Get_DX8_Render_Target(IDirect3DSurface8** surface);
+	static HRESULT _Get_DX8_Depth_Stencil_Surface(IDirect3DSurface8** surface);
+	static HRESULT _Set_DX8_Render_Target_Surface(IDirect3DSurface8* render_target, IDirect3DSurface8* depth_stencil);
+	static HRESULT _Create_DX8_Render_Target_Texture(unsigned width, unsigned height, D3DFORMAT format, IDirect3DTexture8** texture);
+	static HRESULT _Create_DX8_Vertex_Shader(const DWORD* declaration, const DWORD* function, DWORD* handle, DWORD usage);
+
+	// Retro42: Allow access to vertex shader state for the RHI backend
+	static DWORD Get_Vertex_Shader() { return Vertex_Shader; }
+	static const Vector4* Get_Vertex_Shader_Constants() { return Vertex_Shader_Constants; }
+
+	static HRESULT _Create_DX8_Pixel_Shader(const DWORD* function, DWORD* handle);
+	// Caller-owned buffer binding + non-pipeline indexed draw. Thin pass-throughs at the D3D8 stage
+	// for self-managed effect renderers that bind their own VB/IB and drive the transform via shader
+	// constants or the world matrix (e.g. W3DWater's sea/mesh/river/trapezoid passes). Distinct from
+	// Draw_Buffer_Indexed_Primitives, which forces a world transform; these touch no transform state.
+	// With no D3D8 device they no-op; the RHI draw path carries these bindings itself.
+	static void _Set_DX8_Stream_Source(unsigned stream_number, IDirect3DVertexBuffer8* stream_data, unsigned stride);
+	static void _Set_DX8_Indices(IDirect3DIndexBuffer8* index_data, unsigned base_vertex_index);
+	static void _Draw_DX8_Indexed_Primitive(D3DPRIMITIVETYPE primitive_type, unsigned min_index, unsigned num_vertices, unsigned start_index, unsigned primitive_count);
 
 	static DWORD Get_Vertex_Processing_Behavior() { return Vertex_Processing_Behavior; }
 
@@ -572,6 +736,10 @@ public:
 	static const char* Get_DX8_Render_State_Name(D3DRENDERSTATETYPE state);
 	static const char* Get_DX8_Texture_Stage_State_Name(D3DTEXTURESTAGESTATETYPE state);
 	static unsigned Get_DX8_Render_State(D3DRENDERSTATETYPE state) { return RenderStates[state]; }
+	static unsigned Get_DX8_Texture_Stage_State(unsigned stage, D3DTEXTURESTAGESTATETYPE state) { return TextureStageStates[stage][(unsigned)state]; }
+	// Cached transform (device-free: reads our shadow copy, not the device). Used to feed the
+	// ubershader the texture-transform matrix for camera-space texgen (terrain cloud/lightmap).
+	static const Matrix4x4& Get_DX8_Transform_Cached(D3DTRANSFORMSTATETYPE t) { return DX8Transforms[t]; }
 
 	// Names of the specific values of render states and texture stage states
 	static void Get_DX8_Texture_Stage_State_Value_Name(StringClass& name, D3DTEXTURESTAGESTATETYPE state, unsigned value);
@@ -808,6 +976,67 @@ WWINLINE void DX8Wrapper::Set_Pixel_Shader_Constant(int reg, const void* data, i
 	memcpy(&Pixel_Shader_Constants[reg],data,memsize);
 	DX8CALL(SetPixelShaderConstant(reg,data,count));
 }
+
+WWINLINE void DX8Wrapper::_Delete_DX8_Vertex_Shader(DWORD handle)
+{
+	if (handle && _Get_D3D_Device8()) _Get_D3D_Device8()->DeleteVertexShader(handle);
+}
+
+WWINLINE void DX8Wrapper::_Delete_DX8_Pixel_Shader(DWORD handle)
+{
+	if (handle && _Get_D3D_Device8()) _Get_D3D_Device8()->DeletePixelShader(handle);
+}
+
+WWINLINE HRESULT DX8Wrapper::_Get_DX8_Render_Target(IDirect3DSurface8** surface)
+{
+	if (!_Get_D3D_Device8()) return E_FAIL;
+	return _Get_D3D_Device8()->GetRenderTarget(surface);
+}
+
+WWINLINE HRESULT DX8Wrapper::_Get_DX8_Depth_Stencil_Surface(IDirect3DSurface8** surface)
+{
+	if (!_Get_D3D_Device8()) return E_FAIL;
+	return _Get_D3D_Device8()->GetDepthStencilSurface(surface);
+}
+
+WWINLINE HRESULT DX8Wrapper::_Set_DX8_Render_Target_Surface(IDirect3DSurface8* render_target, IDirect3DSurface8* depth_stencil)
+{
+	if (!_Get_D3D_Device8()) return E_FAIL;
+	return _Get_D3D_Device8()->SetRenderTarget(render_target, depth_stencil);
+}
+
+WWINLINE HRESULT DX8Wrapper::_Create_DX8_Render_Target_Texture(unsigned width, unsigned height, D3DFORMAT format, IDirect3DTexture8** texture)
+{
+	if (!_Get_D3D_Device8()) return E_FAIL;
+	return _Get_D3D_Device8()->CreateTexture(width, height, 1, D3DUSAGE_RENDERTARGET, format, D3DPOOL_DEFAULT, texture);
+}
+
+WWINLINE HRESULT DX8Wrapper::_Create_DX8_Vertex_Shader(const DWORD* declaration, const DWORD* function, DWORD* handle, DWORD usage)
+{
+	if (!_Get_D3D_Device8()) return E_FAIL;
+	return _Get_D3D_Device8()->CreateVertexShader(declaration, function, handle, usage);
+}
+
+WWINLINE HRESULT DX8Wrapper::_Create_DX8_Pixel_Shader(const DWORD* function, DWORD* handle)
+{
+	if (!_Get_D3D_Device8()) return E_FAIL;
+	return _Get_D3D_Device8()->CreatePixelShader(function, handle);
+}
+
+WWINLINE void DX8Wrapper::_Set_DX8_Stream_Source(unsigned stream_number, IDirect3DVertexBuffer8* stream_data, unsigned stride)
+{
+	if (_Get_D3D_Device8()) _Get_D3D_Device8()->SetStreamSource(stream_number, stream_data, stride);
+}
+
+WWINLINE void DX8Wrapper::_Set_DX8_Indices(IDirect3DIndexBuffer8* index_data, unsigned base_vertex_index)
+{
+	if (_Get_D3D_Device8()) _Get_D3D_Device8()->SetIndices(index_data, base_vertex_index);
+}
+
+WWINLINE void DX8Wrapper::_Draw_DX8_Indexed_Primitive(D3DPRIMITIVETYPE primitive_type, unsigned min_index, unsigned num_vertices, unsigned start_index, unsigned primitive_count)
+{
+	if (_Get_D3D_Device8()) _Get_D3D_Device8()->DrawIndexedPrimitive(primitive_type, min_index, num_vertices, start_index, primitive_count);
+}
 // shader system updates KJM ^
 // GeneralsX @refactor BenderAI 10/02/2026 - fighter19 pattern Matrix4x4 parameter not D3DMATRIX
 WWINLINE void DX8Wrapper::_Set_DX8_Transform(D3DTRANSFORMSTATETYPE transform, const Matrix4x4& m)
@@ -818,6 +1047,24 @@ WWINLINE void DX8Wrapper::_Set_DX8_Transform(D3DTRANSFORMSTATETYPE transform, co
 #endif
 	{
 		DX8Transforms[transform]=m;
+		// Retro42: BuildRhiState builds the draw's world/view from render_state.world/view, and the
+		// DX8CALL below no-ops without a device. _Set_DX8_Transform is the device-direct setter used by the
+		// sorting renderer (Apply_Render_State) to place translucent meshes — without this mirror those draws
+		// (e.g. the team-color faction emblem) keep a stale identity world and render at the map origin,
+		// off-screen. The caller passes render_state-convention matrices (already transposed like Set_Transform
+		// stores), so assign directly — do NOT transpose again.
+		// Vulkan-only: mirror world/view into render_state (BuildRhiState reads these; DX8CALL below
+		// no-ops without a device). Caller passes render_state-convention (transposed) matrices — assign
+		// directly, do NOT transpose again.
+		if (transform==(D3DTRANSFORMSTATETYPE)D3DTS_WORLD) {
+			render_state.world=m;
+			render_state_changed|=(unsigned)WORLD_CHANGED;
+			render_state_changed&=~(unsigned)WORLD_IDENTITY;
+		} else if (transform==(D3DTRANSFORMSTATETYPE)D3DTS_VIEW) {
+			render_state.view=m;
+			render_state_changed|=(unsigned)VIEW_CHANGED;
+			render_state_changed&=~(unsigned)VIEW_IDENTITY;
+		}
 		SNAPSHOT_SAY(("DX8 - SetTransform %d [%f,%f,%f,%f][%f,%f,%f,%f][%f,%f,%f,%f][%f,%f,%f,%f]",
 			transform,
 			m[0][0],m[0][1],m[0][2],m[0][3],
@@ -832,7 +1079,20 @@ WWINLINE void DX8Wrapper::_Set_DX8_Transform(D3DTRANSFORMSTATETYPE transform, co
 // GeneralsX @bugfix BenderAI 13/02/2026 Matrix4x4 for GLM compatibility (fighter19 pattern)
 WWINLINE void DX8Wrapper::_Get_DX8_Transform(D3DTRANSFORMSTATETYPE transform, Matrix4x4& m)
 {
-	DX8CALL(GetTransform(transform,(D3DMATRIX*)&m));
+	// Retro42 @bugfix: on the RHI there is no D3D device, so DX8CALL(GetTransform) is a no-op and would
+	// leave 'm' uninitialized. Callers (e.g. W3DShaderManager's shroud/heat-haze texgen, which reads
+	// D3DTS_VIEW to build a projection) then compute from garbage. Reconstruct from the engine's cached
+	// transforms instead: world/view are stored TRANSPOSED by Set_Transform (undo it), projection lives
+	// in ProjectionMatrix (also transposed), and texture-stage matrices are cached raw in DX8Transforms.
+	// Vulkan-only: no D3D device, so return the SAME matrices GetTransform would. world/view are
+	// device-convention (D3D row-vector) matrices populated by _Set_DX8_Transform; do NOT transpose
+	// (D3DXMatrixInverse and W3DShaderManager's texgen math expect D3D layout).
+	switch ((int)transform) {
+	case D3DTS_WORLD:      m = render_state.world; return;
+	case D3DTS_VIEW:       m = render_state.view;  return;
+	case D3DTS_PROJECTION: m = ProjectionMatrix;   return;
+	default:               m = DX8Transforms[transform]; return;
+	}
 }
 
 // ----------------------------------------------------------------------------
@@ -1313,7 +1573,9 @@ WWINLINE void DX8Wrapper::Set_Transform(D3DTRANSFORMSTATETYPE transform,const Ma
 		break;
 	case D3DTS_PROJECTION:
 		{
-			Matrix4x4 ProjectionMatrix=m.Transpose();
+			// Retro42: write the cached member (was a shadowing local) so the RHI path can
+			// read the current projection — DX8CALL no-ops with no device, losing it otherwise.
+			ProjectionMatrix=m.Transpose();
 			ZFar=0.0f;
 			ZNear=0.0f;
 			DX8CALL(SetTransform(D3DTS_PROJECTION,(D3DMATRIX*)&ProjectionMatrix));
