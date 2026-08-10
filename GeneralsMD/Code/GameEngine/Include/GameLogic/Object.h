@@ -754,6 +754,7 @@ private:
 
 	AIUpdateInterface*						m_ai;	///< ai interface (if any), cached for handy access. (duplicate of entry in the module array!)
 	PhysicsBehavior*							m_physics;	///< physics interface (if any), cached for handy access. (duplicate of entry in the module array!)
+	ProductionUpdateInterface*		m_productionUpdate;	///< production interface (if any), cached for handy access — getProductionUpdateInterface is called in per-frame scans over all owned objects. (duplicate of entry in the module array!)
 
 	PartitionData*								m_partitionData;	///< our PartitionData
 	RadarObject*									m_radarData;				///< radar data

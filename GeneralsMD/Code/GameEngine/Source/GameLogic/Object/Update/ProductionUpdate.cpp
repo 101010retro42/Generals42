@@ -160,6 +160,8 @@ ProductionEntry::ProductionEntry()
 	m_prev = nullptr;
 	m_productionQuantityProduced = 0;
 	m_productionQuantityTotal = 0;
+	m_repeating = FALSE;
+	m_paid = TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -183,6 +185,7 @@ ProductionUpdate::ProductionUpdate( Thing *thing, const ModuleData* moduleData )
 	m_productionQueueTail = nullptr;
 	m_productionCount = 0;
 	m_uniqueID = (ProductionID)1;
+	m_repeatUniqueID = (ProductionID)0x40000000;	// disjoint from client-allocated IDs (see header)
 	for (Int i = 0; i < DOOR_COUNT_MAX; ++i)
 	{
 		m_doors[i].m_doorOpenedFrame = 0;
@@ -471,9 +474,13 @@ void ProductionUpdate::cancelUnitCreate( ProductionID productionID )
 		{
 
 			// give the player the cost of the object back
-			Player *player = getObject()->getControllingPlayer();
-			Money *money = player->getMoney();
-			money->deposit( production->m_objectToProduce->calcCostToBuild( player ), TRUE, FALSE );
+			// (Retro42 repeat-production: unpaid waiting entries never withdrew, so no refund)
+			if( production->m_paid )
+			{
+				Player *player = getObject()->getControllingPlayer();
+				Money *money = player->getMoney();
+				money->deposit( production->m_objectToProduce->calcCostToBuild( player ), TRUE, FALSE );
+			}
 
 			// remove from queue list
 			removeFromProductionQueue( production );
@@ -519,6 +526,135 @@ void ProductionUpdate::cancelAllUnitsOfType( const ThingTemplate *unitType)
 			// advance
 			production = production->m_next;
 
+		}
+
+	}
+
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Retro42 repeat-production: flag an already-queued entry as repeating.  Called from the
+	* logic message dispatch right after queueCreateUnit for a right-click build order. */
+//-------------------------------------------------------------------------------------------------
+void ProductionUpdate::markProductionRepeating( ProductionID productionID )
+{
+
+	for( ProductionEntry *production = m_productionQueue; production; production = production->m_next )
+	{
+
+		if( production->m_productionID == productionID )
+		{
+			production->m_repeating = TRUE;
+			return;
+		}
+
+	}
+
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Retro42 repeat-production: re-queue a finished repeating entry at the tail of the queue.
+	* The new entry is UNPAID — attemptToFundWaitingEntries() withdraws the cost once the player
+	* can afford it again, so a broke player idles gracefully instead of losing the loop. */
+//-------------------------------------------------------------------------------------------------
+void ProductionUpdate::queueRepeatEntry( const ThingTemplate *unitType )
+{
+	const ProductionUpdateModuleData *data = getProductionUpdateModuleData();
+
+	if( m_productionCount >= data->m_maxQueueEntries )
+		return;  // should be impossible (we just freed our own slot), but never overflow
+
+	ProductionEntry *production = newInstance(ProductionEntry);
+
+	// same quantity-modifier treatment as queueCreateUnit (e.g. Red Guards x2 per purchase)
+	production->m_productionQuantityTotal = 1;
+	production->m_productionQuantityProduced = 0;
+	for( std::vector<QuantityModifier>::const_iterator it = data->m_quantityModifiers.begin(); it != data->m_quantityModifiers.end(); ++it )
+	{
+		const ThingTemplate* productionTemplate = TheThingFactory->findTemplate( it->m_templateName );
+		if( productionTemplate && productionTemplate->isEquivalentTo( unitType ) )
+		{
+			production->m_productionQuantityTotal = it->m_quantity;
+			break;
+		}
+	}
+
+	production->m_type = PRODUCTION_UNIT;
+	production->m_objectToProduce = unitType;
+	// NOT requestUniqueUnitID(): that counter is advanced by the client UI at click time, so a
+	// replay resim (no client) would hand out different IDs and recorded cancel messages would
+	// miss.  Repeat entries allocate from a logic-only counter in a disjoint range instead.
+	production->m_productionID = m_repeatUniqueID;
+	m_repeatUniqueID = (ProductionID)( m_repeatUniqueID + 1 );
+	production->m_exitDoor = DOOR_NONE_AVAILABLE;
+	production->m_repeating = TRUE;
+	production->m_paid = FALSE;
+
+	addToProductionQueue( production );
+
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Retro42 repeat-production: withdraw the cost for unpaid (waiting-for-funds) entries.
+	* Strictly in queue order — funding stops at the first entry that cannot pay, so a cheap
+	* later entry can never starve an earlier one.  Parking-place producers (airfields) reserve
+	* their door here, at pay time, mirroring what queueCreateUnit does at queue time. */
+//-------------------------------------------------------------------------------------------------
+void ProductionUpdate::attemptToFundWaitingEntries()
+{
+	Player *player = getObject()->getControllingPlayer();
+	if( player == nullptr )
+		return;
+
+	for( ProductionEntry *production = m_productionQueue; production; production = production->m_next )
+	{
+
+		if( production->m_paid )
+			continue;
+
+		// unpaid entries are only ever units (created by queueRepeatEntry)
+		const ThingTemplate *unitType = production->m_objectToProduce;
+
+		//
+		// full build gate (money, prereqs, player unit caps, parking space, script-disabled
+		// factory) — but CANMAKE_QUEUE_FULL passes, because this entry already owns its slot
+		//
+		CanMakeType cmt = TheBuildAssistant->canMakeUnit( getObject(), unitType );
+		if( cmt != CANMAKE_OK && cmt != CANMAKE_QUEUE_FULL )
+			break;
+
+		// reserve the exit door now for producers that reserve at queue time (airfields)
+		ExitDoorType exitDoor = DOOR_NONE_AVAILABLE;
+		Bool doorBlocked = FALSE;
+		ParkingPlaceBehaviorInterface* pp = nullptr;
+		for( BehaviorModule** i = getObject()->getBehaviorModules(); *i; ++i )
+		{
+			if( (pp = (*i)->getParkingPlaceBehaviorInterface()) != nullptr )
+			{
+				if( pp->shouldReserveDoorWhenQueued( unitType ) )
+				{
+					ExitInterface* exitInterface = getObject()->getObjectExitInterface();
+					if( exitInterface )
+						exitDoor = exitInterface->reserveDoorForExit( unitType, nullptr );
+					if( exitDoor == DOOR_NONE_AVAILABLE )
+						doorBlocked = TRUE;
+				}
+				break;
+			}
+		}
+		if( doorBlocked )
+			break;
+
+		Money *money = player->getMoney();
+		money->withdraw( unitType->calcCostToBuild( player ) );
+		production->m_exitDoor = exitDoor;
+		production->m_paid = TRUE;
+
+		static const Bool s_buildLog = (getenv("GENERALSX_BUILDLOG") != nullptr);
+		if (s_buildLog)
+		{
+			fprintf(stderr, "[BUILDLOG] f%d REPEAT funded %s id=%d\n",
+				TheGameLogic->getFrame(), unitType->getName().str(), (Int)production->m_productionID);
 		}
 
 	}
@@ -683,6 +819,17 @@ UpdateSleepTime ProductionUpdate::update()
 	}
 
 	//
+	// Retro42 repeat-production: entries re-queued by a repeating slot start unpaid; try to
+	// fund them now, then build the first FUNDED entry (waiting entries never block later
+	// paid ones, so manual orders keep flowing while a repeat waits for money)
+	//
+	attemptToFundWaitingEntries();
+	while( production && production->m_paid == FALSE )
+		production = production->m_next;
+	if( production == nullptr )
+		return UPDATE_SLEEP_NONE;  // everything in the queue is waiting for funds
+
+	//
 	// you can disallow types of units on the fly in scripts, so if there is something
 	// in the queue that suddenly can't be build then get rid of it
 	//
@@ -715,6 +862,19 @@ UpdateSleepTime ProductionUpdate::update()
 	production->m_percentComplete = INT_TO_REAL( production->m_framesUnderConstruction ) /
 																	INT_TO_REAL( totalProductionFrames ) *
 																	100.0f;
+
+	// Retro42 diag (GENERALSX_BUILDLOG=1): trace unit/upgrade production per logic frame to
+	// verify wall-clock production times are unchanged by the render/logic frame rate decoupling.
+	{
+		static const Bool s_buildLog = (getenv("GENERALSX_BUILDLOG") != nullptr);
+		if (s_buildLog)
+		{
+			fprintf(stderr, "[BUILDLOG] f%d PROD %s pct=%.2f totalFrames=%d\n",
+				TheGameLogic->getFrame(),
+				production->m_type == PRODUCTION_UNIT ? production->m_objectToProduce->getName().str() : "upgrade",
+				production->m_percentComplete, totalProductionFrames);
+		}
+	}
 
 	// if we've reached 100% or more we're done, tada!
 	if( production->m_percentComplete >= 100.0f )
@@ -864,11 +1024,27 @@ UpdateSleepTime ProductionUpdate::update()
 
 				if( production->getProductionQuantityRemaining() == 0 )
 				{
+					// Retro42 repeat-production: a repeating entry re-queues itself at the tail
+					Bool requeue = production->m_repeating;
+					const ThingTemplate *repeatType = production->m_objectToProduce;
+
 					// remove this production entry so we can go on to the next if we are totally finished
 					removeFromProductionQueue( production );
 
 					// delete the production entry
 					deleteInstance(production);
+
+					if( requeue )
+					{
+						queueRepeatEntry( repeatType );
+
+						static const Bool s_buildLog = (getenv("GENERALSX_BUILDLOG") != nullptr);
+						if (s_buildLog)
+						{
+							fprintf(stderr, "[BUILDLOG] f%d REPEAT requeued %s\n",
+								TheGameLogic->getFrame(), repeatType->getName().str());
+						}
+					}
 				}
 
 			}
@@ -1180,26 +1356,8 @@ void ProductionUpdate::setHoldDoorOpen(ExitDoorType exitDoor, Bool holdIt)
 // ------------------------------------------------------------------------------------------------
 /*static*/ ProductionUpdateInterface *ProductionUpdate::getProductionUpdateInterfaceFromObject( Object *obj )
 {
-
-	// sanity
-	if( obj == nullptr )
-		return nullptr;
-
-	BehaviorModule **bmi;
-	ProductionUpdateInterface *pui = nullptr;
-	for( bmi = obj->getBehaviorModules(); *bmi; ++bmi )
-	{
-
-		pui = (*bmi)->getProductionUpdateInterface();
-		if( pui )
-			return pui;
-
-	}
-
-	// interface not found
-	return nullptr;
-
-
+	// the interface pointer is cached on the Object at module-creation time (like m_ai/m_physics)
+	return obj ? obj->getProductionUpdateInterface() : nullptr;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1216,13 +1374,15 @@ void ProductionUpdate::crc( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version */
+	* 1: Initial version
+	* 2: Retro42 repeat-production: per-entry m_repeating + m_paid
+	* 3: Retro42 repeat-production: m_repeatUniqueID (logic-only ID counter) */
 // ------------------------------------------------------------------------------------------------
 void ProductionUpdate::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 3;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1272,6 +1432,13 @@ void ProductionUpdate::xfer( Xfer *xfer )
 
 			// exit door
 			xfer->xferInt( (Int*)&production->m_exitDoor );
+
+			// Retro42 repeat-production flags
+			if( version >= 2 )
+			{
+				xfer->xferBool( &production->m_repeating );
+				xfer->xferBool( &production->m_paid );
+			}
 
 		}
 
@@ -1362,12 +1529,23 @@ void ProductionUpdate::xfer( Xfer *xfer )
 			// exit door
 			xfer->xferInt( (Int*)&production->m_exitDoor );
 
+			// Retro42 repeat-production flags
+			if( version >= 2 )
+			{
+				xfer->xferBool( &production->m_repeating );
+				xfer->xferBool( &production->m_paid );
+			}
+
 		}
 
 	}
 
 	// unique id
 	xfer->xferUser( &m_uniqueID, sizeof( ProductionID ) );
+
+	// Retro42 repeat-production: logic-only repeat ID counter
+	if( version >= 3 )
+		xfer->xferUser( &m_repeatUniqueID, sizeof( ProductionID ) );
 
 	// production count
 	xfer->xferUnsignedInt( &m_productionCount );

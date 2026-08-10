@@ -438,6 +438,10 @@ public:
 		MSG_META_PLACE_BEACON,
 		MSG_META_REMOVE_BEACON,
 
+		// Retro42: safe to append here -- meta messages are client-side only and every networked
+		// ordinal is pinned from MSG_BEGIN_NETWORK_MESSAGES = 1000 below, so nothing recorded shifts.
+		MSG_META_CYCLE_UNIT_STANCE,									///< stances: cycle the selection Engage -> Hold -> Avoid
+
 		MSG_END_META_MESSAGES,											///< Marker to delineate "meta" messages
 
 		MSG_MOUSEOVER_DRAWABLE_HINT,								///< (drawableid) the given drawable is under the mouse, regardless of button states
@@ -603,6 +607,12 @@ public:
 		MSG_LOGIC_CRC,															///< CRC from the logic passed around in a network game :)
 		MSG_SET_MINE_CLEARING_DETAIL,								///< CRC from the logic passed around in a network game :)
 		MSG_ENABLE_RETALIATION_MODE,								///< Turn retaliation mode on or off.
+
+		// Retro42: appended AFTER the retail set (the =1900 pin below absorbs the insertion, so
+		// every retail ordinal is unchanged and old replays stay parseable)
+		MSG_CANCEL_UNIT_CREATE_AT_FACTORY,					///< production overview strip: cancel a queued unit on a SPECIFIC factory (args: objectID producer, integer productionID) without touching the current selection
+		MSG_DO_ATTACK_FOLLOW_PATH,									///< patrol: attack-follow a point path with the current selection (args: N locations, then integer loop flag)
+		MSG_SET_UNIT_STANCE,												///< stances: set the current selection's stance (arg: integer UnitStance, or -1 to cycle)
 
 		MSG_BEGIN_DEBUG_NETWORK_MESSAGES = 1900,		///< network messages that exist only in debug/internal builds. all grouped separately.
 

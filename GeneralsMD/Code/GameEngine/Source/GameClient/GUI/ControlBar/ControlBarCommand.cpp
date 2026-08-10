@@ -58,12 +58,15 @@
 #include "GameClient/GameWindow.h"
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/GadgetPushButton.h"
+#include "GameClient/GlobalLanguage.h"
 
 
 // PRIVATE DATA ///////////////////////////////////////////////////////////////////////////////////
 static GameWindow *commandWindows[ MAX_COMMANDS_PER_SET ];
 Bool commandWindowsInitialized = FALSE;
 static Color BuildClockColor = GameMakeColor(0,0,0,100);
+// Retro42 repeat-production: full-face shade on queue slots that wait for funds
+static Color WaitingForFundsClockColor = GameMakeColor(200,140,0,120);
 // STATIC DATA STORAGE ////////////////////////////////////////////////////////////////////////////
 ControlBar::ContainEntry ControlBar::m_containData[ MAX_COMMANDS_PER_SET ];
 
@@ -588,6 +591,18 @@ void ControlBar::populateBuildQueue( Object *producer )
 		//become invisible meaning the image that was there will be showed.
 		m_queueData[ i ].control->winClearStatus( WIN_STATUS_USE_OVERLAY_STATES );
 
+		//
+		// Retro42 repeat-production: the "R" badge text needs a resolution-scaled font —
+		// the .wnd font on these buttons is a raw Arial 8 (unreadable at high resolutions)
+		//
+		if( TheFontLibrary )
+		{
+			Int pointSize = TheGlobalLanguageData ? TheGlobalLanguageData->adjustFontSize( 8 ) : 8;
+			GameFont *badgeFont = TheFontLibrary->getFont( "Arial", pointSize, TRUE );
+			if( badgeFont )
+				m_queueData[ i ].control->winSetFont( badgeFont );
+		}
+
 		// set the text of the window to nothing by default
 		GadgetButtonSetText( m_queueData[ i ].control, L"" );
 
@@ -636,6 +651,10 @@ void ControlBar::populateBuildQueue( Object *producer )
 			//Show the veterancy rank of the object being constructed in the queue
 			const Image *image = calculateVeterancyOverlayForThing( production->getProductionObject() );
 			GadgetButtonDrawOverlayImage( m_queueData[ windowIndex ].control, image );
+
+			// Retro42 repeat-production: badge repeating entries
+			if( production->isRepeating() )
+				GadgetButtonSetText( m_queueData[ windowIndex ].control, L"R" );
 			//
 			// note we're not setting a disabled image into the queue button ... when there is
 			// nothing in the queue we set the button to disabled, we want to leave the disabled
@@ -725,7 +744,19 @@ void ControlBar::updateContextCommand()
 	// the queue is visible we need to check to see if we should hide it and show the portrait,
 	// and if the queue is hidden, we need to check and see if it should become shown
 	//
-	if( m_contextParent[ CP_BUILD_QUEUE ]->winIsHidden() == TRUE )
+
+	// Retro42: with several factories selected (the shared multi-factory command context), do NOT
+	// show any single factory's build queue — it would be misleading (which factory?). The per-factory
+	// queues live in the production overview strip. Keep the queue hidden and show the portrait.
+	const Bool suppressQueueForMulti = ( TheInGameUI->getSelectCount() > 1 );
+	if( suppressQueueForMulti )
+	{
+		if( m_contextParent[ CP_BUILD_QUEUE ]->winIsHidden() == FALSE )
+			m_contextParent[ CP_BUILD_QUEUE ]->winHide( TRUE );
+		setPortraitByObject( obj );
+	}
+
+	if( !suppressQueueForMulti && m_contextParent[ CP_BUILD_QUEUE ]->winIsHidden() == TRUE )
 	{
 
 		if( pu && pu->firstProduction() != nullptr )
@@ -758,7 +789,7 @@ void ControlBar::updateContextCommand()
 	}
 
 	// update a visible production queue
-	if( m_contextParent[ CP_BUILD_QUEUE ]->winIsHidden() == FALSE )
+	if( !suppressQueueForMulti && m_contextParent[ CP_BUILD_QUEUE ]->winIsHidden() == FALSE )
 	{
 
 		// when the build queue is enabled, the selected portrait cannot be shown
@@ -775,25 +806,55 @@ void ControlBar::updateContextCommand()
 			// update the whole queue as necessary
 			if( pu->getProductionCount() != m_displayedQueueCount )
 				populateBuildQueue( obj );
+			else
+			{
+				//
+				// Retro42 repeat-production: a repeating entry that completes re-queues
+				// itself in the same frame, so the count alone misses the reorder (remove +
+				// add nets zero) — repopulate when any slot's entry no longer matches
+				//
+				const ProductionEntry *produce = pu->firstProduction();
+				for( Int slot = 0; produce && slot < MAX_BUILD_QUEUE_BUTTONS;
+						 produce = pu->nextProduction( produce ), ++slot )
+				{
+					Bool stale;
+					if( produce->getProductionType() == PRODUCTION_UNIT )
+						stale = ( m_queueData[ slot ].type != PRODUCTION_UNIT ||
+											m_queueData[ slot ].productionID != produce->getProductionID() );
+					else
+						stale = ( m_queueData[ slot ].type != PRODUCTION_UPGRADE ||
+											m_queueData[ slot ].upgradeToResearch != produce->getProductionUpgrade() );
+					if( stale )
+					{
+						populateBuildQueue( obj );
+						break;
+					}
+				}
+			}
 
 			//
-			// update the build percentage on the first thing (the thing that's being built)
-			// in the queue
+			// update the build percentage on the thing that's being built.  Retro42
+			// repeat-production: the building entry is the first FUNDED one (unpaid entries
+			// waiting for money never build), so walk the slots — active entry gets the
+			// normal progress clock, waiting entries get a full-face amber shade.  The clock
+			// is one-shot (cleared on every draw), so it must be re-stamped each frame.
 			//
 			const ProductionEntry *produce = pu->firstProduction();
-			if( produce )
+			Bool activeFound = FALSE;
+			for( Int slot = 0; produce && slot < MAX_BUILD_QUEUE_BUTTONS;
+					 produce = pu->nextProduction( produce ), ++slot )
 			{
-				static NameKeyType winID = TheNameKeyGenerator->nameToKey( "ControlBar.wnd:ButtonQueue01" );
-				GameWindow *win = TheWindowManager->winGetWindowFromId( m_contextParent[ CP_BUILD_QUEUE ], winID );
+				GameWindow *win = m_queueData[ slot ].control;
+				if( win == nullptr )
+					continue;
 
-				DEBUG_ASSERTCRASH( win, ("updateContextCommand: Unable to find first build queue button") );
-				//				UnicodeString text;
-				//
-				//				text.format( L"%.0f%%", produce->getPercentComplete() );
-				//				GadgetButtonSetText( win, text );
-
-				GadgetButtonDrawInverseClock(win,produce->getPercentComplete(), m_buildUpClockColor);
-
+				if( produce->isPaid() == FALSE )
+					GadgetButtonDrawInverseClock( win, 0, WaitingForFundsClockColor );
+				else if( activeFound == FALSE )
+				{
+					GadgetButtonDrawInverseClock( win, produce->getPercentComplete(), m_buildUpClockColor );
+					activeFound = TRUE;
+				}
 			}
 
 		}
@@ -1015,7 +1076,7 @@ CommandAvailability ControlBar::getCommandAvailability( const CommandButton *com
 			|| command->getCommandType() == GUI_COMMAND_SPECIAL_POWER_CONSTRUCT_FROM_SHORTCUT )
 	{
 		if (ThePlayerList && ThePlayerList->getLocalPlayer())
-			obj = ThePlayerList->getLocalPlayer()->findMostReadyShortcutSpecialPowerOfType( command->getSpecialPowerTemplate()->getSpecialPowerType() );
+			obj = ThePlayerList->getLocalPlayer()->findMostReadyShortcutSpecialPowerForTemplate( command->getSpecialPowerTemplate() );
 		else
 			obj = nullptr;
 	}
@@ -1258,10 +1319,40 @@ CommandAvailability ControlBar::getCommandAvailability( const CommandButton *com
 			// if this object already has this upgrade, or is researching it already in the queue
 			// we will disable the button so you can't build another one
 			//
-			if( obj->hasUpgrade( command->getUpgradeTemplate() ) == TRUE ||
-					pu->isUpgradeInQueue( command->getUpgradeTemplate() ) == TRUE ||
-					obj->affectedByUpgrade( command->getUpgradeTemplate() ) == FALSE )
-				return COMMAND_CANT_AFFORD;//COMMAND_RESTRICTED;
+			// Retro42: with several buildings selected, keep the object-upgrade button available as
+			// long as ANY selected building can still take it (e.g. some power plants already have
+			// Control Rods while others don't). Only grey out when every selected building already has
+			// it, is researching it, or can't be affected.
+			//
+			{
+				const UpgradeTemplate *upT = command->getUpgradeTemplate();
+				Bool anyNeedsIt;
+				if( TheInGameUI->getSelectCount() > 1 )
+				{
+					anyNeedsIt = FALSE;
+					const DrawableList *sel = TheInGameUI->getAllSelectedDrawables();
+					for( DrawableListCIt it = sel->begin(); it != sel->end() && !anyNeedsIt; ++it )
+					{
+						Drawable *d = *it;
+						Object *o = d ? d->getObject() : nullptr;
+						if( o == nullptr )
+							continue;
+						ProductionUpdateInterface *opu = o->getProductionUpdateInterface();
+						if( o->hasUpgrade( upT ) == FALSE &&
+								( opu == nullptr || opu->isUpgradeInQueue( upT ) == FALSE ) &&
+								o->affectedByUpgrade( upT ) == TRUE )
+							anyNeedsIt = TRUE;
+					}
+				}
+				else
+				{
+					anyNeedsIt = ( obj->hasUpgrade( upT ) == FALSE &&
+												 pu->isUpgradeInQueue( upT ) == FALSE &&
+												 obj->affectedByUpgrade( upT ) == TRUE );
+				}
+				if( !anyNeedsIt )
+					return COMMAND_CANT_AFFORD;//COMMAND_RESTRICTED;
+			}
 
 			if( TheUpgradeCenter->canAffordUpgrade( player, command->getUpgradeTemplate() ) == FALSE )
 				return COMMAND_RESTRICTED;//COMMAND_CANT_AFFORD;

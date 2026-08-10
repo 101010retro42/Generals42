@@ -31,12 +31,18 @@
 // USER INCLUDES //////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "Common/MessageStream.h"
 #include "Common/ThingTemplate.h"
 #include "GameClient/ControlBar.h"
+#include "GameClient/Display.h"
+#include "GameClient/Gadget.h"
+#include "GameClient/GameFont.h"
+#include "GameClient/GlobalLanguage.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/GadgetPushButton.h"
 #include "GameClient/GameWindow.h"
+#include "GameClient/GameWindowManager.h"
 #include "GameClient/InGameUI.h"
 #include "GameLogic/Object.h"
 
@@ -287,6 +293,384 @@ void ControlBar::populateMultiSelect()
 	// set the portrait image
 	setPortraitByObject( portraitObj );
 
+	// fill the unused command slots with per-type selection-composition icons
+	populateSubSelectIcons();
+
+}
+
+//-------------------------------------------------------------------------------------------------
+// Retro42 selection-composition icons
+//-------------------------------------------------------------------------------------------------
+
+// Category ladder for icon ordering: dozers/workers, infantry, ground vehicles, aircraft,
+// everything else. Checked in this order because dozers and aircraft are also KINDOF_VEHICLE.
+static Int subSelectCategoryRank( const ThingTemplate *tmpl )
+{
+	if( tmpl->isKindOf( KINDOF_DOZER ) || tmpl->isKindOf( KINDOF_HARVESTER ) )
+		return 0;
+	if( tmpl->isKindOf( KINDOF_INFANTRY ) )
+		return 1;
+	if( tmpl->isKindOf( KINDOF_AIRCRAFT ) )
+		return 3;
+	if( tmpl->isKindOf( KINDOF_VEHICLE ) )
+		return 2;
+	return 4;
+}
+
+struct SubSelectBucket
+{
+	const ThingTemplate *tmpl;
+	Int count;
+};
+
+static Bool subSelectBucketLess( const SubSelectBucket &a, const SubSelectBucket &b )
+{
+	Int rankA = subSelectCategoryRank( a.tmpl );
+	Int rankB = subSelectCategoryRank( b.tmpl );
+	if( rankA != rankB )
+		return rankA < rankB;
+	if( a.tmpl->friend_getBuildCost() != b.tmpl->friend_getBuildCost() )
+		return a.tmpl->friend_getBuildCost() > b.tmpl->friend_getBuildCost();
+	return a.tmpl->getName().compare( b.tmpl->getName() ) < 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** System callback for the icon-row buttons.  They are top-level windows (their own
+	* owner), so gadget messages come here instead of the ControlBar.wnd callback. */
+//-------------------------------------------------------------------------------------------------
+static WindowMsgHandledType SubSelectIconSystem( GameWindow *window, UnsignedInt msg,
+																								 WindowMsgData mData1, WindowMsgData mData2 )
+{
+	switch( msg )
+	{
+		case GBM_SELECTED:
+		case GBM_SELECTED_RIGHT:
+		{
+			GameWindow *control = (GameWindow *)mData1;
+			if( TheControlBar )
+				TheControlBar->processSubSelectIconClick( control, (GadgetGameMessage)msg );
+			return MSG_HANDLED;
+		}
+		default:
+			break;
+	}
+	return GadgetPushButtonSystem( window, msg, mData1, mData2 );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** One-time creation of the icon tiles: small pushbuttons overlaying the left five
+	* columns of the command grid, filling bottom-left first, left→right, then wrapping
+	* one row up (the right two columns stay reserved for the shared orders).  Top-level
+	* windows, NOT parented to the bar, so the tiles survive collapsing the bar. */
+//-------------------------------------------------------------------------------------------------
+void ControlBar::createSubSelectIconWindows()
+{
+	if( m_subSelectWindowsCreated )
+		return;
+	m_subSelectWindowsCreated = TRUE;
+
+	Int screenW = TheDisplay ? (Int)TheDisplay->getWidth() : 800;
+	Int screenH = TheDisplay ? (Int)TheDisplay->getHeight() : 600;
+
+	// half command-button size, in 800x600 creation units like the .wnd geometry: the
+	// command grid spans x=223-603 / y=494-589; the icon tiles cover the columns-1-5
+	// region (x<498) from the grid's bottom edge upward
+	Int iconW = screenW * 25 / 800;
+	Int iconH = screenH * 22 / 600;
+	Int gapX  = screenW * 3 / 800;
+	Int gapY  = screenH * 3 / 600;
+	Int x0    = screenW * 223 / 800;
+	Int yBot  = screenH * 589 / 600;
+	const Int perRow = 9;
+
+	GameFont *countFont = nullptr;
+	if( TheFontLibrary )
+	{
+		Int pointSize = TheGlobalLanguageData ? TheGlobalLanguageData->adjustFontSize( 8 ) : 8;
+		countFont = TheFontLibrary->getFont( "Arial", pointSize, TRUE );
+	}
+
+	for( Int i = 0; i < SUBSEL_MAX_ICONS; i++ )
+	{
+		WinInstanceData instData;
+		instData.init();
+		BitSet( instData.m_style, GWS_PUSH_BUTTON | GWS_MOUSE_TRACK );
+
+		Int col = i % perRow;
+		Int row = i / perRow;
+		GameWindow *win = TheWindowManager->gogoGadgetPushButton( nullptr,
+				WIN_STATUS_ENABLED | WIN_STATUS_IMAGE | WIN_STATUS_NO_FOCUS |
+				WIN_STATUS_WRAP_CENTERED | WIN_STATUS_ON_MOUSE_DOWN | WIN_STATUS_RIGHT_CLICK,
+				x0 + col * ( iconW + gapX ), yBot - iconH - row * ( iconH + gapY ),
+				iconW, iconH,
+				&instData, nullptr, TRUE );
+		if( win == nullptr )
+			continue;
+
+		// borrow the stock command-button look AFTER creation (images, text colors)
+		if( m_commandWindows[ 0 ] )
+		{
+			WinInstanceData *dst = win->winGetInstanceData();
+			WinInstanceData *src = m_commandWindows[ 0 ]->winGetInstanceData();
+			if( dst && src )
+			{
+				for( Int d = 0; d < MAX_DRAW_DATA; ++d )
+				{
+					dst->m_enabledDrawData[ d ] = src->m_enabledDrawData[ d ];
+					dst->m_disabledDrawData[ d ] = src->m_disabledDrawData[ d ];
+					dst->m_hiliteDrawData[ d ] = src->m_hiliteDrawData[ d ];
+				}
+				dst->m_enabledText = src->m_enabledText;
+				dst->m_disabledText = src->m_disabledText;
+				dst->m_hiliteText = src->m_hiliteText;
+			}
+		}
+
+		win->winSetSystemFunc( SubSelectIconSystem );
+		// the pushbutton gadget tests the INSTANCE-data status for right-click interest
+		WinInstanceData *inst = win->winGetInstanceData();
+		if( inst )
+			BitSet( inst->m_status, WIN_STATUS_RIGHT_CLICK );
+		if( countFont )
+			win->winSetFont( countFont );
+		GadgetButtonSetAltSound( win, "GUICommandBarClick" );
+		win->winHide( TRUE );
+
+		m_subSelectWindows[ i ] = win;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Hide the icon row and clear per-icon state.  Called whenever the context GUI is
+	* rebuilt so the row can never go stale. */
+//-------------------------------------------------------------------------------------------------
+void ControlBar::clearSubSelectIcons()
+{
+	for( Int i = 0; i < SUBSEL_MAX_ICONS; i++ )
+	{
+		m_subSelectSlotTemplate[ i ] = nullptr;
+		m_subSelectSlotIsOverflow[ i ] = FALSE;
+		if( m_subSelectWindows[ i ] )
+			m_subSelectWindows[ i ]->winHide( TRUE );
+	}
+	m_subSelectOverflowTemplates.clear();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Bucket the current selection by type and stamp one cameo+count icon per type into
+	* the command slots the multi-select intersection left empty.  Mixed groups only —
+	* a same-type group keeps its retail special-attack layout untouched. */
+//-------------------------------------------------------------------------------------------------
+void ControlBar::populateSubSelectIcons()
+{
+	clearSubSelectIcons();
+
+	// bucket the selection by object template (object, not drawable, so disguised
+	// units bucket by their real identity — same rule as selectMatchingAcrossRegion)
+	std::vector<SubSelectBucket> buckets;
+	const DrawableList *selectedDrawables = TheInGameUI->getAllSelectedDrawables();
+	for( DrawableListCIt it = selectedDrawables->begin(); it != selectedDrawables->end(); ++it )
+	{
+		Drawable *draw = *it;
+		Object *obj = draw ? draw->getObject() : nullptr;
+		if( obj == nullptr || obj->isKindOf( KINDOF_IGNORED_IN_GUI ) ||
+				obj->getStatusBits().test( OBJECT_STATUS_SOLD ) )
+			continue;
+
+		const ThingTemplate *tmpl = obj->getTemplate();
+		if( tmpl == nullptr )
+			continue;
+
+		Bool found = FALSE;
+		for( size_t b = 0; b < buckets.size(); b++ )
+		{
+			if( tmpl->isEquivalentTo( buckets[ b ].tmpl ) )
+			{
+				buckets[ b ].count++;
+				found = TRUE;
+				break;
+			}
+		}
+		if( !found )
+		{
+			SubSelectBucket bucket;
+			bucket.tmpl = tmpl;
+			bucket.count = 1;
+			buckets.push_back( bucket );
+		}
+	}
+
+	static const bool s_uilog = getenv("GENERALSX_UILOG") != nullptr;
+	if( s_uilog )
+	{
+		Int totalUnits = 0;
+		for( size_t b = 0; b < buckets.size(); b++ )
+			totalUnits += buckets[ b ].count;
+		fprintf( stderr, "UILOG: subselect populate types=%d units=%d\n",
+						 (int)buckets.size(), totalUnits );
+	}
+
+	// mixed groups only
+	if( buckets.size() < 2 )
+		return;
+
+	// While the icon tiles are showing, the grid keeps only the shared-order columns on
+	// the right (AttackMove/Guard/Stop live in slots 11-14 by retail INI convention).
+	// Rare shared specials that survive the intersection in the LEFT columns (e.g. drone
+	// construction on a Crusader+Humvee mix) are hidden so tiles and commands never
+	// interleave — narrowing to the type brings its full command set back.
+	for( Int i = 0; i < 10 && i < MAX_COMMANDS_PER_SET; i++ )
+	{
+		if( m_commonCommands[ i ] && m_commandWindows[ i ] )
+		{
+			m_commandWindows[ i ]->winHide( TRUE );
+			m_commonCommands[ i ] = nullptr;
+		}
+	}
+
+	std::sort( buckets.begin(), buckets.end(), subSelectBucketLess );
+
+	createSubSelectIconWindows();
+
+	// the last icon becomes a "+N" bucket for whatever doesn't fit (12+ distinct types)
+	size_t numDirect = buckets.size() <= (size_t)SUBSEL_MAX_ICONS ? buckets.size()
+																																: (size_t)SUBSEL_MAX_ICONS - 1;
+
+	for( size_t b = 0; b < buckets.size(); b++ )
+	{
+		Bool overflow = b >= numDirect;
+		Int slot = overflow ? (Int)numDirect : (Int)b;
+		GameWindow *win = m_subSelectWindows[ slot ];
+		if( win == nullptr )
+			continue;
+
+		if( overflow )
+		{
+			m_subSelectOverflowTemplates.push_back( buckets[ b ].tmpl );
+			m_subSelectSlotIsOverflow[ slot ] = TRUE;
+		}
+		else
+			m_subSelectSlotTemplate[ slot ] = buckets[ b ].tmpl;
+
+		// the overflow icon keeps the first overflow type's cameo and shows the count
+		// of hidden types instead of a unit count
+		UnicodeString text;
+		if( overflow )
+			text.format( L"+%d", (Int)( buckets.size() - numDirect ) );
+		else
+			text.format( L"%d", buckets[ b ].count );
+
+		win->winHide( FALSE );
+		win->winEnable( TRUE );
+		if( !overflow || m_subSelectOverflowTemplates.size() == 1 )
+			GadgetButtonSetEnabledImage( win, buckets[ b ].tmpl->getButtonImage() );
+		GadgetButtonSetText( win, text );
+
+		if( s_uilog && ( !overflow || m_subSelectOverflowTemplates.size() == 1 ) )
+			fprintf( stderr, "UILOG: subselect icon slot=%d type=%s count=%d overflow=%d\n",
+							 slot, buckets[ b ].tmpl->getName().str(), buckets[ b ].count, (int)overflow );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Handle a click on a selection-composition icon.  Left-click narrows the selection to
+	* the icon's type, right-click removes the type from the selection.  Both mutate the
+	* client drawable list AND append the matching network message with the same object
+	* IDs, keeping the logic-side group (and replays) in sync.  Returns TRUE if the
+	* click was consumed. */
+//-------------------------------------------------------------------------------------------------
+Bool ControlBar::processSubSelectIconClick( GameWindow *button, GadgetGameMessage gadgetMessage )
+{
+	// find the icon for this window, if any
+	Int slot = -1;
+	for( Int i = 0; i < SUBSEL_MAX_ICONS; i++ )
+	{
+		if( m_subSelectWindows[ i ] == button &&
+				( m_subSelectSlotTemplate[ i ] != nullptr || m_subSelectSlotIsOverflow[ i ] ) )
+		{
+			slot = i;
+			break;
+		}
+	}
+	if( slot == -1 )
+		return FALSE;
+
+	if( TheInGameUI == nullptr || TheMessageStream == nullptr )
+		return FALSE;
+
+	if( gadgetMessage != GBM_SELECTED && gadgetMessage != GBM_SELECTED_RIGHT )
+		return FALSE;
+
+	// collect the matching drawables BEFORE mutating the selection list
+	std::vector<Drawable *> matches;
+	Int selectedCount = 0;
+	const DrawableList *selectedDrawables = TheInGameUI->getAllSelectedDrawables();
+	for( DrawableListCIt it = selectedDrawables->begin(); it != selectedDrawables->end(); ++it )
+	{
+		Drawable *draw = *it;
+		Object *obj = draw ? draw->getObject() : nullptr;
+		if( obj == nullptr )
+			continue;
+		selectedCount++;
+
+		const ThingTemplate *tmpl = obj->getTemplate();
+		if( tmpl == nullptr )
+			continue;
+
+		Bool match = FALSE;
+		if( m_subSelectSlotTemplate[ slot ] != nullptr )
+			match = tmpl->isEquivalentTo( m_subSelectSlotTemplate[ slot ] );
+		else
+		{
+			for( size_t o = 0; o < m_subSelectOverflowTemplates.size(); o++ )
+			{
+				if( tmpl->isEquivalentTo( m_subSelectOverflowTemplates[ o ] ) )
+				{
+					match = TRUE;
+					break;
+				}
+			}
+		}
+		if( match )
+			matches.push_back( draw );
+	}
+
+	static const bool s_uilog = getenv("GENERALSX_UILOG") != nullptr;
+	if( s_uilog )
+		fprintf( stderr, "UILOG: subselect click slot=%d right=%d matches=%d selected=%d\n",
+						 slot, (int)( gadgetMessage == GBM_SELECTED_RIGHT ), (int)matches.size(), selectedCount );
+
+	if( matches.empty() )
+		return TRUE;	// consumed, nothing to act on (selection changed under us)
+
+	if( gadgetMessage == GBM_SELECTED )
+	{
+		// narrow to this type: already-pure selections are a no-op
+		if( (Int)matches.size() == selectedCount )
+			return TRUE;
+
+		TheInGameUI->deselectAllDrawables();
+
+		GameMessage *teamMsg = TheMessageStream->appendMessage( GameMessage::MSG_CREATE_SELECTED_GROUP_NO_SOUND );
+		teamMsg->appendBooleanArgument( TRUE );	// creating a new group
+		for( size_t m = 0; m < matches.size(); m++ )
+		{
+			teamMsg->appendObjectIDArgument( matches[ m ]->getObject()->getID() );
+			TheInGameUI->selectDrawable( matches[ m ] );
+		}
+	}
+	else
+	{
+		// remove this type from the selection (shift-click-deselect pattern)
+		GameMessage *teamMsg = TheMessageStream->appendMessage( GameMessage::MSG_REMOVE_FROM_SELECTED_GROUP );
+		for( size_t m = 0; m < matches.size(); m++ )
+		{
+			teamMsg->appendObjectIDArgument( matches[ m ]->getObject()->getID() );
+			TheInGameUI->deselectDrawable( matches[ m ] );
+		}
+	}
+
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------

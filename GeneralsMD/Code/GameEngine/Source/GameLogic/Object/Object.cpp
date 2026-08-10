@@ -181,6 +181,7 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 	m_indicatorColor(0),
 	m_ai(nullptr),
 	m_physics(nullptr),
+	m_productionUpdate(nullptr),
 	m_geometryInfo(tt->getTemplateGeometryInfo()),
 	m_containedBy(nullptr),
 	m_containedByID(INVALID_ID),
@@ -448,6 +449,12 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 			DEBUG_ASSERTCRASH(m_physics == nullptr, ("You should never have more than one Physics module (%s)",getTemplate()->getName().str()));
 			m_physics = (PhysicsBehavior*)newMod;
 		}
+
+		ProductionUpdateInterface* prodUpdate = newMod->getProductionUpdateInterface();
+		if (prodUpdate && m_productionUpdate == nullptr)	// first-wins, matching the old module-walk order
+		{
+			m_productionUpdate = prodUpdate;
+		}
 	}
 
 	*curB = nullptr;
@@ -645,6 +652,7 @@ Object::~Object()
 	// note, do NOT free these, there are just a shadow copy!
 	m_ai = nullptr;
 	m_physics = nullptr;
+	m_productionUpdate = nullptr;
 
 	// delete any modules present
 	for (BehaviorModule** b = m_behaviors; *b; ++b)
@@ -3123,7 +3131,16 @@ Bool Object::isSelectable() const
 //-------------------------------------------------------------------------------------------------
 Bool Object::isMassSelectable() const
 {
-	return isSelectable() && !isKindOf(KINDOF_STRUCTURE);
+	if( !isSelectable() )
+		return false;
+	if( !isKindOf(KINDOF_STRUCTURE) )
+		return true;
+	// Retro42: structures become mass-selectable (shift-click / double-click / 'E' select-matching)
+	// when the building-multiselect feature is on. Drag-box still excludes them — that is a separate
+	// guard in CanSelectDrawable (dragSelecting && KINDOF_STRUCTURE). GENERALSX_NOMULTIBUILDING
+	// restores stock behavior (structures are never mass-selectable).
+	static const Bool s_buildingMultiSelect = (getenv("GENERALSX_NOMULTIBUILDING") == nullptr);
+	return s_buildingMultiSelect;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -5956,19 +5973,9 @@ void Object::clearLeechRangeModeForAllWeapons()
 // ------------------------------------------------------------------------------------------------
 ProductionUpdateInterface* Object::getProductionUpdateInterface()
 {
-	ProductionUpdateInterface *pui;
-
-	// tell our update modules that we intend to do this special power.
-	for( BehaviorModule** u = m_behaviors; *u; ++u )
-	{
-
-		pui = (*u)->getProductionUpdateInterface();
-		if( pui )
-			return pui;
-
-	}
-
-	return nullptr;
+	// cached at module-creation time (like m_ai/m_physics) — this is called inside per-frame scans
+	// over ALL owned objects (ControlBar overview, BuildAssistant, Player power iteration).
+	return m_productionUpdate;
 
 }
 

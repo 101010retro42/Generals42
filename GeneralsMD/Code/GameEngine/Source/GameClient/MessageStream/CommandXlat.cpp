@@ -985,6 +985,26 @@ static Object *iNeedAHero()
 }
 
 //------------------------------------------------------------------------------------
+// Retro42: TRUE if any locally-controlled selected object can actually move. Buildings can't, so
+// waypoint / move cursors must not appear for a building-only selection (pressing Alt over a
+// selected building used to show the multi-step-move cursor as if it were a unit).
+//------------------------------------------------------------------------------------
+static Bool anySelectedObjectCanMove()
+{
+	const DrawableList *sel = TheInGameUI->getAllSelectedDrawables();
+	if( sel == nullptr )
+		return FALSE;
+	for( DrawableList::const_iterator it = sel->begin(); it != sel->end(); ++it )
+	{
+		const Drawable *d = *it;
+		const Object *o = d ? d->getObject() : nullptr;
+		if( o && o->isLocallyControlled() && o->isMobile() )
+			return TRUE;
+	}
+	return FALSE;
+}
+
+//------------------------------------------------------------------------------------
 /**
  * Create DO_MOVE_TO messages for each selected object, instructing it to move to the given location.
  */
@@ -1611,7 +1631,7 @@ GameMessage::Type CommandTranslator::evaluateContextCommand( Drawable *draw,
 	{
 		GameMessage *hintMessage;
 
-		if( TheInGameUI->isInWaypointMode() )
+		if( TheInGameUI->isInWaypointMode() && anySelectedObjectCanMove() )
 		{
 			//Override any *other* commands with waypoint commands.
 			if( type == DO_COMMAND || type == EVALUATE_ONLY )
@@ -1711,7 +1731,7 @@ GameMessage::Type CommandTranslator::evaluateContextCommand( Drawable *draw,
 #endif
 				case GUI_COMMAND_SPECIAL_POWER_FROM_SHORTCUT:
 				{
-					Object* unit = ThePlayerList->getLocalPlayer()->findMostReadyShortcutSpecialPowerOfType( command->getSpecialPowerTemplate()->getSpecialPowerType() );
+					Object* unit = ThePlayerList->getLocalPlayer()->findMostReadyShortcutSpecialPowerForTemplate( command->getSpecialPowerTemplate() );
 					if( unit )
 						currentlyValid = TheInGameUI->canSelectedObjectsDoSpecialPower( command, obj, pos, InGameUI::SELECTION_ANY, command->getOptions(), unit );
 					else
@@ -1747,7 +1767,7 @@ GameMessage::Type CommandTranslator::evaluateContextCommand( Drawable *draw,
 #endif
 						case GUI_COMMAND_SPECIAL_POWER_FROM_SHORTCUT:
 						{
-							Object* unit = ThePlayerList->getLocalPlayer()->findMostReadyShortcutSpecialPowerOfType( command->getSpecialPowerTemplate()->getSpecialPowerType() );
+							Object* unit = ThePlayerList->getLocalPlayer()->findMostReadyShortcutSpecialPowerForTemplate( command->getSpecialPowerTemplate() );
 							if( unit )
 								msgType = issueSpecialPowerCommand( command, type, draw, pos, unit );
 							break;
@@ -1798,7 +1818,7 @@ GameMessage::Type CommandTranslator::evaluateContextCommand( Drawable *draw,
 				{
 					case GUI_COMMAND_SPECIAL_POWER_FROM_SHORTCUT:
 					{
-						Object* unit = ThePlayerList->getLocalPlayer()->findMostReadyShortcutSpecialPowerOfType( command->getSpecialPowerTemplate()->getSpecialPowerType() );
+						Object* unit = ThePlayerList->getLocalPlayer()->findMostReadyShortcutSpecialPowerForTemplate( command->getSpecialPowerTemplate() );
 						if( unit )
 							msgType = issueSpecialPowerCommand( command, type, draw, pos, unit );
 						break;
@@ -2432,7 +2452,7 @@ GameMessage::Type CommandTranslator::evaluateContextCommand( Drawable *draw,
 				{
 					msgType = GameMessage::MSG_DO_INVALID_HINT;
 				}
-				else if( TheInGameUI->isInWaypointMode() )
+				else if( TheInGameUI->isInWaypointMode() && anySelectedObjectCanMove() )
 				{
 					//Waypoint mode
 					msgType = GameMessage::MSG_ADD_WAYPOINT_HINT;
@@ -3029,6 +3049,10 @@ GameMessageDisposition CommandTranslator::translateGameMessage(const GameMessage
 			disqualifyingKindofs.set(KINDOF_DOZER);
 			disqualifyingKindofs.set(KINDOF_HARVESTER);
 			disqualifyingKindofs.set(KINDOF_IGNORES_SELECT_ALL);
+			// Retro42: select-all is units-only (retail relied on isMassSelectable() to exclude
+			// structures; our multi-building feature relaxed that, so exclude structures explicitly
+			// here — otherwise 'q' would sweep buildings into a mixed unit+building selection).
+			disqualifyingKindofs.set(KINDOF_STRUCTURE);
 			Bool selectAircraft = FALSE;
 
 			if( t == GameMessage::MSG_META_SELECT_ALL_AIRCRAFT )
@@ -3394,6 +3418,62 @@ GameMessageDisposition CommandTranslator::translateGameMessage(const GameMessage
 		case GameMessage::MSG_META_TOGGLE_ATTACKMOVE:
 			TheInGameUI->toggleAttackMoveToMode();
 			break;
+
+		//-----------------------------------------------------------------------------------------
+		// Retro42 stances: cycle the whole selection Engage -> Hold -> Avoid. The rung is worked out
+		// here and sent as an ABSOLUTE value, so every peer applies the same one and -- the reason it
+		// is done client-side -- we can name the result on screen immediately, which is the only
+		// feedback there is until the cameo badges land. Every unit has all three rungs, so there is
+		// nothing to filter by unit class.
+		case GameMessage::MSG_META_CYCLE_UNIT_STANCE:
+		{
+			// GENERALSX_STANCELOG=1: trace what each press saw and decided. The hotkey is the only
+			// control until the cameo badges land, so "nothing happened" needs to be diagnosable.
+			static const Bool s_stanceLog = (getenv("GENERALSX_STANCELOG") != nullptr);
+			if (s_stanceLog)
+				fprintf(stderr, "[STANCE] hotkey: enabled=%d selected=%d\n",
+					(Int)Stance::isEnabled(), TheInGameUI->getSelectCount());
+
+			if (Stance::isEnabled() && TheInGameUI->getSelectCount() > 0)
+			{
+				const DrawableList* selected = TheInGameUI->getAllSelectedDrawables();
+				Int  common = -1;
+				Bool mixed  = FALSE;
+				for (DrawableListCIt it = selected->begin(); it != selected->end(); ++it)
+				{
+					const Object* obj = (*it)->getObject();
+					if (obj == nullptr || obj->getAIUpdateInterface() == nullptr)
+						continue;
+					const Int s = (Int)Stance::stanceOf( obj );
+					if (common < 0)
+						common = s;
+					else if (common != s)
+					{
+						mixed = TRUE;
+						break;
+					}
+				}
+
+				if (common >= 0)
+				{
+					const UnitStance next = Stance::nextRung( (UnitStance)common, mixed );
+
+					GameMessage *stanceMsg = TheMessageStream->appendMessage( GameMessage::MSG_SET_UNIT_STANCE );
+					stanceMsg->appendIntegerArgument( (Int)next );
+
+					// Placeholder readout for the play-test build. The real display is the three badges
+					// on the unit cameo (lit / greyed), which is also where the strings get localized.
+					UnicodeString msg;
+					msg.format( L"Stance: %hs", Stance::name( next ) );
+					TheInGameUI->messageNoFormat( msg );
+
+					if (s_stanceLog)
+						fprintf(stderr, "[STANCE] hotkey: %s -> %s\n",
+							mixed ? "mixed" : Stance::name( (UnitStance)common ), Stance::name( next ) );
+				}
+			}
+			break;
+		}
 
 		case GameMessage::MSG_META_BEGIN_CAMERA_ROTATE_LEFT:
 			DEBUG_ASSERTCRASH(!TheInGameUI->isCameraRotatingLeft(), ("Setting rotate camera left, but it's already set!"));

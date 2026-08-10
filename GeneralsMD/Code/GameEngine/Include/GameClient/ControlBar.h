@@ -58,6 +58,14 @@ class UpgradeTemplate;
 class ControlBarResizer;
 class GameWindowTransitionsHandler;
 class DisplayString;
+class WinInstanceData;
+
+// Retro42: for the stance-badge callbacks below. ControlBar.h deliberately does not pull in
+// GameWindow.h (it is included from the INI parsers, among other places), so mirror the two types
+// the signatures need -- WindowMsgData is a typedef and cannot be forward-declared.
+#include <cstdint>
+typedef uintptr_t WindowMsgData;
+enum WindowMsgHandledType CPP_11(: Int);
 
 enum ProductionID CPP_11(: Int);
 
@@ -823,6 +831,13 @@ protected:
 	/// show/hide the portrait window image using the image pointer to set
 	void setPortraitByImage( const Image *image );
 
+	// Retro42 unit-stance badges on the cameo (ControlBarStance.cpp). attachStanceBadges() installs
+	// the draw + input callbacks at init, because the cameo is authored with none.
+	static void attachStanceBadges( GameWindow *cameoWin );
+	static void drawStanceBadges( GameWindow *win, WinInstanceData *instData );
+	static WindowMsgHandledType stanceBadgeInput( GameWindow *win, UnsignedInt msg,
+																								WindowMsgData mData1, WindowMsgData mData2 );
+
 	/// show/hide the portrait window image using the image from the object
 	void setPortraitByObject( Object *obj );
 
@@ -836,6 +851,30 @@ protected:
 	void resetCommonCommandData();	/// reset shared command data
 	void resetContainData();			/// reset container data we use to tie controls to objects IDs for containment
 	void resetBuildQueueData();			/// reset the build queue data we use to die queue entires to control
+
+	// Retro42: selection-composition icons — a floating row of small per-type
+	// cameo+count buttons just above the control bar (independent of the bar layout, so
+	// it survives collapsing the bar); left-click narrows the selection to that type,
+	// right-click removes the type from the selection.
+	void createSubSelectIconWindows();			/// lazy one-time creation of the icon row
+	void clearSubSelectIcons();							/// hide the row + clear per-icon state
+	void populateSubSelectIcons();					/// bucket the selection and fill the row
+
+	// Retro42: production overview strip — a thin content-sized bar at the top of the
+	// screen with one tile per producing factory (unit cameo + progress clock + queue count
+	// + R repeat marker) and one tile per structure under construction (build %).
+	// Left-click = select the building + jump the camera; right-click = cancel the most
+	// recently queued unit of that factory (selection untouched).
+	void createProductionOverviewWindows();	/// lazy one-time creation of bar + tiles
+	void updateProductionOverview();				/// logic-rate: rescan producers, stamp tiles
+	void hideProductionOverview();					/// hide everything + clear tile state
+	void reArmLogicRateClockOverlays();			/// per-render-frame: re-arm the one-shot clock overlays of the logic-rate-updated bars (shortcut + overview) so they don't flicker
+public:
+	/// called from the icon row's window-system callback (a free function)
+	Bool processSubSelectIconClick( GameWindow *button, GadgetGameMessage gadgetMessage );
+	/// called from the overview tiles' window-system callback (a free function)
+	Bool processProductionOverviewClick( GameWindow *button, GadgetGameMessage gadgetMessage );
+protected:
 
 	// the following methods are for populating the context GUI controls for a particular context
 	static void populateButtonProc( Object *obj, void *userData );
@@ -929,6 +968,23 @@ protected:
 
 	GameWindow *m_commandWindows[ MAX_COMMANDS_PER_SET ];			///< command window controls for easy access
 	const CommandButton *m_commonCommands[ MAX_COMMANDS_PER_SET ];	///< shared commands we will use for multi-selection
+
+	// Retro42 selection-composition icons: a fixed row of runtime-created buttons.
+	// Per-icon type (null = icon unused); the overflow icon acts on every template in
+	// m_subSelectOverflowTemplates.
+	enum { SUBSEL_MAX_ICONS = 12 };
+	GameWindow *m_subSelectWindows[ SUBSEL_MAX_ICONS ];
+	const ThingTemplate *m_subSelectSlotTemplate[ SUBSEL_MAX_ICONS ];
+	Bool m_subSelectSlotIsOverflow[ SUBSEL_MAX_ICONS ];
+	std::vector<const ThingTemplate *> m_subSelectOverflowTemplates;
+	Bool m_subSelectWindowsCreated;
+
+	// Retro42 production overview strip: runtime-created top-of-screen bar + tiles
+	enum { PROD_OVERVIEW_MAX_TILES = 12 };
+	GameWindow *m_prodOverviewBar;
+	GameWindow *m_prodOverviewTiles[ PROD_OVERVIEW_MAX_TILES ];
+	ObjectID m_prodOverviewObjectID[ PROD_OVERVIEW_MAX_TILES ];
+	Bool m_prodOverviewCreated;
 
 		// removed from multiplayer branch
 	//GameWindow *m_commandMarkers[ MAX_COMMANDS_PER_SET ];			///< When we don't have a command, they want to show an image

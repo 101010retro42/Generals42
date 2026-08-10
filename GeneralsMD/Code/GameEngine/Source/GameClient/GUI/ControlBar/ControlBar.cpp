@@ -36,6 +36,7 @@
 #define DEFINE_RADIUSCURSOR_NAMES
 
 #include "Common/ActionManager.h"
+#include "Common/FramePacer.h"
 #include "Common/GameType.h"
 #include "Common/MultiplayerSettings.h"
 #include "Common/NameKeyGenerator.h"
@@ -905,6 +906,21 @@ ControlBar::ControlBar()
 	{
 		m_commonCommands[i] = nullptr;
 	}
+	for( i = 0; i < SUBSEL_MAX_ICONS; i++)
+	{
+		m_subSelectWindows[i] = nullptr;
+		m_subSelectSlotTemplate[i] = nullptr;
+		m_subSelectSlotIsOverflow[i] = FALSE;
+	}
+	m_subSelectWindowsCreated = FALSE;
+
+	m_prodOverviewBar = nullptr;
+	for( i = 0; i < PROD_OVERVIEW_MAX_TILES; i++)
+	{
+		m_prodOverviewTiles[i] = nullptr;
+		m_prodOverviewObjectID[i] = INVALID_ID;
+	}
+	m_prodOverviewCreated = FALSE;
 
 	m_currContext = CB_CONTEXT_NONE;
 	m_defaultControlBarPosition.x = m_defaultControlBarPosition.y = 0;
@@ -1139,6 +1155,22 @@ void ControlBar::init()
 				m_commandWindows[ i ]->winGetPosition(&commandPos.x, &commandPos.y);
 				m_commandWindows[ i ]->winGetSize(&commandSize.x, &commandSize.y);
 				m_commandWindows[ i ]->winSetStatus( WIN_STATUS_USE_OVERLAY_STATES );
+
+				//
+				// Retro42 repeat-production (GENERALSX_NOREPEAT=1 disables): let command
+				// buttons emit GBM_SELECTED_RIGHT so right-click on a unit-build button can
+				// queue a repeating entry.  processCommandUI swallows right-clicks on every
+				// other command type.  The pushbutton input func tests the INSTANCE-data
+				// status, so the bit must be set on both (see docs/unit-selection-ui.md).
+				//
+				static const Bool s_noRepeat = (getenv("GENERALSX_NOREPEAT") != nullptr);
+				if (!s_noRepeat)
+				{
+					m_commandWindows[ i ]->winSetStatus( WIN_STATUS_RIGHT_CLICK );
+					WinInstanceData *inst = m_commandWindows[ i ]->winGetInstanceData();
+					if (inst)
+						BitSet( inst->m_status, WIN_STATUS_RIGHT_CLICK );
+				}
 			}
 
 	// removed from multiplayer branch
@@ -1193,6 +1225,7 @@ void ControlBar::init()
 
 		id = TheNameKeyGenerator->nameToKey( "ControlBar.wnd:CameoWindow" );
 		m_rightHUDCameoWindow = TheWindowManager->winGetWindowFromId( nullptr, id );
+		attachStanceBadges( m_rightHUDCameoWindow );
 		for( i = 0; i < MAX_RIGHT_HUD_UPGRADE_CAMEOS; i++ )
 		{
 			windowName.format( "ControlBar.wnd:UnitUpgrade%d", i+1 );
@@ -1313,6 +1346,7 @@ void ControlBar::init()
 void ControlBar::reset()
 {
 	hideSpecialPowerShortcut();
+	hideProductionOverview();
 	// do not destroy the rally drawable, it will get destroyed with everything else during a reset
 	m_rallyPointDrawableID = INVALID_DRAWABLE_ID;
 	if(m_radarAttackGlowWindow)
@@ -1406,14 +1440,29 @@ void ControlBar::update()
 		return;
 	getStarImage();
 	updateRadarAttackGlow();
-	if(m_controlBarSchemeManager)
+
+	// Retro42 @bugfix 18/07/2026 The scheme animations and the two AnimateWindowManagers
+	// (control-bar hide/show slide, generals shortcut-bar slide) advance fixed per-call deltas
+	// authored for the historic 30fps update rate, but ControlBar::update runs once per render
+	// frame -- uncapped, those slides played several times too fast. Step them at the authored
+	// cadence via a wall-clock frame accumulator (same idea as Shell::update's 30fps gate; NOT
+	// logic-gated, so they still animate while the game is paused).
+	static Real s_animAccumulator = 0.0f;
+	s_animAccumulator += TheFramePacer->getBaseOverUpdateFpsRatio();
+	if (s_animAccumulator > 2.0f)
+		s_animAccumulator = 2.0f; // sub-30fps render: cap the backlog
+	const Bool stepAuthoredAnims = s_animAccumulator >= 1.0f;
+	if (stepAuthoredAnims)
+		s_animAccumulator -= 1.0f;
+
+	if(m_controlBarSchemeManager && stepAuthoredAnims)
 		m_controlBarSchemeManager->update();
 
 	// Update our video manager
 	if( m_videoManager )
 		m_videoManager->update();
 
-	if (m_animateWindowManager)
+	if (m_animateWindowManager && stepAuthoredAnims)
 		m_animateWindowManager->update();
 
 	if (m_animateWindowManager)
@@ -1427,7 +1476,7 @@ void ControlBar::update()
 			}
 		}
 
-	if(m_animateWindowManagerForGenShortcuts)
+	if(m_animateWindowManagerForGenShortcuts && stepAuthoredAnims)
 		m_animateWindowManagerForGenShortcuts->update();
 	if (m_animateWindowManagerForGenShortcuts && m_specialPowerShortcutParent)
 		{
@@ -1451,7 +1500,25 @@ void ControlBar::update()
 		hideBuildTooltipLayout();
 	}*/
 
-	updateSpecialPowerShortcut();
+	// Retro42: both of these rescan ALL the player's objects (shortcut-superweapon readiness /
+	// production queues). Their inputs only change when the sim ticks, so recompute at logic rate —
+	// not per render frame (~120Hz = 4x the work for identical results). Profiled at ~8% of the
+	// main-thread frame in a dense battle. Event-driven populate calls elsewhere stay immediate.
+	// (docs/frame-pacing.md hasUpdated pattern; while logic is paused the bar is correctly frozen.)
+	// The buttons' cooldown/progress shade is a ONE-SHOT the draw consumes each render frame, so on
+	// the frames in between we re-arm the last-known overlays — without rescanning anything.
+	if( TheGameLogic->hasUpdated() )
+	{
+		updateSpecialPowerShortcut();
+
+		// Retro42: top-of-screen production overview strip
+		updateProductionOverview();
+	}
+	else
+	{
+		reArmLogicRateClockOverlays();
+	}
+
 	// if we're an observer, don't do the complete update
 	if( m_isObserverCommandBar)
 	{
@@ -1498,7 +1565,9 @@ void ControlBar::update()
 				const CommandButton *commandButton = (const CommandButton *)GadgetButtonGetData(button);
 				if( commandButton != nullptr )
 				{
-					if( commandButton->getFlashCount() > 0 && TheGameClient->getFrame() % 10 == 0 )
+					// Retro42 @bugfix 10/07/2026 Gate on the logic step: this runs per render
+					// frame, so the modulo matched multiple times per logic frame at high render rates.
+					if( commandButton->getFlashCount() > 0 && TheGameLogic->hasUpdated() && TheGameClient->getFrame() % 10 == 0 )
 					{
 						if( commandButton->getFlashCount() % 2 == 0 )
 						{
@@ -1734,6 +1803,48 @@ void ControlBar::onPlayerSciencePurchasePointsChanged(const Player *p)
 }
 
 //-------------------------------------------------------------------------------------------------
+// Retro42: if a multi-object selection is homogeneous — every object locally controlled and
+// sharing one non-empty command set (several war factories, several power plants, ...) — return a
+// stable representative drawable (lowest ObjectID) so the command bar shows that shared command
+// context instead of the sparse multi-select bar. Returns nullptr for a heterogeneous or
+// no-command-set selection (falls back to the multi-select bar), or when the feature is disabled.
+//-------------------------------------------------------------------------------------------------
+static Drawable *getHomogeneousCommandRepresentative( const DrawableList *selected )
+{
+	static const Bool s_buildingMultiSelect = (getenv("GENERALSX_NOMULTIBUILDING") == nullptr);
+	if( !s_buildingMultiSelect )
+		return nullptr;
+	if( selected == nullptr || selected->size() < 2 )
+		return nullptr;
+
+	AsciiString commandSet;
+	Bool haveSet = FALSE;
+	Drawable *rep = nullptr;
+	ObjectID repID = INVALID_ID;
+	for( DrawableListCIt it = selected->begin(); it != selected->end(); ++it )
+	{
+		Drawable *d = *it;
+		if( d == nullptr )
+			return nullptr;
+		Object *obj = d->getObject();
+		if( obj == nullptr || !obj->isLocallyControlled() )
+			return nullptr;
+		const AsciiString& cs = obj->getCommandSetString();
+		if( cs.isEmpty() )
+			return nullptr;                 // no command set → not a shared-command context
+		if( !haveSet ) { commandSet = cs; haveSet = TRUE; }
+		else if( cs != commandSet )
+			return nullptr;                 // heterogeneous → use the multi-select bar
+		if( rep == nullptr || obj->getID() < repID )
+		{
+			rep = d;
+			repID = obj->getID();
+		}
+	}
+	return rep;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** Given the drawables that we have selected into our context sensitive UI, evaluate
 	* and perform all UI manipulations to make the GUI show to the user what we want them
 	* to see */
@@ -1849,6 +1960,21 @@ void ControlBar::evaluateContextUI()
 		// so we must isolate and evaluate only the Nexus
 		drawToEvaluateFor = TheGameClient->findDrawableByID( TheInGameUI->getSoloNexusSelectedDrawableID() ) ;
 		multiSelect = ( drawToEvaluateFor == nullptr );
+
+		// Retro42: if every selected object shares one command set (homogeneous producers, e.g.
+		// several war factories, or several power plants), show that shared command context instead
+		// of the sparse multi-select bar. Build clicks then distribute to the least-loaded factory
+		// (logic-side), and broadcast commands (sell / overcharge / object-upgrade) fan out over the
+		// group as they already do.
+		if( multiSelect )
+		{
+			Drawable *rep = getHomogeneousCommandRepresentative( selectedDrawables );
+			if( rep != nullptr )
+			{
+				drawToEvaluateFor = rep;
+				multiSelect = FALSE;
+			}
+		}
 
 	}
 	else // get the first and only drawble in the selection list
@@ -2150,6 +2276,10 @@ CBCommandStatus ControlBar::processContextSensitiveButtonTransition( GameWindow 
 void ControlBar::switchToContext( ControlBarContext context, Drawable *draw )
 {
 
+	// every context rebuild passes through here — drop any selection-composition icon
+	// state (and count texts) so no context inherits stale icons
+	clearSubSelectIcons();
+
 	// restore the right hud to a plain window
 	setPortraitByObject( nullptr );
 
@@ -2161,7 +2291,15 @@ void ControlBar::switchToContext( ControlBarContext context, Drawable *draw )
 		TheHotKeyManager->reset();
 
 	// ... and also remove any radius cursor that is active.
-	TheInGameUI->setRadiusCursorNone();
+	// Retro42 @bugfix: unless a radius-cursor GUI command is still pending — context rebuilds
+	// fire mid-gesture (e.g. every Defend+Alt patrol click) and this unconditional clear made the
+	// defend circle vanish until the next mouseover re-created it. When the command really ends,
+	// setGUICommand(nullptr) clears the cursor itself.
+	{
+		const CommandButton *pendingCmd = TheInGameUI->getGUICommand();
+		if( !( pendingCmd && pendingCmd->getRadiusCursorType() != RADIUSCURSOR_NONE ) )
+			TheInGameUI->setRadiusCursorNone();
+	}
 
 	// save a pointer for the currently selected drawable
 	m_currentSelectedDrawable = draw;
@@ -3328,7 +3466,11 @@ void ControlBar::populateSpecialPowerShortcut( Player *player)
 	// populate the button with commands defined
 	Int currentButton = 0;
 	const CommandButton *commandButton;
-	for( i = 0; i < m_currentlyUsedSpecialPowersButtons; i++ )
+	// Retro42: bound the faction loop by the faction's own button count (re-derived each call),
+	// because below we grow m_currentlyUsedSpecialPowersButtons to include captured-superweapon
+	// shortcuts, and this loop must not run over those extra slots.
+	const Int factionButtonCount = MIN( player->getPlayerTemplate()->getSpecialPowerShortcutButtonCount(), (Int)MAX_SPECIAL_POWER_SHORTCUTS );
+	for( i = 0; i < factionButtonCount; i++ )
 	{
 
 		// get command button
@@ -3371,8 +3513,9 @@ void ControlBar::populateSpecialPowerShortcut( Player *player)
 					continue;
 				}
 
-				//We just need to find something that has the power.
-				Object *obj = ThePlayerList->getLocalPlayer()->findMostReadyShortcutSpecialPowerOfType( commandButton->getSpecialPowerTemplate()->getSpecialPowerType() );
+				//We just need to find something that has the power (match the exact template pointer
+				//so a shared SpecialPowerType enum doesn't resolve to the wrong building's module).
+				Object *obj = ThePlayerList->getLocalPlayer()->findMostReadyShortcutSpecialPowerForTemplate( commandButton->getSpecialPowerTemplate() );
 				if( !obj )
 				{
 					continue;
@@ -3525,6 +3668,92 @@ void ControlBar::populateSpecialPowerShortcut( Player *player)
 		}
 
 	}
+
+	//
+	// Retro42: also show shortcut buttons for superweapons the player CONTROLS but whose special
+	// power is not in their own faction's shortcut set — e.g. a captured China Nuclear Missile or a
+	// GLA SCUD Storm. We source the button (cameo / targeting / variant) from the owning faction's
+	// own shortcut command set, so each general's flavour (chemical vs destructive SCUD, nuke
+	// variants, ...) shows its correct icon. Firing already routes to the most-ready building of that
+	// type, and the ready-count text works the same way. Uses whatever spare button windows the
+	// layout provides (init fetches up to MAX_SPECIAL_POWER_SHORTCUTS).
+	//
+	{
+		// collect the special-power types already displayed (the player's own faction set)
+		SpecialPowerType shownTypes[ MAX_SPECIAL_POWER_SHORTCUTS ];
+		Int numShownTypes = 0;
+		for( i = 0; i < MAX_COMMANDS_PER_SET && numShownTypes < MAX_SPECIAL_POWER_SHORTCUTS; i++ )
+		{
+			const CommandButton *cb = commandSet->getCommandButton( i );
+			if( cb && cb->getSpecialPowerTemplate() )
+				shownTypes[ numShownTypes++ ] = cb->getSpecialPowerTemplate()->getSpecialPowerType();
+		}
+
+		// scan every faction's shortcut set for superweapon types the player controls but doesn't own
+		const Int numTemplates = ThePlayerTemplateStore ? ThePlayerTemplateStore->getPlayerTemplateCount() : 0;
+		for( Int t = 0; t < numTemplates && currentButton < MAX_SPECIAL_POWER_SHORTCUTS; t++ )
+		{
+			const PlayerTemplate *pt = ThePlayerTemplateStore->getNthPlayerTemplate( t );
+			if( !pt || pt->getSpecialPowerShortcutCommandSet().isEmpty() )
+				continue;
+			const CommandSet *cs = findCommandSet( pt->getSpecialPowerShortcutCommandSet() );
+			if( !cs )
+				continue;
+			for( i = 0; i < MAX_COMMANDS_PER_SET && currentButton < MAX_SPECIAL_POWER_SHORTCUTS; i++ )
+			{
+				const CommandButton *cb = cs->getCommandButton( i );
+				if( !cb || !cb->getSpecialPowerTemplate() )
+					continue;
+				const SpecialPowerType spType = cb->getSpecialPowerTemplate()->getSpecialPowerType();
+
+				// skip types already displayed (own faction or added by an earlier iteration)
+				Bool already = FALSE;
+				for( Int s = 0; s < numShownTypes; s++ )
+					if( shownTypes[ s ] == spType ) { already = TRUE; break; }
+				if( already )
+					continue;
+
+				// only add it if the player actually controls a building with this superweapon
+				if( player->findMostReadyShortcutSpecialPowerOfType( spType ) == nullptr )
+					continue;
+
+				// Retro42: don't show a power the player can't actually fire — a science- or
+				// upgrade-locked general ability carried by a captured building. The 3 superweapons
+				// require neither, so they always pass this gate; captured general powers are hidden.
+				if( BitIsSet( cb->getOptions(), NEED_UPGRADE ) )
+				{
+					const UpgradeTemplate *reqUp = cb->getUpgradeTemplate();
+					if( reqUp && !player->hasUpgradeComplete( reqUp->getUpgradeMask() ) )
+						continue;
+				}
+				if( cb->getSpecialPowerTemplate()->getRequiredScience() != SCIENCE_INVALID
+						&& !player->hasScience( cb->getSpecialPowerTemplate()->getRequiredScience() ) )
+					continue;
+
+				// need a real (non-null) button window in this slot to show it
+				if( m_specialPowerShortcutButtons[ currentButton ] == nullptr
+						|| m_specialPowerShortcutButtonParents[ currentButton ] == nullptr )
+					break;  // no more window slots available in this layout
+
+				m_specialPowerShortcutButtons[ currentButton ]->winHide( FALSE );
+				m_specialPowerShortcutButtonParents[ currentButton ]->winHide( FALSE );
+				m_specialPowerShortcutButtons[ currentButton ]->winEnable( TRUE );
+				m_specialPowerShortcutButtonParents[ currentButton ]->winEnable( TRUE );
+				setControlCommand( m_specialPowerShortcutButtons[ currentButton ], cb );
+				GadgetButtonSetAltSound( m_specialPowerShortcutButtons[ currentButton ], "GUIGenShortcutClick" );
+
+				if( numShownTypes < MAX_SPECIAL_POWER_SHORTCUTS )
+					shownTypes[ numShownTypes++ ] = spType;
+				currentButton++;
+			}
+		}
+	}
+
+	// let the update/draw passes process every button we populated (faction + captured). MUST stay at
+	// least the faction capacity — never the raw shown count, because 0 (no skills/superweapons yet)
+	// would trip the "== 0" early-return at the top of this function and permanently brick the bar.
+	m_currentlyUsedSpecialPowersButtons = MAX( factionButtonCount, currentButton );
+
 	if(m_contextParent[ CP_MASTER ] && !m_contextParent[ CP_MASTER ]->winIsHidden() && m_specialPowerShortcutParent->winIsHidden())
 	{
 		showSpecialPowerShortcut();
@@ -3631,6 +3860,7 @@ void ControlBar::updateSpecialPowerShortcut()
 
 		win->winClearStatus( WIN_STATUS_NOT_READY );
 		win->winClearStatus( WIN_STATUS_ALWAYS_COLOR );
+		GadgetButtonClearClock( win );	// forget the one-shot overlay; re-armed below only if still wanted (per-render-frame ReArm would otherwise resurrect a finished cooldown)
 
 
 		// is the command available
@@ -3641,7 +3871,7 @@ void ControlBar::updateSpecialPowerShortcut()
 		Object *obj = nullptr;
 		if( spTemplate )
 		{
-			obj = ThePlayerList->getLocalPlayer()->findMostReadyShortcutSpecialPowerOfType( command->getSpecialPowerTemplate()->getSpecialPowerType() );
+			obj = ThePlayerList->getLocalPlayer()->findMostReadyShortcutSpecialPowerForTemplate( command->getSpecialPowerTemplate() );
 			availability = getCommandAvailability( command, obj, win );
 		}
 		else if( command->getCommandType() == GUI_COMMAND_SELECT_ALL_UNITS_OF_TYPE )

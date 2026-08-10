@@ -128,6 +128,15 @@ CBCommandStatus ControlBar::processCommandUI( GameWindow *control,
 		return CBC_COMMAND_NOT_USED;
 	}
 
+	//
+	// Retro42 repeat-production: right-click only has meaning on unit-build buttons
+	// (queue the unit as repeating); swallow it for every other command type so enabling
+	// WIN_STATUS_RIGHT_CLICK on the command buttons can never fire a normal command
+	//
+	if( gadgetMessage == GBM_SELECTED_RIGHT &&
+			commandButton->getCommandType() != GUI_COMMAND_UNIT_BUILD )
+		return CBC_COMMAND_NOT_USED;
+
 	// sanity, we won't process messages if we have no source object,
 	// unless we're CB_CONTEXT_PURCHASE_SCIENCE or GUI_COMMAND_SPECIAL_POWER_FROM_SHORTCUT
 	if( m_currContext != CB_CONTEXT_MULTI_SELECT &&
@@ -275,8 +284,9 @@ CBCommandStatus ControlBar::processCommandUI( GameWindow *control,
 			const SpecialPowerTemplate *spTemplate = commandButton->getSpecialPowerTemplate();
 			DEBUG_ASSERTCRASH(spTemplate != nullptr, ("Special Power Button is missing Special Power template"));
 
-			SpecialPowerType spType = spTemplate->getSpecialPowerType();
-			Object* obj = ThePlayerList->getLocalPlayer()->findMostReadyShortcutSpecialPowerOfType( spType );
+			// Resolve the source object by EXACT template pointer so it matches the module the
+			// cast-validation/firing will use (two templates can share one SpecialPowerType enum).
+			Object* obj = ThePlayerList->getLocalPlayer()->findMostReadyShortcutSpecialPowerForTemplate( spTemplate );
 			if( !obj )
 				break;
 			Drawable *draw = obj->getDrawable();
@@ -397,6 +407,24 @@ CBCommandStatus ControlBar::processCommandUI( GameWindow *control,
 
 			CanMakeType cmt = TheBuildAssistant->canMakeUnit(factory, whatToBuild);
 
+			// Retro42: with several factories selected, allow the build if ANY of them can make it
+			// (the logic layer distributes to the least-loaded). Only block when none can — otherwise
+			// a full representative factory would wrongly veto the whole group.
+			if( cmt != CANMAKE_OK && TheInGameUI->getSelectCount() > 1 )
+			{
+				const DrawableList *sel = TheInGameUI->getAllSelectedDrawables();
+				for( DrawableListCIt it = sel->begin(); it != sel->end(); ++it )
+				{
+					Drawable *d = *it;
+					Object *o = d ? d->getObject() : nullptr;
+					if( o && TheBuildAssistant->canMakeUnit( o, whatToBuild ) == CANMAKE_OK )
+					{
+						cmt = CANMAKE_OK;
+						break;
+					}
+				}
+			}
+
 			if (cmt == CANMAKE_NO_MONEY)
 			{
 				TheEva->setShouldPlay(EVA_InsufficientFunds);
@@ -448,6 +476,21 @@ CBCommandStatus ControlBar::processCommandUI( GameWindow *control,
 			GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_QUEUE_UNIT_CREATE );
 			msg->appendIntegerArgument( whatToBuild->getTemplateID() );
 			msg->appendIntegerArgument( productionID );
+
+			//
+			// Retro42 repeat-production: right-click queues the unit as a repeating entry.
+			// The argument is only appended for repeat orders so normal build messages stay
+			// byte-identical to retail recordings.
+			//
+			if( gadgetMessage == GBM_SELECTED_RIGHT )
+			{
+				msg->appendBooleanArgument( TRUE );
+
+				static const Bool s_uiLog = (getenv("GENERALSX_UILOG") != nullptr);
+				if (s_uiLog)
+					fprintf(stderr, "[UILOG] repeat-queue click template=%s id=%d\n",
+						whatToBuild->getName().str(), (Int)productionID);
+			}
 
 			break;
 
@@ -549,8 +592,15 @@ CBCommandStatus ControlBar::processCommandUI( GameWindow *control,
 				break;
 			}
 
+			// Retro42: these two checks are about the single representative building. With several
+			// buildings selected the upgrade broadcasts over the whole group (AIGroup::queueUpgrade,
+			// which skips buildings that already have it or whose queue is full), so skip the
+			// representative-only early-outs and let the message go — otherwise a representative that
+			// already has the upgrade (or a full queue) would wrongly veto the rest of the group.
+			const Bool singleBuilding = ( TheInGameUI->getSelectCount() <= 1 );
+
 			ProductionUpdateInterface* pu = obj ? obj->getProductionUpdateInterface() : nullptr;
-			if (pu != nullptr)
+			if (pu != nullptr && singleBuilding)
 			{
 				CanMakeType cmt = pu->canQueueUpgrade(upgradeT);
 				if (cmt == CANMAKE_QUEUE_FULL)
@@ -565,7 +615,7 @@ CBCommandStatus ControlBar::processCommandUI( GameWindow *control,
 				objID = obj->getID();
 
 			// make sure that the this object can actually build the upgrade
-			if( obj && (obj->hasUpgrade( upgradeT ) == TRUE || obj->affectedByUpgrade( upgradeT ) == FALSE) )
+			if( singleBuilding && obj && (obj->hasUpgrade( upgradeT ) == TRUE || obj->affectedByUpgrade( upgradeT ) == FALSE) )
 				break;
 
 			// send the message
@@ -834,9 +884,10 @@ CBCommandStatus ControlBar::processCommandUI( GameWindow *control,
 		case GUI_COMMAND_SPECIAL_POWER_FROM_SHORTCUT:
 		{
 			const SpecialPowerTemplate *spTemplate = commandButton->getSpecialPowerTemplate();
-			SpecialPowerType spType = spTemplate->getSpecialPowerType();
 
-			Object* obj = ThePlayerList->getLocalPlayer()->findMostReadyShortcutSpecialPowerOfType( spType );
+			// Resolve the source object by EXACT template pointer so it matches the module the
+			// cast-validation/firing will use (two templates can share one SpecialPowerType enum).
+			Object* obj = ThePlayerList->getLocalPlayer()->findMostReadyShortcutSpecialPowerForTemplate( spTemplate );
 			if( !obj )
 				break;
 

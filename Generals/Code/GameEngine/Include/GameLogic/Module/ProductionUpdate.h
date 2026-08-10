@@ -161,6 +161,9 @@ public:
 	virtual void cancelUnitCreate( ProductionID productionID ) = 0;
 	virtual void cancelAllUnitsOfType( const ThingTemplate *unitType) = 0;
 
+	/// Retro42 repeat-production: flag an already-queued entry as repeating (no-op in Generals)
+	virtual void markProductionRepeating( ProductionID productionID ) {}
+
 	virtual void cancelAndRefundAllProduction() = 0;
 
 	virtual UnsignedInt getProductionCount() const = 0;

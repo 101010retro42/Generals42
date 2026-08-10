@@ -227,6 +227,54 @@ static Object * getSingleObjectFromSelection(const AIGroup *currentlySelectedGro
 }
 
 // ------------------------------------------------------------------------------------------------
+// Retro42: multi-factory production distribution. When several factories are selected, route a
+// build to the least-loaded one that can make the unit (fewest queued; ties broken by lowest
+// ObjectID so it is deterministic across clients), and allocate its production ID from that
+// factory's logic-side counter — the client-sent ID belongs to the representative factory and
+// would collide with the chosen factory's own client-allocated IDs. A single-object selection
+// takes the retail path (keeps the client-allocated ID).
+// ------------------------------------------------------------------------------------------------
+static Object * getDistributedProducer( const AIGroup *group, const ThingTemplate *whatToCreate,
+																				ProductionID *productionIDInOut )
+{
+	if( group == nullptr || group->isEmpty() )
+		return nullptr;
+
+	const VecObjectID& ids = group->getAllIDs();
+	if( ids.size() <= 1 )
+		return getSingleObjectFromSelection( group );
+
+	Object *best = nullptr;
+	UnsignedInt bestCount = 0;
+	for( VecObjectID::const_iterator it = ids.begin(); it != ids.end(); ++it )
+	{
+		Object *obj = TheGameLogic->findObjectByID( *it );
+		if( obj == nullptr )
+			continue;
+		ProductionUpdateInterface *pu = obj->getProductionUpdateInterface();
+		if( pu == nullptr )
+			continue;
+		if( TheBuildAssistant->canMakeUnit( obj, whatToCreate ) != CANMAKE_OK )
+			continue;  // skip factories that are full / cannot build this right now
+		UnsignedInt count = pu->getProductionCount();
+		if( best == nullptr || count < bestCount ||
+				( count == bestCount && obj->getID() < best->getID() ) )
+		{
+			best = obj;
+			bestCount = count;
+		}
+	}
+
+	if( best == nullptr )
+		return TheGameLogic->findObjectByID( *ids.begin() );  // none eligible — first; will fail gracefully
+
+	ProductionUpdateInterface *pu = best->getProductionUpdateInterface();
+	if( pu != nullptr && productionIDInOut != nullptr )
+		*productionIDInOut = pu->requestLogicUniqueUnitID();
+	return best;
+}
+
+// ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
 void GameLogic::closeWindows()
 {
@@ -437,6 +485,33 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 
 	// process the message
 	GameMessage::Type msgType = msg->getType();
+
+	// Retro42 diag (GENERALSX_CMDLOG=1): trace player movement commands — used with headless
+	// replay analysis to correlate click patterns with unit responsiveness. Zero cost when unset.
+	{
+		static const Bool s_cmdLog = (getenv("GENERALSX_CMDLOG") != nullptr);
+		if (s_cmdLog &&
+				(msgType == GameMessage::MSG_DO_MOVETO || msgType == GameMessage::MSG_DO_ATTACKMOVETO ||
+				 msgType == GameMessage::MSG_DO_FORCEMOVETO || msgType == GameMessage::MSG_ADD_WAYPOINT ||
+				 msgType == GameMessage::MSG_DO_STOP || msgType == GameMessage::MSG_CREATE_SELECTED_GROUP ||
+				 msgType == GameMessage::MSG_CREATE_SELECTED_GROUP_NO_SOUND ||
+				 msgType == GameMessage::MSG_DO_ATTACK_FOLLOW_PATH ||
+				 msgType == GameMessage::MSG_SET_UNIT_STANCE))
+		{
+			fprintf(stderr, "[CMDLOG] f%d player=%d %s args=%d",
+				TheGameLogic->getFrame(), msg->getPlayerIndex(), msg->getCommandAsString(), msg->getArgumentCount());
+			if ((msgType == GameMessage::MSG_DO_MOVETO || msgType == GameMessage::MSG_DO_ATTACKMOVETO ||
+					 msgType == GameMessage::MSG_DO_FORCEMOVETO) && msg->getArgumentCount() >= 1)
+			{
+				Coord3D loc = msg->getArgument(0)->location;
+				fprintf(stderr, " to=(%.0f,%.0f)", loc.x, loc.y);
+			}
+			if (msgType == GameMessage::MSG_SET_UNIT_STANCE && msg->getArgumentCount() >= 1)
+				fprintf(stderr, " stance=%d", msg->getArgument(0)->integer);
+			fprintf(stderr, "\n");
+		}
+	}
+
 	switch( msgType )
 	{
 		case GameMessage::MSG_NEW_GAME:
@@ -499,6 +574,31 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 			onEnableRetaliationMode(msg);
 			break;
 		}
+		// Retro42 production overview strip: cancel on a specific factory, selection untouched.
+		// Unit entries cancel by production ID; upgrade entries have no ID (PRODUCTIONID_INVALID)
+		// and carry the upgrade name key in the optional third argument instead.
+		case GameMessage::MSG_CANCEL_UNIT_CREATE_AT_FACTORY:
+		{
+			Player *msgPlayer = getMessagePlayer(msg);
+			Object *producer = TheGameLogic->findObjectByID( msg->getArgument( 0 )->objectID );
+			ProductionID productionID = (ProductionID)msg->getArgument( 1 )->integer;
+			if( producer && producer->getControllingPlayer() == msgPlayer )
+			{
+				ProductionUpdateInterface *pu = producer->getProductionUpdateInterface();
+				if( pu )
+				{
+					if( productionID != PRODUCTIONID_INVALID )
+						pu->cancelUnitCreate( productionID );
+					else if( msg->getArgumentCount() > 2 )
+					{
+						const UpgradeTemplate *upgradeT = TheUpgradeCenter->findUpgradeByKey( (NameKeyType)(msg->getArgument( 2 )->integer) );
+						if( upgradeT )
+							pu->cancelUpgrade( upgradeT );
+					}
+				}
+			}
+			break;
+		}
 		case GameMessage::MSG_DO_WEAPON_AT_LOCATION:
 		{
 			onDoWeaponAtLocation(msg, currentlySelectedGroup);
@@ -522,6 +622,17 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 		case GameMessage::MSG_DO_ATTACKMOVETO:
 		{
 			onDoAttackmoveto(msg, currentlySelectedGroup);
+			break;
+		}
+		// Retro42 patrol: attack-follow a looping point path with the current selection
+		case GameMessage::MSG_DO_ATTACK_FOLLOW_PATH:
+		{
+			onDoAttackFollowPath(msg, currentlySelectedGroup);
+			break;
+		}
+		case GameMessage::MSG_SET_UNIT_STANCE:
+		{
+			onSetUnitStance(msg, currentlySelectedGroup);
 			break;
 		}
 		case GameMessage::MSG_DO_FORCEMOVETO:
@@ -889,12 +1000,16 @@ bool GameLogic::onNewGame(MAYBE_UNUSED GameMessage *msg)
 
 	if ( msg->getArgumentCount() >= 4 )
 	{
-		Int maxFPS = msg->getArgument( 3 )->integer;
-		if (maxFPS < 1 || maxFPS > 1000)
-			maxFPS = TheGlobalData->m_framesPerSecondLimit;
-		DEBUG_LOG(("Setting max FPS limit to %d FPS", maxFPS));
-		TheFramePacer->setFramesPerSecondLimit(maxFPS);
-		TheWritableGlobalData->m_useFpsLimit = true;
+		// Retro42 @feature 10/07/2026 The 4th argument is the game speed. Retail applied
+		// it as the render fps cap because logic ran once per render frame. It now drives the logic
+		// time scale so the simulation keeps its authored speed while rendering runs at the
+		// independently configured render rate.
+		Int gameSpeedFps = msg->getArgument( 3 )->integer;
+		if (gameSpeedFps < 1 || gameSpeedFps > 1000)
+			gameSpeedFps = TheGlobalData->m_framesPerSecondLimit;
+		DEBUG_LOG(("Setting game speed to %d logic FPS", gameSpeedFps));
+		TheFramePacer->setLogicTimeScaleFps(gameSpeedFps);
+		TheFramePacer->enableLogicTimeScale(gameSpeedFps < TheFramePacer->getFramesPerSecondLimit());
 	}
 
 	// prepare for new game
@@ -1306,6 +1421,44 @@ bool GameLogic::onDoAttackmoveto(MAYBE_UNUSED GameMessage *msg, AIGroupPtr &curr
 		currentlySelectedGroup->groupAttackMoveToPosition( &dest, NO_MAX_SHOTS_LIMIT, CMD_FROM_PLAYER );
 	}
 
+	return true;
+}
+
+// Retro42 patrol: N location arguments (the clicked path) followed by an integer loop flag.
+bool GameLogic::onDoAttackFollowPath(MAYBE_UNUSED GameMessage *msg, AIGroupPtr &currentlySelectedGroup)
+{
+	std::vector<Coord3D> path;
+	Bool loop = FALSE;
+	for (Int i = 0; i < msg->getArgumentCount(); i++)
+	{
+		GameMessageArgumentDataType t = msg->getArgumentDataType( i );
+		if (t == ARGUMENTDATATYPE_LOCATION)
+			path.push_back( msg->getArgument( i )->location );
+		else if (t == ARGUMENTDATATYPE_INTEGER)
+			loop = msg->getArgument( i )->integer != 0;
+	}
+
+	if (path.empty())
+		return false;
+
+	if (currentlySelectedGroup)
+	{
+		currentlySelectedGroup->releaseWeaponLockForGroup(LOCKED_TEMPORARILY);	// release any temporary locks.
+		currentlySelectedGroup->groupAttackFollowPath( &path, loop, CMD_FROM_PLAYER );
+	}
+
+	return true;
+}
+
+// Retro42 stances. The argument is either an absolute UnitStance or -1 meaning "cycle". The cycle
+// is resolved HERE rather than on the client so that every peer walks the same ladder from the same
+// state; the client only ever says "next one".
+bool GameLogic::onSetUnitStance(MAYBE_UNUSED GameMessage *msg, AIGroupPtr &currentlySelectedGroup)
+{
+	if (!currentlySelectedGroup || msg->getArgumentCount() < 1)
+		return false;
+
+	currentlySelectedGroup->groupSetStance( msg->getArgument( 0 )->integer, CMD_FROM_PLAYER );
 	return true;
 }
 
@@ -1819,11 +1972,6 @@ bool GameLogic::onCancelUpgrade(MAYBE_UNUSED GameMessage *msg, AIGroupPtr &curre
 
 bool GameLogic::onQueueUnitCreate(MAYBE_UNUSED GameMessage *msg, AIGroupPtr &currentlySelectedGroup)
 {
-#if RETAIL_COMPATIBLE_AIGROUP
-	Object *producer = getSingleObjectFromSelection(currentlySelectedGroup);
-#else
-	Object *producer = getSingleObjectFromSelection(currentlySelectedGroup.Peek());
-#endif
 	const ThingTemplate *whatToCreate;
 	ProductionID productionID;
 
@@ -1831,8 +1979,23 @@ bool GameLogic::onQueueUnitCreate(MAYBE_UNUSED GameMessage *msg, AIGroupPtr &cur
 	whatToCreate = TheThingFactory->findByTemplateID( msg->getArgument( 0 )->integer );
 	productionID = (ProductionID)msg->getArgument( 1 )->integer;
 
+	// Retro42 repeat-production: optional third argument flags the entry as repeating
+	// (older recordings carry only two arguments, so this stays replay-compatible)
+	Bool repeating = msg->getArgumentCount() > 2 && msg->getArgument( 2 )->boolean;
+
+	if ( whatToCreate == nullptr )
+		return false;
+
+	// Retro42: resolve the producer — distributing to the least-loaded factory (and re-allocating
+	// a collision-free production ID) when several factories are selected. Single-factory = retail.
+#if RETAIL_COMPATIBLE_AIGROUP
+	Object *producer = getDistributedProducer( currentlySelectedGroup, whatToCreate, &productionID );
+#else
+	Object *producer = getDistributedProducer( currentlySelectedGroup.Peek(), whatToCreate, &productionID );
+#endif
+
 	// sanity
-	if ( producer == nullptr || whatToCreate == nullptr )
+	if ( producer == nullptr )
 		return false;
 
 	// get the production interface for the producer
@@ -1845,7 +2008,8 @@ bool GameLogic::onQueueUnitCreate(MAYBE_UNUSED GameMessage *msg, AIGroupPtr &cur
 	}
 
 	// queue the build
-	pu->queueCreateUnit( whatToCreate, productionID );
+	if( pu->queueCreateUnit( whatToCreate, productionID ) && repeating )
+		pu->markProductionRepeating( productionID );
 
 	return true;
 }

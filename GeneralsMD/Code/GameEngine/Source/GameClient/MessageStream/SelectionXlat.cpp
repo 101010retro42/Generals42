@@ -43,6 +43,7 @@
 #include "GameLogic/Squad.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/MobMemberSlavedUpdate.h"
 #include "GameLogic/Module/UpdateModule.h"
 
 #include "GameClient/ControlBar.h"
@@ -113,6 +114,35 @@ struct SFWRec
 	SFWRec *info = (SFWRec *)userData;
 	info->translator->killThemKillThemAll( draw, info->createTeamMsg );
 	return true;
+}
+
+//-----------------------------------------------------------------------------
+// Retro42: building-multiselect feature toggle (default ON; GENERALSX_NOMULTIBUILDING disables
+// the whole feature set and restores stock retail selection behavior).
+//-----------------------------------------------------------------------------
+static Bool buildingMultiSelectEnabled()
+{
+	static const Bool s_enabled = (getenv("GENERALSX_NOMULTIBUILDING") == nullptr);
+	return s_enabled;
+}
+
+//-----------------------------------------------------------------------------
+// Retro42: structure-kind of the current selection. Returns 1 if it is all structures,
+// -1 if it contains any non-structure (unit), 0 if it is empty. Used to keep selections
+// homogeneous — buildings never mix with units.
+//-----------------------------------------------------------------------------
+static Int currentSelectionStructureKind()
+{
+	const DrawableList *sel = TheInGameUI->getAllSelectedDrawables();
+	if( sel == nullptr || sel->empty() )
+		return 0;
+	for( DrawableListCIt it = sel->begin(); it != sel->end(); ++it )
+	{
+		const Drawable *d = *it;
+		if( d && d->getObject() && !d->isKindOf( KINDOF_STRUCTURE ) )
+			return -1;  // has a unit → this is a unit selection
+	}
+	return 1;  // all structures
 }
 
 //-----------------------------------------------------------------------------
@@ -633,10 +663,19 @@ GameMessageDisposition SelectionTranslator::translateGameMessage(const GameMessa
 
 			Bool addToGroup = TheInGameUI->isInPreferSelectionMode();
 
+			// Retro42: shift-clicking a building onto an existing all-building selection (or an
+			// empty one) should accumulate, not start a fresh group. Detect that here so the
+			// "a building is already selected" rule below doesn't force a new group.
+			Bool accumulatingBuildings = buildingMultiSelectEnabled()
+					&& isPoint
+					&& TheInGameUI->isInPreferSelectionMode()
+					&& si.newCountMineBuildings > 0
+					&& currentSelectionStructureKind() >= 0;  // current selection empty or all-structures
+
 			if (si.currentCountEnemies > 0 ||
 					si.currentCountCivilians > 0 ||
 					si.currentCountFriends > 0 ||
-					si.currentCountMineBuildings > 0)
+					(si.currentCountMineBuildings > 0 && !accumulatingBuildings))
 			{
 				// force a new group creation
 				addToGroup = FALSE;
@@ -650,8 +689,12 @@ GameMessageDisposition SelectionTranslator::translateGameMessage(const GameMessa
         // EXACTLY ONE CLICKED OR DRAGGED BUILDING
 				if ( si.newCountMineBuildings == 1 && si.newCountMine == 1 )
 				{
-					addToGroup = FALSE;
 					si.selectMineBuildings = TRUE;
+					// Retro42: keep accumulating when shift-clicking a building onto an all-building
+					// selection (see accumulatingBuildings above); otherwise stock behavior — a
+					// building click makes a fresh single-building selection.
+					if ( !accumulatingBuildings )
+						addToGroup = FALSE;
         }
         else if ( si.newCountMineBuildings > 0 )////////////// SO SORRY, I KNOW THIS IS MICKEY MOUSE ///////////////////
         { // What we are after here is to allow the drag select to get the building,
@@ -709,6 +752,17 @@ GameMessageDisposition SelectionTranslator::translateGameMessage(const GameMessa
 				si.selectFriends = TRUE;
 			}
 
+			// Retro42: never mix buildings and units in one selection. If we are about to ADD to
+			// the current selection but the new pick's kind differs (a unit onto a building
+			// selection, or a building onto a unit selection), start a fresh selection instead.
+			if ( buildingMultiSelectEnabled() && addToGroup && isPoint && si.selectMine )
+			{
+				const Int curKind = currentSelectionStructureKind();       // 1=buildings, -1=units, 0=empty
+				const Bool newIsStructure = ( si.newCountMineBuildings > 0 );
+				if ( ( curKind == 1 && !newIsStructure ) || ( curKind == -1 && newIsStructure ) )
+					addToGroup = FALSE;
+			}
+
 			// If we're not going to select anything, just bail now.
 			if (!(si.selectMine || si.selectEnemies || si.selectCivilians || si.selectFriends))
 			{
@@ -758,6 +812,9 @@ GameMessageDisposition SelectionTranslator::translateGameMessage(const GameMessa
 
 				Player *localPlayer = ThePlayerList->getLocalPlayer();
 
+				// GENERALSX_UILOG: per-candidate selection trace (mob drag-select diagnosis)
+				static const bool s_uiLog = getenv("GENERALSX_UILOG") != nullptr;
+
 				Int newDrawablesSelected = 0;
 				Drawable *draw = nullptr;
 				DrawableListIt it;
@@ -773,6 +830,39 @@ GameMessageDisposition SelectionTranslator::translateGameMessage(const GameMessa
 					if (!obj)
 					{
 						continue;
+					}
+
+					if (s_uiLog)
+						fprintf(stderr, "[UILOG] selcand id=%d tmpl=%s contained=%d selectable=%d mine=%d point=%d\n",
+							(int)obj->getID(), obj->getTemplate()->getName().str(),
+							obj->getContainedBy() != nullptr, (int)obj->isSelectable(),
+							(int)obj->isLocallyControlled(), (int)isPoint);
+
+					// Retro42: a mob member figure stands in for its mob. Retail leaves members
+					// SELECTABLE, so a drag box selects dozens of individual figures — whose orders the
+					// slaved catch-up AI stomps moments later — while the mob's real command object (the
+					// invisible 1-unit nexus) is only selected if its center dot fell inside the box:
+					// "select many mobs, only a few move". Redirect each member to its nexus (the same
+					// forwarding the mouse-over hint does), deduped via isSelected(). GENERALSX_NOMOBSEL
+					// restores stock behavior.
+					static const Bool s_mobSelForward = (getenv("GENERALSX_NOMOBSEL") == nullptr);
+					if (s_mobSelForward && obj->isKindOf(KINDOF_IGNORED_IN_GUI))
+					{
+						static NameKeyType key_MobMemberSlavedUpdate = NAMEKEY("MobMemberSlavedUpdate");
+						MobMemberSlavedUpdate *mmsu = (MobMemberSlavedUpdate*)obj->findUpdateModule(key_MobMemberSlavedUpdate);
+						Object *slaver = mmsu ? TheGameLogic->findObjectByID(mmsu->getSlaverID()) : nullptr;
+						if (slaver && slaver->isKindOf(KINDOF_MOB_NEXUS))
+						{
+							Drawable *slaverDraw = slaver->getDrawable();
+							if (!slaverDraw || slaverDraw->isSelected())
+								continue;	// no drawable, or this mob is already picked up this pass
+							draw = slaverDraw;
+							obj = slaver;
+						}
+					}
+					else if (s_mobSelForward && obj->isKindOf(KINDOF_MOB_NEXUS) && draw->isSelected())
+					{
+						continue;	// nexus's own dot in the box, but a member already selected this mob
 					}
 
 					if (obj && obj->getContainedBy() != nullptr)
@@ -818,6 +908,10 @@ GameMessageDisposition SelectionTranslator::translateGameMessage(const GameMessa
 						++newDrawablesSelected;
 					}
 				}
+
+				if (s_uiLog)
+					fprintf(stderr, "[UILOG] selresult picked=%d of %d candidates (point=%d)\n",
+						(int)newDrawablesSelected, (int)drawablesThatWillSelect.size(), (int)isPoint);
 
 				if( newDrawablesSelected > 1 )
 				{
@@ -1187,14 +1281,16 @@ GameMessageDisposition SelectionTranslator::translateGameMessage(const GameMessa
 				else
 				{
 
-					Drawable *draw = TheInGameUI->getFirstSelectedDrawable();
-					if( draw && draw->isKindOf( KINDOF_STRUCTURE ) )
-					{
-						//Kris: Jan 12, 2005
-						//Can't select other units if you have a structure selected. So deselect the structure to prevent
-						//group force attack exploit.
-						TheInGameUI->deselectAllDrawables();
-					}
+					// Retro42: capture the current selection's kind before touching it. Control groups
+					// stay homogeneous — buildings merge only with buildings, units only with units.
+					// On a kind mismatch the recalled group replaces the current selection; matching or
+					// empty selections merge. This replaces the retail guards that banned structures
+					// from any group merge (which also blocked building control groups) while still
+					// preventing the structure+unit group-force-fire exploit.
+					static const Bool s_buildingMultiSelect = (getenv("GENERALSX_NOMULTIBUILDING") == nullptr);
+					Drawable *curDraw = TheInGameUI->getFirstSelectedDrawable();
+					Bool curIsStructure = ( curDraw && curDraw->isKindOf( KINDOF_STRUCTURE ) );
+					Bool haveCurrent = ( curDraw != nullptr );
 
 					// no need to send two messages for selecting the same group.
 					TheMessageStream->appendMessage((GameMessage::Type)(GameMessage::MSG_ADD_TEAM0 + group));
@@ -1206,10 +1302,17 @@ GameMessageDisposition SelectionTranslator::translateGameMessage(const GameMessa
 						{
 							VecObjectPtr objlist = selectedSquad->getLiveObjects();
 							Int numObjs = objlist.size();
+							Bool groupIsStructure = ( numObjs > 0 && objlist[0]->getDrawable()->isKindOf(KINDOF_STRUCTURE) );
 
-							// TheSuperHackers @bugfix skyaero 22/07/2025 Can't select other units if you have a structure selected. So deselect the structure to prevent group force attack exploit.
-							if (numObjs > 0 && objlist[0]->getDrawable()->isKindOf(KINDOF_STRUCTURE))
+							if( !s_buildingMultiSelect )
 							{
+								// stock behavior: structures never participate in a group merge
+								if( curIsStructure || groupIsStructure )
+									TheInGameUI->deselectAllDrawables();
+							}
+							else if( haveCurrent && numObjs > 0 && curIsStructure != groupIsStructure )
+							{
+								// kind mismatch → the recalled group replaces the current selection
 								TheInGameUI->deselectAllDrawables();
 							}
 

@@ -289,6 +289,11 @@ public:
 	// the most ready if none ready.
 	Object* findMostReadyShortcutSpecialPowerOfType( SpecialPowerType spType );
 
+	// Like findMostReadyShortcutSpecialPowerOfType, but resolves the source object by the EXACT
+	// SpecialPowerTemplate pointer instead of the SpecialPowerType enum (so finder/validate/fire
+	// agree on the same object when two templates share one enum, e.g. China carpet bomb variants).
+	Object* findMostReadyShortcutSpecialPowerForTemplate( const SpecialPowerTemplate* spt );
+
 	//Find specified thing template's most ready weapon.
 	Object* findMostReadyShortcutWeaponForThing( const ThingTemplate *thing, UnsignedInt &mostReadyPercentage );
 	Object* findMostReadyShortcutSpecialPowerForThing( const ThingTemplate *thing, UnsignedInt &mostReadyPercentage );

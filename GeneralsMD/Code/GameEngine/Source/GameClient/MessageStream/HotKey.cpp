@@ -145,6 +145,41 @@ void HotKeyManager::addHotKey( GameWindow *win, const AsciiString& keyIn)
 {
 	AsciiString key = keyIn;
 	key.toLower();
+
+	// Retro42 @bugfix Do not register a '&' command-button accelerator whose key collides
+	// with an unmodified CommandMap meta-event key. Command-button hotkeys fire on key-UP (via
+	// HotKeyTranslator) and only when no modifier is held; a meta-event bound to the same plain key
+	// fires on its own transition (via MetaEventTranslator). Registering both makes a single press
+	// trigger two actions (e.g. 'e' = SELECT_MATCHING_UNITS AND an "&Emergency Repair" button).
+	// Meta keys win; yield to them so the accelerator is simply not registered.
+	if( TheMetaMap && TheKeyboard && !key.isEmpty() )
+	{
+		for( const MetaMapRec *rec = TheMetaMap->getFirstMetaMapRec(); rec; rec = rec->m_next )
+		{
+			// Only unmodified meta keys can collide (command-button hotkeys ignore modified keys).
+			if( rec->m_modState != NONE )
+				continue;
+			if( rec->m_key == MK_NONE )
+				continue;
+
+			WideChar metaChar = TheKeyboard->getPrintableKey( (KeyDefType)rec->m_key, 0 );
+			if( metaChar == 0 )
+				continue;
+
+			UnicodeString uMeta;
+			uMeta.concat( metaChar );
+			AsciiString aMeta;
+			aMeta.translate( uMeta );
+			aMeta.toLower();
+
+			if( aMeta == key )
+			{
+				// This key is owned by a meta-event; do not hijack it with a command-button hotkey.
+				return;
+			}
+		}
+	}
+
 	HotKeyMap::iterator it = m_hotKeyMap.find(key);
 	if( it != m_hotKeyMap.end() )
 	{
