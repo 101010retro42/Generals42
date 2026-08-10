@@ -98,6 +98,10 @@ private:
 	Coord3D									m_positionToGuard;
 	ObjectID								m_nemesisToAttack;
 	GuardMode								m_guardMode;
+	Coord3D									m_lastEnemyPos;			///< Retro42: where the last engaged enemy stood at fight start (settle-facing)
+	Bool										m_hasLastEnemyPos;
+	ObjectID								m_pendingAggressorID;	///< Retro42 counter-battery: the aggressor the guard condition validated
+	UnsignedInt							m_nextAreaScanFrame;	///< Retro42 counter-battery: throttle for the allies-under-fire scan
 
 protected:
 	// snapshot interface
@@ -117,11 +121,26 @@ public:
 	const Coord3D *getPositionToGuard() const { return &m_positionToGuard; }
 	void setTargetPositionToGuard( const Coord3D *pos) { m_positionToGuard = *pos; }
 
+	// Retro42 settle-facing: remembered so the guard turns back toward the threat approach
+	// direction once it returns to post (instead of parking rear-on after a fight).
+	void setLastEnemyPos( const Coord3D& pos ) { m_lastEnemyPos = pos; m_hasLastEnemyPos = TRUE; }
+	const Coord3D *getLastEnemyPos() const { return m_hasLastEnemyPos ? &m_lastEnemyPos : nullptr; }
+
 	const PolygonTrigger *getAreaToGuard() const { return m_areaToGuard; }
 	void setAreaToGuard( const PolygonTrigger *area) { m_areaToGuard = area; }
 
 	void setNemesisID(ObjectID id) { m_nemesisToAttack = id; }
 	ObjectID getNemesisID() const { return m_nemesisToAttack; }
+
+	// Retro42 counter-battery. The state CONDITION validates an aggressor (mine, or one shooting an
+	// ally inside my area); the aggressor STATE then has to attack that same object. Retail re-derived
+	// it from getLastDamageInfo, which is the identical field for the self-damage case but names the
+	// wrong thing -- or nothing -- when the event came from an ally being shelled.
+	void setPendingAggressorID(ObjectID id) { m_pendingAggressorID = id; }
+	ObjectID getPendingAggressorID() const { return m_pendingAggressorID; }
+
+	UnsignedInt getNextAreaScanFrame() const { return m_nextAreaScanFrame; }
+	void setNextAreaScanFrame(UnsignedInt f) { m_nextAreaScanFrame = f; }
 
 	GuardMode getGuardMode() const { return m_guardMode; }
 	void setGuardMode(GuardMode guardMode) { m_guardMode = guardMode; }
