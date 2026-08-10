@@ -1045,6 +1045,7 @@ GlobalData::GlobalData()
 	m_shellMapName.set("Maps\\ShellMap1\\ShellMap1.map");
 	m_shellMapOn =TRUE;
 	m_playIntro = TRUE;
+	m_afterIntro = FALSE;   // Retro42: restored with the header field (see GlobalData.h)
 	m_playSizzle = TRUE;
 	m_loadScreenRender = FALSE;
 
