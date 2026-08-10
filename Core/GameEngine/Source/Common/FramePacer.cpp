@@ -85,14 +85,24 @@ Bool FramePacer::isFramesPerSecondLimitEnabled() const
 	return m_enableFpsLimit;
 }
 
+Bool FramePacer::isFastForwardActive() const
+{
+	// Scripts fast-forward the game with a camera time multiplier or "fast time". Both expect
+	// the simulation to run once per engine loop with the render limiter lifted.
+	if (TheTacticalView != nullptr && TheTacticalView->getTimeMultiplier() > 1)
+		return true;
+
+	if (TheScriptEngine != nullptr && TheScriptEngine->isTimeFast())
+		return true;
+
+	return false;
+}
+
 Bool FramePacer::isActualFramesPerSecondLimitEnabled() const
 {
 	Bool allowFpsLimit = true;
 
-	if (TheTacticalView != nullptr)
-	{
-		allowFpsLimit &= TheTacticalView->getTimeMultiplier()<=1 && !TheScriptEngine->isTimeFast();
-	}
+	allowFpsLimit &= !isFastForwardActive();
 
 	if (TheGameLogic != nullptr)
 	{
@@ -186,6 +196,13 @@ Int FramePacer::getActualLogicTimeScaleFps(LogicTimeQueryFlags flags) const
 	if (TheNetwork != nullptr)
 	{
 		return TheNetwork->getFrameRate();
+	}
+
+	// Retro42: script fast-forward overrides the logic time scale, so the simulation and the
+	// render-side animation steps run at full engine loop speed like in the original game.
+	if (isFastForwardActive())
+	{
+		return RenderFpsPreset::UncappedFpsValue;
 	}
 
 	if (isLogicTimeScaleEnabled())

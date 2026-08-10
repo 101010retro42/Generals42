@@ -196,7 +196,9 @@ static void restartMissionMenu()
 
 	Int rankPointsStartedWith = TheGameLogic->getRankPointsToAddAtGameStart();// must write down before reset
 	GameDifficulty diff = TheScriptEngine->getGlobalDifficulty();
-	Int fps = TheFramePacer->getFramesPerSecondLimit();
+	// Retro42: the MSG_NEW_GAME speed argument is the logic rate now, not the render fps cap.
+	// 1000 mirrors the "no limit" game speed value from the skirmish lobby.
+	Int fps = TheFramePacer->isLogicTimeScaleEnabled() ? TheFramePacer->getLogicTimeScaleFps() : 1000;
 
 	TheGameLogic->clearGameData(FALSE);
 	TheGameEngine->setQuitting(FALSE);

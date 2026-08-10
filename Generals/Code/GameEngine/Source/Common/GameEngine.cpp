@@ -569,13 +569,32 @@ void GameEngine::init()
 
 		TheSubsystemList->postProcessLoadAll();
 
-		// GeneralsX @bugfix Copilot 11/05/2026 Prevent uncapped render when FPS limiter is enabled but no valid limit value was loaded.
-		if (TheGlobalData->m_useFpsLimit && TheGlobalData->m_framesPerSecondLimit <= 0)
+		// Retro42 @feature 10/07/2026 Decouple the render frame rate from the game speed.
+		// The original engine ran one logic frame per render frame, so the retail GameData.ini caps
+		// the frame rate (FramesPerSecondLimit = 30) to get the authored game speed. The FramePacer's
+		// logic time scale now holds the simulation at that rate independently, so the retail value
+		// seeds the logic rate and rendering runs uncapped (vsync-paced on the RHI backends).
+		// GENERALSX_MAXFPS=<n> restores an explicit render cap.
 		{
-			TheWritableGlobalData->m_framesPerSecondLimit = BaseFps;
-		}
+			Int logicFps = TheGlobalData->m_framesPerSecondLimit;
+			if (logicFps <= 0)
+				logicFps = LOGICFRAMES_PER_SECOND;
+			TheWritableGlobalData->m_framesPerSecondLimit = logicFps;
 
-		TheFramePacer->setFramesPerSecondLimit(TheGlobalData->m_framesPerSecondLimit);
+			Int renderFps = RenderFpsPreset::UncappedFpsValue;
+			Bool useFpsLimit = FALSE;
+			const char* maxFpsEnv = getenv("GENERALSX_MAXFPS");
+			if (maxFpsEnv != nullptr && atoi(maxFpsEnv) > 0)
+			{
+				renderFps = atoi(maxFpsEnv);
+				useFpsLimit = TRUE;
+			}
+			TheFramePacer->setFramesPerSecondLimit(renderFps);
+			TheWritableGlobalData->m_useFpsLimit = useFpsLimit;
+
+			TheFramePacer->setLogicTimeScaleFps(logicFps);
+			TheFramePacer->enableLogicTimeScale(logicFps < renderFps);
+		}
 
 		TheAudio->setOn(TheGlobalData->m_audioOn && TheGlobalData->m_musicOn, AudioAffect_Music);
 		TheAudio->setOn(TheGlobalData->m_audioOn && TheGlobalData->m_soundsOn, AudioAffect_Sound);
@@ -766,7 +785,9 @@ Bool GameEngine::canUpdateRegularGameLogic()
 	const Bool useFastMode = TheGlobalData->m_TiVOFastMode && TheGameLogic->isInReplayGame();
 #endif
 
-	if (useFastMode || !enabled || logicTimeScaleFps >= maxRenderFps)
+	// Retro42: script fast-forward (camera time multiplier, fast time) must bypass the logic
+	// time scale, otherwise cinematic fast-forwards would play out in real time.
+	if (useFastMode || TheFramePacer->isFastForwardActive() || !enabled || logicTimeScaleFps >= maxRenderFps)
 	{
 		// Logic time scale is uncapped or larger equal Render FPS. Update straight away.
 		return true;

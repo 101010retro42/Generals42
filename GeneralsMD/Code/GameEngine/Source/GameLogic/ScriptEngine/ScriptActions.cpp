@@ -7122,17 +7122,16 @@ void ScriptActions::executeAction( ScriptAction *pAction )
 			doSetStoppingDistance(pAction->getParameter(0)->getString(), pAction->getParameter(1)->getReal());
 			return;
 		case ScriptAction::SET_FPS_LIMIT:
-			if (!pAction->getParameter(0)->getInt())
-			{
-				TheFramePacer->setFramesPerSecondLimit(TheGlobalData->m_framesPerSecondLimit);
-			}
-			else
-			{
-				TheFramePacer->setFramesPerSecondLimit(pAction->getParameter(0)->getInt());
-			}
-			// Setting the fps limit doesn't do much good if we don't use it.  jba.
-			TheWritableGlobalData->m_useFpsLimit = true;
+		{
+			// Retro42: scripts changed the game speed through the render fps cap (retail coupling).
+			// The game speed lives on the logic time scale now, the render fps stays untouched.
+			Int gameSpeedFps = pAction->getParameter(0)->getInt();
+			if (gameSpeedFps <= 0)
+				gameSpeedFps = TheGlobalData->m_framesPerSecondLimit;
+			TheFramePacer->setLogicTimeScaleFps(gameSpeedFps);
+			TheFramePacer->enableLogicTimeScale(gameSpeedFps < TheFramePacer->getFramesPerSecondLimit());
 			return;
+		}
 
 		case ScriptAction::DISABLE_SPECIAL_POWER_DISPLAY:
 			doDisableSpecialPowerDisplay();

@@ -4546,9 +4546,13 @@ void ScriptEngine::init()
 //-------------------------------------------------------------------------------------------------
 void ScriptEngine::reset()
 {
-	// setting FPS limit in case a script had changed it
+	// setting the game speed back to default in case a script had changed it
+	// Retro42: game speed lives on the logic time scale now, the render fps stays untouched.
 	if (TheFramePacer && TheGlobalData)
-		TheFramePacer->setFramesPerSecondLimit(TheGlobalData->m_framesPerSecondLimit);
+	{
+		TheFramePacer->setLogicTimeScaleFps(TheGlobalData->m_framesPerSecondLimit);
+		TheFramePacer->enableLogicTimeScale(TheGlobalData->m_framesPerSecondLimit < TheFramePacer->getFramesPerSecondLimit());
+	}
 
 	if (TheScriptActions) {
 		TheScriptActions->reset();

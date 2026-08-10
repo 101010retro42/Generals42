@@ -48,8 +48,9 @@ Real FrameRateLimit::wait(UnsignedInt maxFps)
 	PROFILER_SECTION;
 
 	// GeneralsX @bugfix BenderAI 11/05/2026 Validate FPS limit to prevent division by zero and underflow
-	// Skip limiting if maxFps is 0 or extremely high (uncapped mode)
-	if (maxFps == 0 || maxFps > 1000000)
+	// Skip limiting if maxFps is 0 or extremely high (uncapped mode).
+	// >= so RenderFpsPreset::UncappedFpsValue itself takes the uncapped path.
+	if (maxFps == 0 || maxFps >= RenderFpsPreset::UncappedFpsValue)
 	{
 		// Uncapped or invalid: just return elapsed time without limiting
 #ifdef _WIN32
