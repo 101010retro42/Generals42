@@ -232,6 +232,18 @@ set(WW3D2_SRC
     ww3dformat.h
     ww3dids.h
     ww3dtrig.h
+    # Retro42 RHI (renderer abstraction). Vulkan-only since the
+    # D3D8/DXVK and GLES3 backends were retired (docs/vulkan-only-migration.md).
+    rhi/rhi.h
+    rhi/rhi_internal.h
+    rhi/rhi.cpp
+    # Backend-neutral fixed-function -> GLSL generator (GLES + Vulkan dialects). Frozen scope;
+    # guarded by the golden test (harness/ffshader_golden.sh).
+    rhi/common/ffshader_gen.h
+    rhi/common/ffshader_gen.cpp
+    # Retro42 RHI native Vulkan backend — Phase 4. Body guarded by SAGE_HAS_VULKAN, so this
+    # compiles to an empty TU (and links nothing extra) unless SAGE_USE_VULKAN=ON. See below.
+    rhi/vulkan/rhi_vulkan.cpp
 )
 
 add_library(corei_ww3d2 INTERFACE)
@@ -256,15 +268,48 @@ if(UNIX)
     find_package(Fontconfig REQUIRED)
     # GeneralsX @build felipebraz 24/02/2026 fontconfig static lib (vcpkg) links iconv; must be explicit on macOS
     find_package(Iconv REQUIRED)
+    # Retro42 @build fontconfig static lib (vcpkg) links expat; must be explicit on Unix
+    find_package(expat REQUIRED)
+endif()
+
+# Retro42 @feature 09/08/2026 libpng: screenshots are written as PNG (BMP at 2880x1920 is ~16MB
+# a shot). Already an indirect dependency via freetype; linked explicitly because we call it.
+if(UNIX)
+    find_package(PNG REQUIRED)
 endif()
 
 target_link_libraries(corei_ww3d2 INTERFACE
     core_browserengine
     core_wwlib
     core_wwmath
+    $<$<PLATFORM_ID:Linux>:PNG::PNG>
+    $<$<PLATFORM_ID:Darwin>:PNG::PNG>
     $<$<PLATFORM_ID:Linux>:Freetype::Freetype>
     $<$<PLATFORM_ID:Darwin>:Freetype::Freetype>
     $<$<PLATFORM_ID:Linux>:Fontconfig::Fontconfig>
     $<$<PLATFORM_ID:Darwin>:Fontconfig::Fontconfig>
+    $<$<PLATFORM_ID:Linux>:expat::expat>
+    $<$<PLATFORM_ID:Darwin>:expat::expat>
     $<$<PLATFORM_ID:Darwin>:Iconv::Iconv>
 )
+
+if(UNIX)
+    target_compile_definitions(corei_ww3d2 INTERFACE SAGE_HAS_LIBPNG)
+endif()
+
+# Retro42 Phase 4 — native Vulkan backend (rhi/vulkan/rhi_vulkan.cpp). Its SAGE_HAS_VULKAN define +
+# Vulkan::Vulkan link come globally from core_config (cmake/config-build.cmake, gated on SAGE_USE_VULKAN)
+# so the SDL surface thunks in Main/SDL3Main.cpp get them too. When OFF the backend is an empty TU.
+# Build-time SPIR-V (docs/spirv-precompile-plan.md): the checked-in artifacts under
+# rhi/shaders/spv/ are embedded as uint32_t arrays at configure time. No shader toolchain is
+# needed to build the game; tools/compile_shaders.sh regenerates the artifacts after GLSL edits.
+# Unconditional (not gated on SAGE_USE_VULKAN): dx8wrapper.cpp includes the header on every platform.
+include(${CMAKE_SOURCE_DIR}/cmake/embed_spv.cmake)
+embed_spv(${CMAKE_CURRENT_SOURCE_DIR}/rhi/shaders/spv
+          ${CMAKE_CURRENT_BINARY_DIR}/spv_embed/rhi_spv_embedded.h)
+target_include_directories(corei_ww3d2 INTERFACE ${CMAKE_CURRENT_BINARY_DIR}/spv_embed)
+
+# (The shaderc runtime-compile dependency — find_library on libshaderc_shared with a hardcoded
+# Fedora fallback path, the vendored headers under rhi/vulkan/shaderc/, and SAGE_HAS_SHADERC —
+# was removed in step 6 of the SPIR-V precompile port: every shader is embedded at build time.
+# The developer-side compiler headers live on in tools/include/ for tools/glsl2spv.c.)
