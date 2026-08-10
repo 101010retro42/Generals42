@@ -54,6 +54,7 @@
 #include "W3DDevice/GameClient/W3DStatusCircle.h"
 #include "W3DDevice/GameClient/W3DCustomScene.h"
 #include "W3DDevice/GameClient/W3DShroud.h"
+#include "WW3D2/animobj.h"
 #include "WW3D2/camera.h"
 #include "WW3D2/dx8renderer.h"
 #include "WW3D2/sortingrenderer.h"
@@ -65,6 +66,9 @@
 #include "WW3D2/colorspace.h"
 
 #include "WW3D2/shdlib.h"
+#include "jobsys.h"
+
+#include <vector>
 
 ///////////////////////////////////////////////////////////////////////////////
 // DEFINITIONS ////////////////////////////////////////////////////////////////
@@ -845,6 +849,11 @@ void RTS3DScene::renderOneObject(RenderInfoClass &rinfo, RenderObjClass *robj, I
 /**Draw everything that was submitted from this scene*/
 void RTS3DScene::Flush(RenderInfoClass & rinfo)
 {
+	// Retro42 diag: GENERALSX_SKIP_3D=1 blanks the 3D world and leaves only the 2D
+	// overlay drawn, to attribute problems between the world render and the UI.
+	if (getenv("GENERALSX_SKIP_3D"))
+		return;
+
 	// TheSuperHackers @bugfix Now always prepares shadows to guarantee correct state before doing any
 	// shadow draw calls. Originally just drawing shadows for trees would not properly prepare shadows.
 	PrepareShadows();
@@ -1169,6 +1178,45 @@ void RTS3DScene::Customized_Render( RenderInfoClass &rinfo )
 	}
 #endif
 
+	// Animation pre-pass (default ON, parallel): evaluate every visible object's skeleton here, before
+	// any Render() call, so the lazy eval inside Render() no-ops. The default (=2) fans it across the
+	// worker pool with anim sounds deferred to this thread — the eval is per-object independent (each
+	// object owns its HTree; see docs/parallel-skeleton-eval-plan.md). GENERALSX_ANIMPREPASS=1 runs it
+	// serially (A/B/debug), =0 restores the lazy in-Render eval. Also covers the delayed/occluder
+	// objects rendered after this loop: their later lazy eval no-ops too.
+	static const int s_animPrePass = getenv("GENERALSX_ANIMPREPASS") ? atoi(getenv("GENERALSX_ANIMPREPASS")) : 2;
+	if (s_animPrePass)
+	{
+		if (s_animPrePass >= 2)
+		{
+			static std::vector<RenderObjClass *> prePassObjs;	// main-thread only; keeps capacity across frames
+			prePassObjs.clear();
+			for (it.First(&RenderList); !it.Is_Done(); it.Next())
+			{
+				RenderObjClass * preObj = it.Peek_Obj();
+				if (preObj->Class_ID() == RenderObjClass::CLASSID_TILEMAP)
+					continue;
+				if (preObj->Is_Really_Visible())
+					prePassObjs.push_back(preObj);
+			}
+			Animatable3DObjClass::Begin_Deferred_Anim_Sounds();
+			JobSystemClass::Instance().Parallel_For((int)prePassObjs.size(), 8,
+				[&](int i) { prePassObjs[i]->Update_Animation(rinfo); });
+			Animatable3DObjClass::Flush_Deferred_Anim_Sounds();
+		}
+		else
+		{
+			for (it.First(&RenderList); !it.Is_Done(); it.Next())
+			{
+				RenderObjClass * preObj = it.Peek_Obj();
+				if (preObj->Class_ID() == RenderObjClass::CLASSID_TILEMAP)
+					continue;
+				if (preObj->Is_Really_Visible())
+					preObj->Update_Animation(rinfo);
+			}
+		}
+	}
+
 	// loop through all render objects in the list:
 	for (it.First(&RenderList); !it.Is_Done();)
 	{
@@ -1269,19 +1317,24 @@ void renderStenciledPlayerColor( UnsignedInt color, UnsignedInt stencilRef, Bool
 	REF_PTR_RELEASE(vmat);
 	DX8Wrapper::Apply_Render_State_Changes();	//force update all render states
 
-	LPDIRECT3DDEVICE8 m_pDev=DX8Wrapper::_Get_D3D_Device8();
-
-	if (!m_pDev)
+	// Device-availability check through the abstract status accessor rather than a raw
+	// device pointer.
+	if (DX8Wrapper::Get_Device_Status() != DX8Wrapper::DEVICE_READY)
 		return;	//need device to render anything.
 
 	//draw polygons like this is very inefficient but for only 2 triangles, it's
-	//not worth bothering with index/vertex buffers.
-	m_pDev->SetVertexShader(D3DFVF_XYZRHW | D3DFVF_DIFFUSE);
+	//not worth bothering with index/vertex buffers. The vertex format (FVF) is set inside
+	//Draw_User_Primitives below.
 
 	// Set stencil states
 	DX8Wrapper::Set_DX8_Render_State(D3DRS_STENCILENABLE, TRUE );
 	DX8Wrapper::Set_DX8_Render_State(D3DRS_ZENABLE, TRUE );
-	DWORD	oldColorWriteEnable=0x12345678;
+	// NOTE: the cache can hold the 0x12345678 "never set" sentinel for COLORWRITEENABLE if it was
+	// never written through Set_DX8_Render_State. The old sentinel-guarded restore would then skip
+	// the restore and leave color writes off (this exact trap blacked out the volumetric-shadow
+	// path). Default to all-channels, resolve the sentinel, and gate the restore on a bool.
+	DWORD	oldColorWriteEnable=0xFFFFFFFF;
+	bool	restoreColorWrite=false;
 	if (clear)
 	{
 		//we want to clear the stencil buffer to some known value wherever a player index is stored
@@ -1298,8 +1351,14 @@ void renderStenciledPlayerColor( UnsignedInt color, UnsignedInt stencilRef, Bool
 		//disable writes to color buffer
 		if (DX8Wrapper::Get_Current_Caps()->Get_DX8_Caps().PrimitiveMiscCaps & D3DPMISCCAPS_COLORWRITEENABLE)
 		{
-			DX8Wrapper::_Get_D3D_Device8()->GetRenderState(D3DRS_COLORWRITEENABLE, &oldColorWriteEnable);
+			// Read the saved value from DX8Wrapper's render-state cache rather than the
+			// raw device. The cache is authoritative — COLORWRITEENABLE is only ever written
+			// through Set_DX8_Render_State — so this is equivalent and removes a raw
+			// GetRenderState leak. There is no device to read back from on Vulkan.
+			DWORD cached = DX8Wrapper::Get_DX8_Render_State(D3DRS_COLORWRITEENABLE);
+			oldColorWriteEnable = (cached==0x12345678) ? 0xFFFFFFFF : cached;
 			DX8Wrapper::Set_DX8_Render_State(D3DRS_COLORWRITEENABLE,0);
+			restoreColorWrite=true;
 		}
 		else
 		{
@@ -1326,7 +1385,10 @@ void renderStenciledPlayerColor( UnsignedInt color, UnsignedInt stencilRef, Bool
 	}
 
 	if (DX8Wrapper::_Is_Triangle_Draw_Enabled())
-		m_pDev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(_TRANSLITVERTEX));
+		// Immediate-mode draw routed through the RHI when enabled.
+		// 4 vertices = a 2-triangle strip; Draw_User_Primitives derives the primitive count.
+		DX8Wrapper::Draw_User_Primitives(D3DPT_TRIANGLESTRIP, v, 4, sizeof(_TRANSLITVERTEX),
+		                                 D3DFVF_XYZRHW | D3DFVF_DIFFUSE);
 
 	// turn off the stencil buffer
 	DX8Wrapper::Set_DX8_Render_State(D3DRS_STENCILENABLE, FALSE );
@@ -1335,7 +1397,7 @@ void renderStenciledPlayerColor( UnsignedInt color, UnsignedInt stencilRef, Bool
 	DX8Wrapper::Set_DX8_Render_State(D3DRS_DESTBLEND, D3DBLEND_ZERO );
 	DX8Wrapper::Set_DX8_Render_State(D3DRS_ZFUNC, D3DCMP_ALWAYS);
 
-	if (oldColorWriteEnable != 0x12345678)
+	if (restoreColorWrite)
 		DX8Wrapper::Set_DX8_Render_State(D3DRS_COLORWRITEENABLE,oldColorWriteEnable);
 
 }
@@ -1743,6 +1805,11 @@ void RTS3DScene::removeDynamicLight(W3DDynamicLight * obj)
 //=============================================================================
 void RTS3DScene::doRender( CameraClass * cam )
 {
+	// Retro42 diag: GENERALSX_SKIP_3D=1 blanks the 3D world and leaves only the 2D
+	// overlay drawn, to attribute problems between the world render and the UI.
+	if (getenv("GENERALSX_SKIP_3D"))
+		return;
+
 	m_camera = cam;
 	DRAW();
 	m_camera = nullptr;

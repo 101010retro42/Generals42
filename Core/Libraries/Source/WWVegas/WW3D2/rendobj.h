@@ -245,6 +245,10 @@ public:
 	//           should reset their "emitted particle counts" so they can be re-used.)
 	///////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	virtual void					Render(RenderInfoClass & rinfo)											= 0;
+	// Update_Animation - optional pre-Render hook: evaluate this object's animation/skeleton state so a later
+	//                    Render() finds it valid and skips the (lazy) eval. Must be safe to skip entirely —
+	//                    Render() remains responsible for evaluating anything still invalid.
+	virtual void					Update_Animation(RenderInfoClass & rinfo)								{ }
 	virtual void					Special_Render(SpecialRenderInfoClass & rinfo)						{ }
 	virtual void					On_Frame_Update() 														{ }
 	virtual void					Restart()																	{ }

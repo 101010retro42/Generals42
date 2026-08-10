@@ -58,6 +58,8 @@ set(WWLIB_SRC
     INI.h
     inisup.h
     iostruct.h
+    jobsys.cpp
+    jobsys.h
     jshell.cpp
     LISTNODE.h
     #lzo.cpp

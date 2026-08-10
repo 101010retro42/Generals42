@@ -68,7 +68,15 @@ public:
 	// Render Object Interface - Rendering
 	/////////////////////////////////////////////////////////////////////////////
 	virtual void					Render(RenderInfoClass & rinfo) override;
+	virtual void					Update_Animation(RenderInfoClass & rinfo) override;
 	virtual void					Special_Render(SpecialRenderInfoClass & rinfo) override;
+
+	// Deferred anim-sound window for the parallel animation pre-pass: Trigger_Sound plays audio and
+	// walks a shared sound-list table — NOT thread-safe. Between Begin and Flush (both main-thread
+	// only), eval records trigger requests instead of firing them; Flush replays them with identical
+	// PrevFrame write-back semantics. Nothing else may run between the parallel join and Flush.
+	static void						Begin_Deferred_Anim_Sounds();
+	static void						Flush_Deferred_Anim_Sounds();
 
 	/////////////////////////////////////////////////////////////////////////////
 	// Render Object Interface - "Scene Graph"
@@ -162,6 +170,20 @@ protected:
 
 	// Is the hierarchy tree currently valid
 	mutable bool  					IsTreeValid;
+
+	// Animation-rate LOD (GENERALSX_ANIMLOD): for a STATIONARY, single-anim object the skeleton is otherwise
+	// re-sampled every render frame (~120Hz) even though nothing but the animation phase advances. Throttle
+	// that re-eval toward the 30Hz retail rate, scaled by on-screen size, holding the last pose in between.
+	// Not serialized (render-side cache); a stale/zero value simply forces one eval. `HasLast` guards the
+	// first frame.
+	mutable unsigned int			AnimLODLastEvalMs = 0;
+	mutable bool					AnimLODHasLast = false;
+	mutable Matrix3D				AnimLODLastXform;
+
+	// Render-frame stamp of the last skeleton eval (GENERALSX_ANIMPREPASS): lets the Render()-time
+	// eval no-op when the scene pre-pass already evaluated this object this frame. SINGLE_ANIM would
+	// otherwise force a full re-eval on every call. Not serialized; a stale value forces one eval.
+	unsigned int					AnimLastEvalFrame = 0xFFFFFFFFu;
 
 	// Hierarchy Tree
 	HTreeClass *					HTree;
