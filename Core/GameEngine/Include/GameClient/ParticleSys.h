@@ -187,6 +187,8 @@ public:
 	Real getSize() { return m_size; }
 	Real getAngle() { return m_angleZ; }
 	Real getAlpha() { return m_alpha; }
+	UnsignedInt getLifetimeLeft() const { return m_lifetimeLeft; }   ///< Retro42: for the render-side end-of-life fade
+	UnsignedInt getLifetime() const { return m_lifetime; }           ///< Retro42: total lifetime (for the end-of-life fade fraction)
 	const RGBColor *getColor() { return &m_color; }
 	void setColor( RGBColor *color ) { m_color = *color; }
 

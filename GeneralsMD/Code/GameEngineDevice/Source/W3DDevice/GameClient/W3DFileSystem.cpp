@@ -52,8 +52,10 @@
 // GeneralsX @bugfix BenderAI 13/02/2026AI - io.h is Windows-specific, use unistd.h on Linux
 #ifdef _WIN32
 #include <io.h>
+#define strncasecmp _strnicmp
 #else
 #include <unistd.h> // access() for file existence checks
+#include <strings.h> // strncasecmp
 #endif
 
 // DEFINES ////////////////////////////////////////////////////////////////////////////////////////

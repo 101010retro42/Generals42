@@ -909,6 +909,44 @@ void PointGroupClass::Render(RenderInfoClass &rinfo)
 		current_loc = &transformed_loc[0];
 	}
 
+	// Retro42 Vulkan: GPU-INSTANCED billboards for additive particles (fire/explosions/muzzle flashes).
+	// Skips the CPU 4-vert quad expansion (Update_Arrays) + the dynamic-VB fill below entirely: hand the
+	// contiguous per-particle data (view-space center, size, orientation, colour) to the backend, which
+	// streams it and expands one quad per instance in the vertex shader. Additive blend is order-
+	// independent, so bypassing the depth sort is safe. Gated to the common billboard-quad case; alpha
+	// (smoke) particles and non-billboard/tri modes fall through to the CPU path below unchanged.
+	// Retro42 Vulkan: GPU-instanced additive billboards — accumulated per texture and flushed as a few
+	// instanced draws (DoParticles) instead of one CPU-expanded draw per system. GENERALSX_NOPARTINST=1
+	// reverts to the per-system CPU path for A/B.
+	static const bool s_noPartInst = getenv("GENERALSX_NOPARTINST") != nullptr;
+	if (!s_noPartInst && Billboard && Get_Flag(TRANSFORM) && PointMode == QUADS && Texture
+	    && Shader.Get_Src_Blend_Func() == ShaderClass::SRCBLEND_ONE
+	    && Shader.Get_Dst_Blend_Func() == ShaderClass::DSTBLEND_ONE)
+	{
+		struct PInst { float cx, cy, cz, size, angle; unsigned color; float uOff, vOff, uvScale; };
+		static PInst *instBuf = nullptr;
+		static int instCap = 0;
+		if (PointCount > instCap) { instCap = PointCount * 2; delete[] instBuf; instBuf = W3DNEWARRAY PInst[instCap]; }
+		const float angScale = (WWMATH_PI * 2.0f) / 256.0f;
+		const int rows = 1 << FrameRowColumnCountLog2;                                        // texture animation grid (1/2/4/8/16)
+		const float uvScale = 1.0f / (float)rows;
+		const unsigned frameMask = ~(0xFFFFFFFFu << (FrameRowColumnCountLog2 + FrameRowColumnCountLog2));
+		unsigned defColor = DX8Wrapper::Convert_Color_Clamp(
+			Vector4(DefaultPointColor[0], DefaultPointColor[1], DefaultPointColor[2], DefaultPointAlpha));
+		for (int i = 0; i < PointCount; i++) {
+			PInst &p = instBuf[i];
+			p.cx = current_loc[i].X; p.cy = current_loc[i].Y; p.cz = current_loc[i].Z;
+			p.size  = current_size ? current_size[i] : DefaultPointSize;
+			p.angle = (current_orient ? (float)current_orient[i] : (float)DefaultPointOrientation) * angScale;
+			p.color = current_diffuse ? DX8Wrapper::Convert_Color_Clamp(current_diffuse[i]) : defColor;
+			unsigned frame = (current_frame ? (unsigned)current_frame[i] : (unsigned)DefaultPointFrame) & frameMask;
+			p.uOff = (float)(frame % rows) * uvScale; p.vOff = (float)(frame / rows) * uvScale; p.uvScale = uvScale;
+		}
+		// Accumulate into the per-texture batch; DoParticles flushes them all as a few instanced draws.
+		DX8Wrapper::Accumulate_Particles_Instanced(instBuf, sizeof(PInst), PointCount, Texture);
+		return;
+	}
+
 	// Update the arrays with the offsets.
 	int vnum, pnum;
 
@@ -927,7 +965,15 @@ void PointGroupClass::Render(RenderInfoClass &rinfo)
 	DX8Wrapper::Set_Texture(0,Texture);
 
 	// Enable sorting if the primitives are translucent and alpha testing is not enabled.
-	const bool sort = (Shader.Get_Dst_Blend_Func() != ShaderClass::DSTBLEND_ZERO) && (Shader.Get_Alpha_Test() == ShaderClass::ALPHATEST_DISABLE) && (WW3D::Is_Sorting_Enabled());
+	bool sort = (Shader.Get_Dst_Blend_Func() != ShaderClass::DSTBLEND_ZERO) && (Shader.Get_Alpha_Test() == ShaderClass::ALPHATEST_DISABLE) && (WW3D::Is_Sorting_Enabled());
+	// Retro42: the sorting renderer IS now used on the RHI (it was previously disabled here because the
+	// sorting-pool flush draws with per-node base-vertex offsets, which the retired GLES backend, having no
+	// glDrawElementsBaseVertex, rendered as empty -> invisible particles). The RHI DrawIndexed emulates
+	// base-vertex by shifting the attribute read pointers by baseVertex*stride, so the shared flush renders
+	// correctly. Re-enabling it batches all same-material transparent particles into a few draws (the menu's
+	// explosions ran ~+25% faster) AND depth-sorts alpha particles correctly. GENERALSX_NOSORT forces the old
+	// per-system direct-draw fallback if a scene ever regresses.
+	if (sort && getenv("GENERALSX_NOSORT")) sort = false;
 
 	IndexBufferClass *indexbuffer;
 	int	verticesperprimitive;/// lorenzen fixed

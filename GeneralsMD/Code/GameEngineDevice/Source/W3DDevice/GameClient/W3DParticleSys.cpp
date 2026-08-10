@@ -100,6 +100,9 @@ void DoParticles( RenderInfoClass &rinfo )
 {
 	if (TheParticleSystemManager)
 		TheParticleSystemManager->doParticles(rinfo);
+	// Retro42 Vulkan: flush the accumulated instanced additive particles (batched by texture) now that
+	// every particle system has rendered — a few instanced draws instead of one per system.
+	DX8Wrapper::Flush_Particle_Batches();
 }
 
 void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
@@ -198,7 +201,20 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 		const RGBColor *color;
 		Real psize;
 
-
+		// Retro42: identify the dirt-explosion DEBRIS sprites (the "big ugly particles") by
+		// texture name, so effects that target them (end-of-life fade) leave
+		// smoke and fire alone. GENERALSX_PARTFADE_ALL=1 fades every particle instead.
+		static const bool s_fadeAll = getenv("GENERALSX_PARTFADE_ALL") != nullptr;
+		bool debrisSystem = false;
+		{
+			char lname[64];
+			const char* tn = sys->getParticleTypeName().str();
+			int li = 0;
+			for (; tn[li] && li < 63; ++li) lname[li] = (char)tolower((unsigned char)tn[li]);
+			lname[li] = '\0';
+			debrisSystem = (strstr(lname, "drtexp") != nullptr) || (strstr(lname, "dirtdeb") != nullptr);
+		}
+		const bool fadeSystem = s_fadeAll || debrisSystem;
 
 		//set-up all the per-particle
 		for (Particle *p = sys->getFirstParticle(); p; p = p->m_systemNext)
@@ -231,7 +247,32 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 			RGBAArray[count].X = color->red;
 			RGBAArray[count].Y = color->green;
 			RGBAArray[count].Z = color->blue;
-			RGBAArray[count].W = p->getAlpha();
+			// Retro42: end-of-life fade — debris/dust particles read as "clipping off" at death:
+			// their keyframe alpha fades LINEARLY while SizeRate grows the sprite, so a big
+			// hard-edged shape stays clearly visible down to low alpha, then vanishes. Ease the
+			// alpha out (quadratic) over the last fraction of life so it's already faint before it
+			// grows/dies — a dissolve, not a pop. Client-visual only (particles aren't part of the
+			// deterministic sim). DEFAULT ON at 0.95 for the dirt debris (play-tested — dissolves
+			// the "clip off"); GENERALSX_PARTFADE=<0..1> overrides, GENERALSX_PARTFADE=0 disables.
+			// Legacy GENERALSX_PARTFADE_FRAMES=<n> still honored (fixed-frame form).
+			{
+				static const float s_fadeFrac = [] {
+					const char* v = getenv("GENERALSX_PARTFADE");
+					return v ? (float)atof(v) : 0.95f; }();   // baked default
+				static const int s_fadeFrames = [] {
+					const char* v = getenv("GENERALSX_PARTFADE_FRAMES");
+					return v ? atoi(v) : 0; }();
+				Real a = p->getAlpha();
+				float fadeFrames = s_fadeFrac > 0.0f
+					? s_fadeFrac * (float)p->getLifetime()
+					: (float)s_fadeFrames;
+				if (fadeSystem && fadeFrames > 0.0f && (float)p->getLifetimeLeft() < fadeFrames)
+				{
+					float t = (float)p->getLifetimeLeft() / fadeFrames;   // 1 -> 0 over the tail
+					a *= t * t;                                            // ease-out: faint well before death
+				}
+				RGBAArray[count].W = a;
+			}
 
 			angleArray[count] = (uint8)(p->getAngle() * 255.0f / (2.0f * PI));
 
@@ -318,11 +359,11 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 
 				/// @todo Use both QUADS and TRIS for particles
 				m_pointGroup->Set_Point_Mode( PointGroupClass::QUADS );
-				m_pointGroup->Set_Arrays( m_posBuffer, m_RGBABuffer, nullptr, m_sizeBuffer, m_angleBuffer, nullptr, count );
+				m_pointGroup->Set_Arrays( m_posBuffer, m_RGBABuffer, nullptr, m_sizeBuffer, m_angleBuffer,
+					nullptr, count );
 				m_pointGroup->Set_Billboard(sys->shouldBillboard());
 
-				/// @todo Support animated texture particles
-				/// @todo lorenzen sez: unimplemented code wastes cpu cycles
+				m_pointGroup->Set_Frame_Row_Column_Count_Log2( 0 );
 				m_pointGroup->Set_Point_Frame( 0 );
 
 				//RENDER IT!

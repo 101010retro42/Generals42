@@ -496,37 +496,11 @@ StaticGameLODLevel GameLODManager::getRecommendedStaticLODLevel()
 	//Check if we have never done the test on current system
 	if (m_idealDetailLevel == STATIC_GAME_LOD_UNKNOWN)
 	{
-		//search all our presets for matching hardware
-		m_idealDetailLevel = STATIC_GAME_LOD_LOW;
+		// Retro42: retail probed the 2003 CPU/GPU preset tables here. Any machine that runs this
+		// Vulkan port outclasses every row of those tables (they end at Radeon 9700 / P4 3.0),
+		// so the hardware quiz is gone: the recommendation is simply the highest level.
+		m_idealDetailLevel = STATIC_GAME_LOD_VERY_HIGH;
 
-		//get system configuration - only need vide chip type, got rest in ::init().
-		testMinimumRequirements(&m_videoChipType,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr);
-		if (m_videoChipType == DC_UNKNOWN)
-			m_videoChipType = DC_TNT2;	//presume it's at least TNT2 level
-
-		Int numMBRam=m_numRAM/(1024*1024);
-
-		for (Int i=STATIC_GAME_LOD_LAST; i >= STATIC_GAME_LOD_FIRST; i--)
-		{
-				LODPresetInfo *preset=&m_lodPresets[i][0];	//pointer to first preset at this LOD level.
-				for (Int j=0; j<m_numLevelPresets[i]; j++)
-				{
-
-					if(	m_cpuType == preset->m_cpuType &&
-							((Real)m_cpuFreq/(Real)preset->m_mhz >= PROFILE_ERROR_LIMIT) &&//make sure we're within 5% or higher
-							m_videoChipType >= preset->m_videoType &&
-							((Real)numMBRam/(Real)preset->m_memory >= PROFILE_ERROR_LIMIT)
-						)
-					{	m_idealDetailLevel = (StaticGameLODLevel)i;
-						break;
-					}
-
-					preset++;	//skip to next preset
-
-				}
-				if (m_idealDetailLevel >= i)
-					break;	//we already found a higher level than the remaining presets so no need to keep searching.
-		}
 		//Save ideal detail level for future usage
 		OptionPreferences optionPref;
 		optionPref["IdealStaticGameLOD"] = getStaticGameLODLevelName(m_idealDetailLevel);
@@ -596,6 +570,18 @@ void GameLODManager::applyStaticLODLevel(StaticGameLODLevel level)
 	if (TheGlobalData)
 	{
 		TheWritableGlobalData->m_maxParticleCount=lodInfo->m_maxParticleCount;
+		// Retro42: the retail particle caps (Low 500 / High 3000 / VeryHigh 5000) are 2003-hardware
+		// numbers — when a busy scene hits the cap, removeOldestParticles() guts explosions
+		// mid-bloom. The native RHI backends draw particles GPU-instanced (thousands of billboards
+		// in ~9 draws), so the cap can sit far higher for free: floor it at 8000 there.
+		// GENERALSX_MAXPARTICLES=<n> overrides in either direction (n>0).
+		{
+			static const long s_maxPartEnv = getenv("GENERALSX_MAXPARTICLES") ? atol(getenv("GENERALSX_MAXPARTICLES")) : 0;
+			if (s_maxPartEnv > 0)
+				TheWritableGlobalData->m_maxParticleCount = (Int)s_maxPartEnv;
+			else if (TheWritableGlobalData->m_maxParticleCount < 8000)
+				TheWritableGlobalData->m_maxParticleCount = 8000;
+		}
 		TheWritableGlobalData->m_useShadowVolumes=lodInfo->m_useShadowVolumes;
 		TheWritableGlobalData->m_useShadowDecals=lodInfo->m_useShadowDecals;
 

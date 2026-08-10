@@ -2984,6 +2984,33 @@ void ParticleSystemManager::reset()
 //DECLARE_PERF_TIMER(ParticleSystemManager)
 void ParticleSystemManager::update()
 {
+	// Retro42 diagnostic (GENERALSX_PARTLOG=1): live particle count vs cap every 30 frames.
+	{
+		static const bool s_partLog = getenv("GENERALSX_PARTLOG") != nullptr;
+		static unsigned s_tick = 0; static int s_peak = 0;
+		if (s_partLog) {
+			if ((int)getParticleCount() > s_peak) s_peak = (int)getParticleCount();
+			if (++s_tick % 30 == 0) {
+				fprintf(stderr, "PARTLOG: particles=%d peak=%d cap=%d systems=%d\n",
+					(int)getParticleCount(), s_peak, TheGlobalData ? TheGlobalData->m_maxParticleCount : -1,
+					(int)getParticleSystemCount());
+				s_peak = 0;
+				// Every 10th report, dump the busiest live systems by template name (which effect is which).
+				// GENERALSX_PARTLOG_ALL=1 lowers the threshold to 1 and adds the particle TEXTURE name,
+				// so we can inventory exactly which sprites are on screen (debug the menu explosions).
+				static const int s_partThresh = getenv("GENERALSX_PARTLOG_ALL") ? 1 : 40;
+				if (s_tick % 300 == 0) {
+					for (ParticleSystemListIt dit = m_allParticleSystemList.begin(); dit != m_allParticleSystemList.end(); ++dit) {
+						ParticleSystem* ds = *dit;
+						if (ds && (int)ds->getParticleCount() >= s_partThresh && ds->getTemplate())
+							fprintf(stderr, "PARTLOG:   sys '%s' n=%u tex '%s'\n",
+								ds->getTemplate()->getName().str(), ds->getParticleCount(),
+								ds->getParticleTypeName().str());
+					}
+				}
+			}
+		}
+	}
 	if (m_lastLogicFrameUpdate == TheGameLogic->getFrame()) {
 		return;
 	}

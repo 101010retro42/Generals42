@@ -599,6 +599,12 @@ void SortingRendererClass::Flush_Sorting_Pool()
 
 void SortingRendererClass::Flush()
 {
+	// Retro42 Vulkan: the sorted pool is dominated by alpha particles (explosion smoke/fire/
+	// dust) — arm the soft depth fade for the whole flush so they feather out near terrain/
+	// buildings instead of hard-clipping. No-op on other backends / when the depth snapshot is
+	// unavailable. Disarmed below before returning.
+	DX8Wrapper::Set_RHI_Soft_Alpha(true);
+
 	WWPROFILE("SortingRenderer::Flush");
 	Matrix4x4 old_view;
 	Matrix4x4 old_world;
@@ -633,6 +639,7 @@ void SortingRendererClass::Flush()
 	DynamicIBAccessClass::_Reset(false);
 	DynamicVBAccessClass::_Reset(false);
 
+	DX8Wrapper::Set_RHI_Soft_Alpha(false);   // Retro42: disarm the soft-particle depth fade
 
 	DX8Wrapper::Set_Transform(D3DTS_VIEW,old_view);
 	DX8Wrapper::Set_Transform(D3DTS_WORLD,old_world);
