@@ -72,6 +72,11 @@ void PrepareShadows()
 //DECLARE_PERF_TIMER(shadowsRender)
 void DoShadows(RenderInfoClass & rinfo, Bool stencilPass)
 {
+	// Retro42: both shadow paths are ported now — the volumetric/stencil building-shadow path
+	// (stencil render-state bridge in dx8wrapper + RHI-owned static volume draw) AND the PROJECTED-decal
+	// path (terrain-conforming tree/building shadows drawn through the RHI dynamic VB, see
+	// W3DProjectedShadowManager::renderDecalsRHI). Let both passes run.
+
 	//USE_PERF_TIMER(shadowsRender)
 	shadowCameraFrustum=&rinfo.Camera.Get_Frustum();
 	Int projectionCount=0;

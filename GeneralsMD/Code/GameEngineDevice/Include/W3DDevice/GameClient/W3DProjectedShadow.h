@@ -73,6 +73,10 @@ class W3DProjectedShadowManager	: public ProjectedShadowManager
 		void queueDecal(W3DProjectedShadow *shadow);	///<add shadow decal to render list - decal conforms to terrain.
 		void queueSimpleDecal(W3DProjectedShadow *shadow);	///< add shadow decal to render list - decal floats on terrain.
 		void flushDecals(W3DShadowTexture *texture, ShadowType type);	///<empty queue by rendering all decals with given texture
+		// Retro42: draw a single terrain-conforming decal immediately via the RHI dynamic VB (the D3D
+		// batching path locks raw IDirect3DVertexBuffer8s that don't exist on the RHI). Used by renderShadows.
+		void renderDecalsRHI();
+		void drawOneDecalRHI(W3DProjectedShadow *shadow);
 
 	private:
 		Int renderProjectedTerrainShadow(W3DProjectedShadow *shadow, AABoxClass &box);	///<render shadow on map terrain.

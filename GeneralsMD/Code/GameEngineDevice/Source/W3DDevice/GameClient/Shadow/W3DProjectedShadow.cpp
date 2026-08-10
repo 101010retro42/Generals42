@@ -253,53 +253,11 @@ Bool W3DProjectedShadowManager::init()
 
 Bool W3DProjectedShadowManager::ReAcquireResources()
 {
-	//grab assets which don't survive a device reset and need
-	//to be present for duration of game.
-
-	///@todo: We should allocate our render target pool here.
-
-	DEBUG_ASSERTCRASH(m_dynamicRenderTarget == nullptr, ("Acquire of existing shadow render target"));
-
-	m_renderTargetHasAlpha=TRUE;
-	if ((m_dynamicRenderTarget=DX8Wrapper::Create_Render_Target (DEFAULT_RENDER_TARGET_WIDTH, DEFAULT_RENDER_TARGET_HEIGHT, WW3D_FORMAT_A8R8G8B8)) == nullptr)
-	{
-			m_renderTargetHasAlpha=FALSE;
-
-			//failed to get a render target with alpha.
-			//try again without.
-			m_dynamicRenderTarget=DX8Wrapper::Create_Render_Target (DEFAULT_RENDER_TARGET_WIDTH, DEFAULT_RENDER_TARGET_HEIGHT);
-	}
-
-	LPDIRECT3DDEVICE8 m_pDev=DX8Wrapper::_Get_D3D_Device8();
-
-	DEBUG_ASSERTCRASH(m_pDev, ("Trying to ReAcquireResources on W3DProjectedShadowManager without device"));
-	DEBUG_ASSERTCRASH(shadowDecalIndexBufferD3D == nullptr && shadowDecalIndexBufferD3D == nullptr, ("ReAcquireResources not released in W3DProjectedShadowManager"));
-
-	if (FAILED(m_pDev->CreateIndexBuffer
-	(
-		SHADOW_DECAL_INDEX_SIZE*sizeof(WORD),
-		D3DUSAGE_WRITEONLY|D3DUSAGE_DYNAMIC,
-		D3DFMT_INDEX16,
-		D3DPOOL_DEFAULT,
-		&shadowDecalIndexBufferD3D
-	)))
-		return FALSE;
-
-	if (shadowDecalVertexBufferD3D == nullptr)
-	{	// Create vertex buffer
-
-		if (FAILED(m_pDev->CreateVertexBuffer
-		(
-			SHADOW_DECAL_VERTEX_SIZE*sizeof(SHADOW_DECAL_VERTEX),
-			D3DUSAGE_WRITEONLY|D3DUSAGE_DYNAMIC,
-			0,
-			D3DPOOL_DEFAULT,
-			&shadowDecalVertexBufferD3D
-		)))
-			return FALSE;
-	}
-
-	return TRUE;
+	// Retro42: the projected-decal path draws through the RHI dynamic VB (drawOneDecalRHI), so it
+	// doesn't need the raw streaming buffers below (which can't be created without a D3D device and would
+	// make this return FALSE, leaving the manager half-initialized). Render-target-based projection shadows
+	// aren't ported, so we don't need m_dynamicRenderTarget either. Succeed so decals can register/draw.
+	return TRUE;   // Vulkan-only: decals draw via the RHI dynamic VB; no D3D8 RT/streaming buffers needed
 }
 
 void W3DProjectedShadowManager::ReleaseResources()
@@ -369,9 +327,9 @@ Int W3DProjectedShadowManager::renderProjectedTerrainShadow(W3DProjectedShadow *
 		Real mapScaleInv=1.0f/MAP_XY_FACTOR;
 		SHADOW_VOLUME_VERTEX* pvVertices;
 		UnsignedShort *pvIndices;
-		LPDIRECT3DDEVICE8 m_pDev=DX8Wrapper::_Get_D3D_Device8();
 
-		if (!m_pDev)	return 0;
+		if (DX8Wrapper::Get_Device_Status() != DX8Wrapper::DEVICE_READY)
+			return 0;
 
 		//Get terrain cell index for area with shadow
 		Int startX=REAL_TO_INT_FLOOR(((cx - dx)*mapScaleInv));
@@ -485,41 +443,41 @@ Int W3DProjectedShadowManager::renderProjectedTerrainShadow(W3DProjectedShadow *
 
 		shadowIndexBufferD3D->Unlock();
 
-		m_pDev->SetIndices(shadowIndexBufferD3D,nShadowStartBatchVertex);
-
-		m_pDev->SetTransform(D3DTS_WORLD,(_D3DMATRIX *)&mWorld);
-
-		m_pDev->SetStreamSource(0,shadowVertexBufferD3D,sizeof(SHADOW_VOLUME_VERTEX));
-		m_pDev->SetVertexShader(SHADOW_VOLUME_FVF);
-
 		Int numPolys = (endX - startX)*(endY - startY)*2;	//2 triangles per cell
 
-		m_pDev->SetRenderState(D3DRS_ALPHATESTENABLE, TRUE);	//should reject background pixels
-		m_pDev->SetRenderState( D3DRS_STENCILENABLE, TRUE );
-		m_pDev->SetRenderState( D3DRS_STENCILFUNC,     D3DCMP_ALWAYS );
-		m_pDev->SetRenderState( D3DRS_STENCILREF,      0x1 );
-		m_pDev->SetRenderState( D3DRS_STENCILMASK,     0xffffffff );
-		m_pDev->SetRenderState( D3DRS_STENCILWRITEMASK,0xffffffff );
-		m_pDev->SetRenderState( D3DRS_STENCILZFAIL, D3DSTENCILOP_KEEP );
-		m_pDev->SetRenderState( D3DRS_STENCILFAIL,  D3DSTENCILOP_KEEP );
-		m_pDev->SetRenderState( D3DRS_STENCILPASS,  D3DSTENCILOP_INCR );
+		// Render state via cached DX8Wrapper setters so these no longer bypass the
+		// redundant-state cache. The indexed draw below is routed through the RHI.
+		DX8Wrapper::Set_DX8_Render_State(D3DRS_ALPHATESTENABLE, TRUE);	//should reject background pixels
+		DX8Wrapper::Set_DX8_Render_State( D3DRS_STENCILENABLE, TRUE );
+		DX8Wrapper::Set_DX8_Render_State( D3DRS_STENCILFUNC,     D3DCMP_ALWAYS );
+		DX8Wrapper::Set_DX8_Render_State( D3DRS_STENCILREF,      0x1 );
+		DX8Wrapper::Set_DX8_Render_State( D3DRS_STENCILMASK,     0xffffffff );
+		DX8Wrapper::Set_DX8_Render_State( D3DRS_STENCILWRITEMASK,0xffffffff );
+		DX8Wrapper::Set_DX8_Render_State( D3DRS_STENCILZFAIL, D3DSTENCILOP_KEEP );
+		DX8Wrapper::Set_DX8_Render_State( D3DRS_STENCILFAIL,  D3DSTENCILOP_KEEP );
+		DX8Wrapper::Set_DX8_Render_State( D3DRS_STENCILPASS,  D3DSTENCILOP_INCR );
 
 //    m_pDev->SetRenderState( D3DRS_ALPHABLENDENABLE, FALSE );	//useful to see bounds
-		m_pDev->SetRenderState( D3DRS_LIGHTING, FALSE);
-		m_pDev->SetRenderState( D3DRS_SRCBLEND,  D3DBLEND_DESTCOLOR);
-		m_pDev->SetRenderState( D3DRS_DESTBLEND, D3DBLEND_ZERO );
+		DX8Wrapper::Set_DX8_Render_State( D3DRS_LIGHTING, FALSE);
+		DX8Wrapper::Set_DX8_Render_State( D3DRS_SRCBLEND,  D3DBLEND_DESTCOLOR);
+		DX8Wrapper::Set_DX8_Render_State( D3DRS_DESTBLEND, D3DBLEND_ZERO );
 
 
 		if (DX8Wrapper::_Is_Triangle_Draw_Enabled())
 		{
 			Debug_Statistics::Record_DX8_Polys_And_Vertices(numPolys,numVerts,ShaderClass::_PresetOpaqueShader);
-			m_pDev->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,numVerts,nShadowStartBatchIndex,numPolys);
+			// Indexed terrain-shadow draw routed through the RHI.
+			// Stream/indices/FVF/world-transform are bound inside the wrapper at draw time.
+			DX8Wrapper::Draw_Buffer_Indexed_Primitives(D3DPT_TRIANGLELIST,
+				shadowVertexBufferD3D, sizeof(SHADOW_VOLUME_VERTEX), SHADOW_VOLUME_FVF,
+				shadowIndexBufferD3D, nShadowStartBatchVertex,
+				0 /*minIndex*/, numVerts, nShadowStartBatchIndex, numPolys, mWorld);
 		}
 
-		m_pDev->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);	//should reject background pixels
-		m_pDev->SetRenderState( D3DRS_STENCILENABLE, FALSE );
+		DX8Wrapper::Set_DX8_Render_State(D3DRS_ALPHATESTENABLE, FALSE);	//should reject background pixels
+		DX8Wrapper::Set_DX8_Render_State( D3DRS_STENCILENABLE, FALSE );
 //    m_pDev->SetRenderState( D3DRS_ALPHABLENDENABLE, TRUE );
-		m_pDev->SetRenderState( D3DRS_LIGHTING, TRUE);
+		DX8Wrapper::Set_DX8_Render_State( D3DRS_LIGHTING, TRUE);
 
 		nShadowVertsInBuf += numVerts;
 		nShadowStartBatchVertex=nShadowVertsInBuf;
@@ -684,8 +642,8 @@ void W3DProjectedShadowManager::flushDecals(W3DShadowTexture *texture, ShadowTyp
 		return;
 	}
 
-	LPDIRECT3DDEVICE8 m_pDev=DX8Wrapper::_Get_D3D_Device8();
-	if (!m_pDev)	return;	//no D3D Device to render
+	if (DX8Wrapper::Get_Device_Status() != DX8Wrapper::DEVICE_READY)
+		return;	//no D3D Device to render
 
 	VertexMaterialClass *vmat=VertexMaterialClass::Get_Preset(VertexMaterialClass::PRELIT_DIFFUSE);
 	DX8Wrapper::Set_Material(vmat);
@@ -727,11 +685,8 @@ void W3DProjectedShadowManager::flushDecals(W3DShadowTexture *texture, ShadowTyp
 */
 
 
-	m_pDev->SetIndices(shadowDecalIndexBufferD3D,nShadowDecalStartBatchVertex);
-	m_pDev->SetTransform(D3DTS_WORLD,(_D3DMATRIX *)&mWorld);
-
-	m_pDev->SetStreamSource(0,shadowDecalVertexBufferD3D,sizeof(SHADOW_DECAL_VERTEX));
-	m_pDev->SetVertexShader(SHADOW_DECAL_FVF);
+	// Stream/indices/FVF/world-transform are bound inside Draw_Buffer_Indexed_Primitives below
+	// at draw time.
 
 //Hard Shadows using stencil
 /*	m_pDev->SetRenderState( D3DRS_SRCBLEND,  D3DBLEND_ZERO);
@@ -752,7 +707,12 @@ void W3DProjectedShadowManager::flushDecals(W3DShadowTexture *texture, ShadowTyp
 	if (DX8Wrapper::_Is_Triangle_Draw_Enabled())
 	{
 		Debug_Statistics::Record_DX8_Polys_And_Vertices(nShadowDecalPolysInBatch,nShadowDecalVertsInBatch,ShaderClass::_PresetOpaqueShader);
-		m_pDev->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,nShadowDecalVertsInBatch,nShadowDecalStartBatchIndex,nShadowDecalPolysInBatch);
+		// Indexed shadow-decal draw routed through the RHI.
+		DX8Wrapper::Draw_Buffer_Indexed_Primitives(D3DPT_TRIANGLELIST,
+			shadowDecalVertexBufferD3D, sizeof(SHADOW_DECAL_VERTEX), SHADOW_DECAL_FVF,
+			shadowDecalIndexBufferD3D, nShadowDecalStartBatchVertex,
+			0 /*minIndex*/, nShadowDecalVertsInBatch, nShadowDecalStartBatchIndex,
+			nShadowDecalPolysInBatch, mWorld);
 	}
 
 //	m_pDev->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);	//should reject background pixels
@@ -803,339 +763,14 @@ is an optimized system that only uses the render objects bounding box to determi
 */
 void W3DProjectedShadowManager::queueDecal(W3DProjectedShadow *shadow)
 {
-	int i,j,k;
-	Vector3 hmapVertex,objPos;
-	AABoxClass box;
-	Matrix3D   objXform(1);
-	Real cx,cy,dx,dy;
-	Real mapScaleInv=1.0f/MAP_XY_FACTOR;
-	static Vector3 objCenter(0,0,0);
-	Vector3 uVector,vVector;
-	Real uOffset,vOffset,vecLength;
-	Int borderSize;
-	RenderObjClass *robj=shadow->m_robj;
-	Real layerHeight=0;
-
-	if (TheTerrainRenderObject)
+	// Retro42: the D3D batch path below Lock()s a raw IDirect3DVertexBuffer8 (null on the RHI). Trees
+	// call queueDecal directly (per tree) during their terrain pass, so draw each decal immediately through
+	// the RHI dynamic-VB path instead of batching. (The matching flushDecals no-ops: the batch stays empty.)
+	// Vulkan-only: draw each decal immediately through the RHI dynamic-VB path (no D3D8 batch).
 	{
-		LPDIRECT3DDEVICE8 m_pDev=DX8Wrapper::_Get_D3D_Device8();
-
-		if (!m_pDev)	return;	//no D3D Device to render
-
-		WorldHeightMap *hmap=TheTerrainRenderObject->getMap();
-		borderSize=hmap->getBorderSizeInline();
-		if (robj)
-		{
-			objPos=robj->Get_Position();
-			objXform=robj->Get_Transform();
-			if (robj->Get_User_Data())
-			{
-				Drawable *draw=((DrawableInfo *)robj->Get_User_Data())->m_drawable;
-				const Object *object=draw->getObject();
-				PathfindLayerEnum objectLayer;
-				if (object && (objectLayer=object->getLayer()) != LAYER_GROUND)
-				{	//check if object that this decal belongs to is not on the ground (bridge?)
-					layerHeight=BRIDGE_OFFSET_FACTOR+TheTerrainLogic->getLayerHeight(objPos.X,objPos.Y,objectLayer);
-				}
-			}
-		}
-		else
-		{	//no render object so use shadow's local position and default orientation
-			objPos.Set(shadow->m_x,shadow->m_y,shadow->m_z);
-			objXform.Rotate_Z(shadow->m_localAngle);
-		}
-
-		//Find size of heightmap sub-rectangle affected by shadow
-		//If user supplied size values, ignore bounding box
-
-		objPos.Z=0.0f;	//we don't care about object height since shadows project top-down
-
-		uVector=objXform.Get_X_Vector();
-
-		uVector.Z=0.0f;
-		vecLength=uVector.Length();
-		if (vecLength != 0.0f)	//prevent divide by zero
-		{	uVector *= 1.0f/vecLength;
-			vVector = uVector;
-			vVector.Rotate_Z(-1.0f,0.0f);	//rotate u vector by -90 degrees to get v vector.
-		}
-		else
-		{
-			vVector=objXform.Get_Y_Vector();
-			vVector.Z=0.0f;
-			vecLength=vVector.Length();
-			if (vecLength != 0.0f)	//prevent divide by zero
-				vVector *= 1.0f/vecLength;
-			else
-				vVector.Set(0.0f,-1.0f,0.0f); //Point uvector in default direction
-
-			uVector = vVector;
-			uVector.Rotate_Z(1.0f,0.0f);	//rotate v vector by 90 degrees to get u vector.
-		}
-
-		//Compute bounding box of projection
-		Vector3 boxCorners[4];	//top-left, top-right, bottom-right, bottom-left
-		dx = shadow->m_decalSizeX;
-		dy = shadow->m_decalSizeY;
-		Vector3 left_x=-dx * (uVector * (0.5f + shadow->m_decalOffsetU));
-		Vector3 right_x = dx * (uVector * (0.5f - shadow->m_decalOffsetU));
-		Vector3 top_y = -dy * (vVector * (0.5f + shadow->m_decalOffsetV));
-		Vector3 bottom_y = dy * (vVector * (0.5f - shadow->m_decalOffsetV));
-		///@todo: Optimize this bounding box calculation to use transformed extents
-		//Also skip bounding box calculation if object has not moved.
-		boxCorners[0] = left_x + top_y;
-		boxCorners[1] = right_x + top_y;
-		boxCorners[2] = right_x + bottom_y;
-		boxCorners[3] = left_x + bottom_y;
-
-		Real min_x,max_x,min_y,max_y;
-		max_x=min_x=boxCorners[0].X;
-		max_y=min_y=boxCorners[0].Y;
-
-		// GeneralsX @bugfix BenderAI 13/02/2026 Use MAX/MIN macros (cross-platform)
-		for (Int bi=1; bi<4; bi++)
-		{	max_x = MAX(max_x,boxCorners[bi].X);
-			min_x = MIN(min_x,boxCorners[bi].X);
-			max_y = MAX(max_y,boxCorners[bi].Y);
-			min_y = MIN(min_y,boxCorners[bi].Y);
-		}
-
-		uVector *= shadow->m_oowDecalSizeX;
-		vVector *= shadow->m_oowDecalSizeY;
-		uOffset = shadow->m_decalOffsetU + 0.5f;
-		vOffset = shadow->m_decalOffsetV + 0.5f;
-
-/*		{	//This version will stretch to fit orientation of object
-			///@todo: Most of the values below can be cached in shadow object
-			shadow->m_robj->Get_Obj_Space_Bounding_Box(box);
-			decalSizeX=box.Extent.X*2.0f;	//use local space bounding box to determine shadow size
-			decalSizeY=box.Extent.Y*2.0f;
-//			box=shadow->m_robj->Get_Bounding_Box();	//get world-space bounding box
-			objPos = box.Center;
-			box.Init(objCenter,Vector3(decalSizeX*0.5f,decalSizeY*0.5f,1.0f));
-			box.Transform(objXform);	//transform box from object space to world space
-			box.Translate(objPos=objXform.Rotate_Vector(objPos));
-			objPos += shadow->m_robj->Get_Position();
-		}
-*/
-//	  Experimental code to try and get a better fitting bounding box around shadow
-	/*  Experimental code to try and get a better fitting bounding box around shadow
-	{	//use the object's bounding box to determine shadow extent
-		///@todo: Most of the values below can be cached in shadow object
-		uVector=objXform.Get_X_Vector();
-		uVector.Z=0;
-		uVector.Normalize();
-
-		vVector=objXform.Get_Y_Vector();	//invert direction since v axis runs right relative to u.
-		vVector.Z=0;
-		vVector.Normalize();
-
-		shadow->m_robj->Get_Obj_Space_Bounding_Box(box);
-		decalSizeX = box.Extent.X * 2.0f;
-		decalSizeY = box.Extent.Y * 2.0f;
-
-		Real newExtentX = fabs(uVector * box.Extent) + fabs(uVector * box.Center);	//get new extent for object orientation
-		Real newExtentY = fabs(vVector * box.Extent) + fabs(vVector * box.Center);  //get new extent for object orientation
-
-		objPos += uVector * box.Center.X;
-		objPos += vVector * box.Center.Y;
-//			objPos.Y = objPos.Y + vVector * box.Center;
-		objPos.Z = 0.0f;
-
-		//set new oriented bounding box extents
-		box.Extent.Set(newExtentX, newExtentY, 0);
-		box.Center.Set(objPos.X,objPos.Y,objPos.Z);
-	}
-*/
-
-		cx=box.Center.X;
-		cy=box.Center.Y;
-		dx=box.Extent.X;
-		dy=box.Extent.Y;
-
-		//Get terrain cell index for area with shadow
-		Int startX=REAL_TO_INT_FLOOR(((objPos.X+min_x)*mapScaleInv)) + borderSize;
-		Int endX=REAL_TO_INT_CEIL(((objPos.X+max_x)*mapScaleInv)) + borderSize;
-		Int	startY=REAL_TO_INT_FLOOR(((objPos.Y+min_y)*mapScaleInv)) + borderSize;
-		Int endY=REAL_TO_INT_CEIL(((objPos.Y+max_y)*mapScaleInv)) + borderSize;
-
-		// GeneralsX @bugfix BenderAI 13/02/2026 Use MAX/MIN macros (cross-platform)
-		startX = MAX(startX,m_drawStartX);
-		startX = MIN(startX,m_drawEdgeX);
-		startY = MAX(startY,m_drawStartY);
-		startY = MIN(startY,m_drawEdgeY);
-
-		endX = MAX(endX,m_drawStartX);
-		endX = MIN(endX,m_drawEdgeX);
-		endY = MAX(endY,m_drawStartY);
-		endY = MIN(endY,m_drawEdgeY);
-
-		//Check if decal too large to fit inside 65536 index buffer.
-		//try clipping each direction to < 104 since that's more than
-		//enough to cover typical map.
-		Int numExtraX=(endX - startX+1)-104;
-		if (numExtraX > 0)
-		{	//figure out how much to clip out at each edge of decal
-			Int numStartExtraX=REAL_TO_INT_FLOOR((float)numExtraX/2.0f);
-			Int numEdgeExtraX=numExtraX-numStartExtraX;
-			startX+=numStartExtraX;
-			endX-=numEdgeExtraX;
-		}
-		Int numExtraY=(endY - startY+1)-104;
-		if (numExtraY > 0)
-		{
-			Int numStartExtraY=REAL_TO_INT_FLOOR((float)numExtraY/2.0f);
-			Int numEdgeExtraY=numExtraY-numStartExtraY;
-
-			startY+=numStartExtraY;
-			endY-=numEdgeExtraY;
-		}
-
-		Int vertsPerRow=endX - startX+1;	//number of cells +1
-		Int vertsPerColumn=endY-startY+1;	//number of cells +1
-
-		if (vertsPerRow <= 1 || vertsPerColumn <= 1)
-			return;	//nothing to render
-
-		Int numVerts = vertsPerRow *vertsPerColumn;	//number of terrain vertices
-		Int numIndex=(endX - startX) * (endY-startY)*6;	//6 indices per terrain cell (2 triangles).
-
-		SHADOW_DECAL_VERTEX* pvVertices;
-		UnsignedShort *pvIndices;
-
-		if (nShadowDecalVertsInBuf > (SHADOW_DECAL_VERTEX_SIZE-numVerts))	//check if room for model verts
-		{	//flush the buffer by drawing the contents and re-locking again
-			flushDecals(shadow->m_shadowTexture[0], shadow->m_type);
-			if (shadowDecalVertexBufferD3D->Lock(0,numVerts*sizeof(SHADOW_DECAL_VERTEX),(unsigned char**)&pvVertices,D3DLOCK_DISCARD) != D3D_OK)
-				return;
-
-			nShadowDecalStartBatchVertex=0;
-			nShadowDecalPolysInBatch=0;	//reset number of polys in texture batch
-			nShadowDecalVertsInBatch=0;
-			nShadowDecalVertsInBuf=0;
-		}
-		else
-		{	if (shadowDecalVertexBufferD3D->Lock(nShadowDecalVertsInBuf*sizeof(SHADOW_DECAL_VERTEX),numVerts*sizeof(SHADOW_DECAL_VERTEX), (unsigned char**)&pvVertices,D3DLOCK_NOOVERWRITE) != D3D_OK)
-				return;
-		}
-
-		//code to deal with rotated shadows based on sun direction, fix this later.  For now shadow rotates with object rotation.
-		//shadow->m_shadowTexture[0]->getDecalUVAxis(&uVector,&vVector);
-		//uVector *= 20.0f/dx;//shadow->m_decalRadius;	//scale texture to fit object
-		//vVector *= 20.0f/dy;//1.2f;//shadow->m_decalRadius;	//scale texture to fit object
-/*		uVector=objXform.Get_X_Vector();
-		uVector.Normalize();
-		uVector /= decalSizeX + (1.0f+4.0f/64.0f);	//texture has 1 pixel transparent border so we strtech up to make sure solid pixels reach extent..
-		vVector=objXform.Get_Y_Vector() * -1.0f;	//invert direction since v axis runs right relative to u.
-		vVector.Normalize();
-		vVector /= decalSizeY + (1.0f+4.0f/64.0f);
-*/
-		DEBUG_ASSERTCRASH(numVerts == ((endY-startY+1)*(endX-startX+1)), ("queueDecal VB size mismatch"));
-
-		if(pvVertices)
-		{
-			if (layerHeight)
-				for (j=startY; j <= endY; j++)
-				{
-					hmapVertex.Y=(float)(j-borderSize) * MAP_XY_FACTOR;
-
-					for (i=startX; i <= endX; i++)
-					{
-						hmapVertex.X=(float)(i-borderSize)*MAP_XY_FACTOR;
-						// GeneralsX @bugfix BenderAI 13/02/2026 Use MAX macro (cross-platform)
-						hmapVertex.Z=MAX((float)hmap->getHeight(i,j)*MAP_HEIGHT_SCALE,layerHeight);
-						pvVertices->x=hmapVertex.X;
-						pvVertices->y=hmapVertex.Y;
-						pvVertices->z=hmapVertex.Z;
-						pvVertices->diffuse=shadow->m_diffuse;
-						pvVertices->u=Vector3::Dot_Product(uVector, (hmapVertex-objPos))+uOffset;
-						pvVertices->v=Vector3::Dot_Product(vVector, (hmapVertex-objPos))+vOffset;
-						pvVertices++;
-					}
-				}
-			else
-			//insert each cell's bottom/left edge vertex
-			for (j=startY; j <= endY; j++)
-			{
-				hmapVertex.Y=(float)(j-borderSize) * MAP_XY_FACTOR;
-
-				for (i=startX; i <= endX; i++)
-				{
-					hmapVertex.X=(float)(i-borderSize)*MAP_XY_FACTOR;
-					hmapVertex.Z=(float)hmap->getHeight(i,j)*MAP_HEIGHT_SCALE+0.01f * MAP_XY_FACTOR;
-					pvVertices->x=hmapVertex.X;
-					pvVertices->y=hmapVertex.Y;
-					pvVertices->z=hmapVertex.Z;
-					pvVertices->diffuse=shadow->m_diffuse;
-					pvVertices->u=Vector3::Dot_Product(uVector, (hmapVertex-objPos))+uOffset;
-					pvVertices->v=Vector3::Dot_Product(vVector, (hmapVertex-objPos))+vOffset;
-					pvVertices++;
-				}
-			}
-		}
-
-		shadowDecalVertexBufferD3D->Unlock();
-
-		if (nShadowDecalIndicesInBuf > (SHADOW_DECAL_INDEX_SIZE-numIndex))	//check if room for model verts
-		{	//flush the buffer by drawing the contents and re-locking again
-			flushDecals(shadow->m_shadowTexture[0], shadow->m_type);
-
-			if (shadowDecalIndexBufferD3D->Lock(0,numIndex*sizeof(short),(unsigned char**)&pvIndices,D3DLOCK_DISCARD) != D3D_OK)
-				return;
-
-			nShadowDecalStartBatchIndex=0;
-			nShadowDecalPolysInBatch=0;	//reset number of polys in texture batch
-			nShadowDecalVertsInBatch=0;
-			nShadowDecalIndicesInBuf=0;
-		}
-		else
-		{	if (shadowDecalIndexBufferD3D->Lock(nShadowDecalIndicesInBuf*sizeof(short),numIndex*sizeof(short), (unsigned char**)&pvIndices,D3DLOCK_NOOVERWRITE) != D3D_OK)
-				return;
-		}
-
-		if(pvIndices)
-		{	//fill each cell's vertex indices
-			Int rowStart;
-			for (j=startY,rowStart=0; j<endY; j++,rowStart+=vertsPerRow)
-			{
-				for (i=rowStart,k=startX; k<endX; i++,k++)
-				{
-					///@todo: fix the winding order in heightmap to be in strip order like above!
-					if (hmap->getFlipState(k,j))
-					{	pvIndices[0]=i+1+nShadowDecalVertsInBatch;
-						pvIndices[1]=i+vertsPerRow+nShadowDecalVertsInBatch;
-						pvIndices[2]=i+nShadowDecalVertsInBatch;
-						pvIndices[3]=i+1+nShadowDecalVertsInBatch;
-						pvIndices[4]=i+1+vertsPerRow+nShadowDecalVertsInBatch;
-						pvIndices[5]=i+vertsPerRow+nShadowDecalVertsInBatch;
-					}
-					else
-					{	pvIndices[0]=i+nShadowDecalVertsInBatch;
-						pvIndices[1]=i+1+vertsPerRow+nShadowDecalVertsInBatch;
-						pvIndices[2]=i+vertsPerRow+nShadowDecalVertsInBatch;
-						pvIndices[3]=i+nShadowDecalVertsInBatch;
-						pvIndices[4]=i+1+nShadowDecalVertsInBatch;
-						pvIndices[5]=i+1+vertsPerRow+nShadowDecalVertsInBatch;
-					}
-					pvIndices += 6;
-				}
-			}
-		}
-
-		shadowDecalIndexBufferD3D->Unlock();
-
-		Int numPolys = (endX - startX)*(endY - startY)*2;	//2 triangles per cell
-		nShadowDecalPolysInBatch += numPolys;
-
-		nShadowDecalVertsInBuf += numVerts;
-		nShadowDecalVertsInBatch += numVerts;
-//		nShadowDecalStartBatchVertex=nShadowDecalVertsInBuf;
-
-		nShadowDecalIndicesInBuf += numIndex;
-//		nShadowDecalStartBatchIndex=nShadowDecalIndicesInBuf;
+		drawOneDecalRHI(shadow);
 		return;
 	}
-
 }
 
 /**Simpler/faster decal system that always uses 2 triangles that are roughly oriented
@@ -1152,9 +787,10 @@ void W3DProjectedShadowManager::queueSimpleDecal(W3DProjectedShadow *shadow)
 
 	if (TheTerrainRenderObject)
 	{
-		LPDIRECT3DDEVICE8 m_pDev=DX8Wrapper::_Get_D3D_Device8();
-
-		if (!m_pDev)	return;	//no D3D Device to render
+		// Device-availability guard via the abstract status accessor; this function only
+		// builds geometry — it doesn't touch the device directly.
+		if (DX8Wrapper::Get_Device_Status() != DX8Wrapper::DEVICE_READY)
+			return;	//no D3D Device to render
 
 		objPos=shadow->m_robj->Get_Position();
 		objXform=shadow->m_robj->Get_Transform();
@@ -1299,175 +935,249 @@ void W3DProjectedShadowManager::prepareShadows()
 	m_drawStartY=hmap->getDrawOrgY();
 }
 
+// Retro42: draw one terrain-conforming decal immediately through the RHI dynamic vertex/index
+// buffers, instead of the D3D batching path (queueDecal/flushDecals) which locks raw IDirect3DVertexBuffer8s
+// that don't exist on the RHI. Geometry math mirrors queueDecal; the texture/shader binding mirrors flushDecals.
+void W3DProjectedShadowManager::drawOneDecalRHI(W3DProjectedShadow *shadow)
+{
+	if (!TheTerrainRenderObject || !shadow || !shadow->m_shadowTexture[0])
+		return;
+	WorldHeightMap *hmap = TheTerrainRenderObject->getMap();
+	if (!hmap)
+		return;
+
+	Int i,j,k;
+	Vector3 hmapVertex, objPos;
+	Matrix3D objXform(1);
+	Vector3 uVector, vVector;
+	Real uOffset, vOffset, vecLength;
+	Real mapScaleInv = 1.0f/MAP_XY_FACTOR;
+	Int borderSize = hmap->getBorderSizeInline();
+	Real layerHeight = 0;
+	RenderObjClass *robj = shadow->m_robj;
+
+	if (robj)
+	{
+		objPos = robj->Get_Position();
+		objXform = robj->Get_Transform();
+		if (robj->Get_User_Data())
+		{
+			Drawable *draw = ((DrawableInfo *)robj->Get_User_Data())->m_drawable;
+			const Object *object = draw->getObject();
+			PathfindLayerEnum objectLayer;
+			if (object && (objectLayer=object->getLayer()) != LAYER_GROUND)
+				layerHeight = BRIDGE_OFFSET_FACTOR + TheTerrainLogic->getLayerHeight(objPos.X,objPos.Y,objectLayer);
+		}
+	}
+	else
+	{
+		objPos.Set(shadow->m_x, shadow->m_y, shadow->m_z);
+		objXform.Rotate_Z(shadow->m_localAngle);
+	}
+	objPos.Z = 0.0f;
+
+	uVector = objXform.Get_X_Vector();
+	uVector.Z = 0.0f;
+	vecLength = uVector.Length();
+	if (vecLength != 0.0f)
+	{	uVector *= 1.0f/vecLength;
+		vVector = uVector;
+		vVector.Rotate_Z(-1.0f,0.0f);
+	}
+	else
+	{	vVector = objXform.Get_Y_Vector();
+		vVector.Z = 0.0f;
+		vecLength = vVector.Length();
+		if (vecLength != 0.0f) vVector *= 1.0f/vecLength;
+		else vVector.Set(0.0f,-1.0f,0.0f);
+		uVector = vVector;
+		uVector.Rotate_Z(1.0f,0.0f);
+	}
+
+	Real dx = shadow->m_decalSizeX;
+	Real dy = shadow->m_decalSizeY;
+	Vector3 left_x  = -dx * (uVector * (0.5f + shadow->m_decalOffsetU));
+	Vector3 right_x =  dx * (uVector * (0.5f - shadow->m_decalOffsetU));
+	Vector3 top_y   = -dy * (vVector * (0.5f + shadow->m_decalOffsetV));
+	Vector3 bottom_y=  dy * (vVector * (0.5f - shadow->m_decalOffsetV));
+	Vector3 boxCorners[4];
+	boxCorners[0] = left_x + top_y;
+	boxCorners[1] = right_x + top_y;
+	boxCorners[2] = right_x + bottom_y;
+	boxCorners[3] = left_x + bottom_y;
+	Real min_x,max_x,min_y,max_y;
+	max_x=min_x=boxCorners[0].X;
+	max_y=min_y=boxCorners[0].Y;
+	for (Int bi=1; bi<4; bi++)
+	{	max_x=MAX(max_x,boxCorners[bi].X); min_x=MIN(min_x,boxCorners[bi].X);
+		max_y=MAX(max_y,boxCorners[bi].Y); min_y=MIN(min_y,boxCorners[bi].Y);
+	}
+
+	uVector *= shadow->m_oowDecalSizeX;
+	vVector *= shadow->m_oowDecalSizeY;
+	uOffset = shadow->m_decalOffsetU + 0.5f;
+	vOffset = shadow->m_decalOffsetV + 0.5f;
+
+	Int startX=REAL_TO_INT_FLOOR(((objPos.X+min_x)*mapScaleInv)) + borderSize;
+	Int endX  =REAL_TO_INT_CEIL (((objPos.X+max_x)*mapScaleInv)) + borderSize;
+	Int startY=REAL_TO_INT_FLOOR(((objPos.Y+min_y)*mapScaleInv)) + borderSize;
+	Int endY  =REAL_TO_INT_CEIL (((objPos.Y+max_y)*mapScaleInv)) + borderSize;
+	startX=MAX(startX,m_drawStartX); startX=MIN(startX,m_drawEdgeX);
+	startY=MAX(startY,m_drawStartY); startY=MIN(startY,m_drawEdgeY);
+	endX  =MAX(endX,m_drawStartX);   endX  =MIN(endX,m_drawEdgeX);
+	endY  =MAX(endY,m_drawStartY);   endY  =MIN(endY,m_drawEdgeY);
+
+	Int vertsPerRow = endX-startX+1;
+	Int vertsPerColumn = endY-startY+1;
+
+	// Retro42 diag (GENERALSX_UILOG=1): trace positional (robj-less) decal draws — the radius
+	// cursor investigation. Logs the world pos, the cell span after clamping to the terrain draw
+	// window, and whether this call bails.
+	{
+		static const Bool s_uilog = (getenv("GENERALSX_UILOG") != nullptr);
+		static Int s_throttle = 0;
+		if (s_uilog && robj == nullptr && (++s_throttle % 30) == 0)
+			fprintf(stderr, "[UILOG] decalRHI pos=(%.0f,%.0f) cells=(%d..%d,%d..%d) win=(%d..%d,%d..%d) verts=%dx%d diffuse=%08X\n",
+				objPos.X, objPos.Y, startX, endX, startY, endY,
+				m_drawStartX, m_drawEdgeX, m_drawStartY, m_drawEdgeY,
+				vertsPerRow, vertsPerColumn, shadow->m_diffuse);
+	}
+
+	if (vertsPerRow <= 1 || vertsPerColumn <= 1)
+		return;
+	Int numVerts = vertsPerRow * vertsPerColumn;
+	Int numIndex = (endX-startX) * (endY-startY) * 6;
+	if (numVerts > 60000 || numIndex > 60000)	//safety: dynamic IB is 16-bit
+		return;
+
+	DynamicVBAccessClass vb_access(BUFFER_TYPE_DYNAMIC_DX8, DX8_FVF_XYZNDUV2, numVerts);
+	DynamicIBAccessClass ib_access(BUFFER_TYPE_DYNAMIC_DX8, numIndex);
+	{
+		DynamicVBAccessClass::WriteLockClass lock(&vb_access);
+		VertexFormatXYZNDUV2 *vb = lock.Get_Formatted_Vertex_Array();
+		DynamicIBAccessClass::WriteLockClass lockib(&ib_access);
+		UnsignedShort *ib = lockib.Get_Index_Array();
+		if (!vb || !ib)
+			return;
+
+		for (j=startY; j<=endY; j++)
+		{
+			hmapVertex.Y=(float)(j-borderSize) * MAP_XY_FACTOR;
+			for (i=startX; i<=endX; i++)
+			{
+				hmapVertex.X=(float)(i-borderSize) * MAP_XY_FACTOR;
+				if (layerHeight)
+					hmapVertex.Z=MAX((float)hmap->getHeight(i,j)*MAP_HEIGHT_SCALE, layerHeight);
+				else
+					hmapVertex.Z=(float)hmap->getHeight(i,j)*MAP_HEIGHT_SCALE + 0.01f*MAP_XY_FACTOR;
+				vb->x=hmapVertex.X; vb->y=hmapVertex.Y; vb->z=hmapVertex.Z;
+				vb->diffuse=shadow->m_diffuse;
+				vb->u1=Vector3::Dot_Product(uVector, (hmapVertex-objPos))+uOffset;
+				vb->v1=Vector3::Dot_Product(vVector, (hmapVertex-objPos))+vOffset;
+				vb->u2=0.0f; vb->v2=0.0f;
+				vb++;
+			}
+		}
+
+		Int rowStart;
+		for (j=startY,rowStart=0; j<endY; j++,rowStart+=vertsPerRow)
+		{
+			for (i=rowStart,k=startX; k<endX; i++,k++)
+			{
+				if (hmap->getFlipState(k,j))
+				{	ib[0]=i+1; ib[1]=i+vertsPerRow; ib[2]=i;
+					ib[3]=i+1; ib[4]=i+1+vertsPerRow; ib[5]=i+vertsPerRow;
+				}
+				else
+				{	ib[0]=i; ib[1]=i+1+vertsPerRow; ib[2]=i+vertsPerRow;
+					ib[3]=i; ib[4]=i+1; ib[5]=i+1+vertsPerRow;
+				}
+				ib += 6;
+			}
+		}
+	}
+
+	// Retro42 @bugfix: force a full state re-apply. This draw sets its state through the
+	// wrapper's CACHED setters, but other draws this frame (e.g. the waypoint-preview SCMNode
+	// mesh) can leave the actual GPU state differing from the cache — the cached Set_Shader/
+	// Set_Texture then no-op and the decal renders with foreign state (the defend circle
+	// vanished whenever a marker mesh was drawn without a line render after it).
+	DX8Wrapper::Invalidate_Cached_Render_States();
+
+	VertexMaterialClass *vmat=VertexMaterialClass::Get_Preset(VertexMaterialClass::PRELIT_DIFFUSE);
+	DX8Wrapper::Set_Material(vmat);
+	REF_PTR_RELEASE(vmat);
+	DX8Wrapper::Set_Texture(0, shadow->m_shadowTexture[0]->getTexture());
+	switch (shadow->m_type)
+	{
+		case SHADOW_ALPHA_DECAL:    DX8Wrapper::Set_Shader(ShaderClass::_PresetAlphaShader);          break;
+		case SHADOW_ADDITIVE_DECAL: DX8Wrapper::Set_Shader(ShaderClass::_PresetAdditiveShader);       break;
+		default:                    DX8Wrapper::Set_Shader(ShaderClass::_PresetMultiplicativeShader); break;
+	}
+	DX8Wrapper::Set_Index_Buffer(ib_access,0);
+	DX8Wrapper::Set_Vertex_Buffer(vb_access);
+	DX8Wrapper::Draw_Triangles(0, numIndex/3, 0, numVerts);
+}
+
+// Retro42 decal-only render: the terrain-conforming building shadows (m_shadowList, SHADOW_DECAL
+// types) + the radius decals (m_decalList, e.g. the GLA base emblem). Skips the SHADOW_PROJECTION
+// (render-target) and SHADOW_VOLUME (stencil) paths, which aren't ported to the RHI yet.
+void W3DProjectedShadowManager::renderDecalsRHI()
+{
+	W3DProjectedShadow *shadow;
+
+	if (TheGlobalData && TheGlobalData->m_useShadowDecals)
+	{
+		for (shadow = m_shadowList; shadow; shadow = shadow->m_next)
+		{
+			if (shadow->m_isEnabled && !shadow->m_isInvisibleEnabled && (shadow->m_type & SHADOW_DECAL))
+			{
+				if (shadow->m_robj && shadow->m_robj->Is_Really_Visible())
+					drawOneDecalRHI(shadow);
+			}
+		}
+	}
+
+	// Retro42 diag (GENERALSX_UILOG=1): dump the positional-decal list state — the defend-circle
+	// investigation (decal alive per InGameUI but not drawn while Alt held).
+	{
+		static const Bool s_uilog = (getenv("GENERALSX_UILOG") != nullptr);
+		static Int s_frameThrottle = 0;
+		if (s_uilog && (++s_frameThrottle % 60) == 0)
+		{
+			for (shadow = m_decalList; shadow; shadow = shadow->m_next)
+				if (shadow->m_robj == nullptr && shadow->m_decalSizeX > 100.0f)
+					fprintf(stderr, "[UILOG] decalList big pos=(%.0f,%.0f,%.0f) size=%.0f enabled=%d invis=%d opacity=%d diffuse=%08X\n",
+						shadow->m_x, shadow->m_y, shadow->m_z, shadow->m_decalSizeX,
+						(Int)shadow->m_isEnabled, (Int)shadow->m_isInvisibleEnabled,
+						(Int)shadow->m_opacity, shadow->m_diffuse);
+		}
+	}
+
+	for (shadow = m_decalList; shadow; shadow = shadow->m_next)
+	{
+		if (shadow->m_isEnabled && !shadow->m_isInvisibleEnabled)
+		{
+			if (!(shadow->m_robj && !shadow->m_robj->Is_Really_Visible()))
+				drawOneDecalRHI(shadow);
+		}
+	}
+}
+
 Int W3DProjectedShadowManager::renderShadows(RenderInfoClass & rinfo)
 {
 	Int projectionCount=0;
 
-	if (!TheTerrainRenderObject)
+	// Retro42: only the projected-DECAL path is ported (terrain-conforming building shadows + radius
+	// decals, drawn via the RHI dynamic VB). The SHADOW_PROJECTION (render-target) and SHADOW_VOLUME
+	// (stencil) paths below stay D3D-only for now.
+	// Vulkan-only: only the projected-DECAL path is ported. TODO(vulkan): SHADOW_PROJECTION
+	// (render-target) and SHADOW_VOLUME (stencil) projected shadows unported.
+	{
+		if (TheTerrainRenderObject && (m_shadowList || m_decalList))
+			renderDecalsRHI();
 		return projectionCount;
-
-	if (!m_shadowList && !m_decalList)
-		return	projectionCount;	//there are no shadows to render.
-
-	W3DProjectedShadow *shadow;
-	static AABoxClass aaBox;
-	static SphereClass sphere;
-
-	//According to Nvidia there's a D3D bug that happens if you don't start with a
-	//new dynamic VB each frame - so we force a DISCARD by overflowing the counter.
-	nShadowDecalVertsInBuf = 0xffff;
-	nShadowDecalIndicesInBuf = 0xffff;
-
-	if (TheGlobalData->m_useShadowDecals)
-	{
-		// Render the object
-		TheDX8MeshRenderer.Set_Camera(&rinfo.Camera);
-
-		//keep track of active decal texture so we can render all decals at once.
-		W3DShadowTexture *lastShadowDecalTexture=nullptr;
-		ShadowType lastShadowType = SHADOW_NONE;
-
-		for( shadow = m_shadowList; shadow; shadow = shadow->m_next )
-		{
-			if (shadow->m_isEnabled && !shadow->m_isInvisibleEnabled)
-			{
-				if (shadow->m_type & SHADOW_DECAL)
-				{
-					if (lastShadowDecalTexture == nullptr)
-						lastShadowDecalTexture=m_shadowList->m_shadowTexture[0];
-					if (lastShadowType == SHADOW_NONE)
-						lastShadowType = m_shadowList->m_type;
-
-					if (shadow->m_shadowTexture[0] != lastShadowDecalTexture ||
-						shadow->m_type != lastShadowType)
-					{	flushDecals(lastShadowDecalTexture,lastShadowType);	//switched to a new texture, need to render polys using last texture.
-						lastShadowDecalTexture=shadow->m_shadowTexture[0];
-						lastShadowType=shadow->m_type;
-					}
-					///@todo: may need to fix this if shadows are large enough to be seen while object is not visible
-					if (shadow->m_robj->Is_Really_Visible())
-					{	//queueSimpleDecal(shadow);
-						queueDecal(shadow);	//only draw shadow if casting object is visible
-						projectionCount++;
-					}
-					continue;
-				}
-
-				//First test if shadow is visible on screen
-				sphere=shadow->m_shadowTexture[0]->getBoundingSphere();
-				sphere.Center += shadow->m_robj->Get_Position();
-
-				CollisionMath::OverlapType result=CollisionMath::Overlap_Test(*shadowCameraFrustum,sphere);
-				if (result == CollisionMath::OVERLAPPED)
-				{	//do a more accurate test against bounding box.
-					aaBox=shadow->m_shadowTexture[0]->getBoundingBox();
-					aaBox.Translate(shadow->m_robj->Get_Position());	//translate bounding box to world space.
-					if (CollisionMath::Overlap_Test(*shadowCameraFrustum,aaBox) == CollisionMath::OUTSIDE)
-						continue;
-				}
-				else
-				if (result == CollisionMath::OUTSIDE)
-					continue;
-
-				//Shadow is visible on screen.  Figure out which visible objects it may affect.
-
-				//Check if bounding sphere was inside so bounding box never initialized
-				if (result == CollisionMath::INSIDE)
-				{		aaBox=shadow->m_shadowTexture[0]->getBoundingBox();
-						aaBox.Translate(shadow->m_robj->Get_Position());	//translate bounding box to world space.
-				}
-
-				if (shadow->m_type == SHADOW_PROJECTION)
-				{
-					//build inverse camera/view transforms needed for projection
-					shadow->updateProjectionParameters(rinfo.Camera.Get_Transform());
-					TexProjectClass *projector=shadow->getShadowProjector();
-
-					//terrain is always visible and affected by all shadows so must render
-					projector->Peek_Material_Pass()->Install_Materials();
-					DX8Wrapper::Apply_Render_State_Changes();	//force update of view and projection matrices
-					if (renderProjectedTerrainShadow(shadow, aaBox))
-						projectionCount++;
-					projector->Peek_Material_Pass()->UnInstall_Materials();
-
-					SimpleObjectIterator *iter;
-					Object *obj;
-
-					iter = ThePartitionManager->iterateObjectsInRange((const Coord3D*)&sphere.Center,sphere.Radius, FROM_CENTER_3D);
-					MemoryPoolObjectHolder hold( iter );
-
-					AABoxIntersectionTestClass boxtest(aaBox,COLL_TYPE_ALL);
-
-					for( obj = iter->first(); obj; obj = iter->next() )
-					{
-							Drawable *draw = obj->getDrawable();
-
-							for (DrawModule ** dm = draw->getDrawModules(); *dm; ++dm)
-							{
-								const ObjectDrawInterface* di = (*dm)->getObjectDrawInterface();
-								if (di)
-								{
-									W3DModelDraw *w3dDraw= (W3DModelDraw *)di;
-									RenderObjClass *robj=nullptr;
-
-									///@todo: don't apply shadows to translcuent objects unless they are MOBILE - hack to get tanks to work.
-									if ((robj=w3dDraw->getRenderObject()) != nullptr && (!robj->Is_Alpha() || !obj->isKindOf(KINDOF_IMMOBILE)) && robj != shadow->m_robj && robj->Is_Really_Visible())
-									{
-											//do a more accurate test against W3D render bounding boxes.
-											if (robj->Intersect_AABox(boxtest))
-											{
-												//Shadow reached a visible object so it needs to be rendered with shadow applied.
-												rinfo.Push_Material_Pass(projector->Peek_Material_Pass());
-												rinfo.Push_Override_Flags(RenderInfoClass::RINFO_OVERRIDE_ADDITIONAL_PASSES_ONLY);
-												robj->Render(rinfo);	//WW3D::Render(*robj,rinfo);
-												rinfo.Pop_Override_Flags();
-												rinfo.Pop_Material_Pass();
-												projectionCount++;	//keep track of number of shadow projections
-											}
-									}
-								}
-							}
-					}
-				}
-			}
-		}
-
-		flushDecals(lastShadowDecalTexture,lastShadowType);	//make sure there are not any unrendered decals left over.
-		TheDX8MeshRenderer.Flush();	//draw all the shadow receiving objects
 	}
-	if (m_decalList)
-	{
-		//keep track of active decal texture so we can render all decals at once.
-		W3DShadowTexture *lastShadowDecalTexture=nullptr;
-		ShadowType lastShadowType = SHADOW_NONE;
-
-		for( shadow = m_decalList; shadow; shadow = shadow->m_next )
-		{
-			if (shadow->m_isEnabled && !shadow->m_isInvisibleEnabled)
-			{
-				if (lastShadowDecalTexture == nullptr)
-					lastShadowDecalTexture=m_decalList->m_shadowTexture[0];
-				if (lastShadowType == SHADOW_NONE)
-					lastShadowType = m_decalList->m_type;
-
-				if (shadow->m_shadowTexture[0] != lastShadowDecalTexture ||
-					shadow->m_type != lastShadowType)
-				{	flushDecals(lastShadowDecalTexture,lastShadowType);	//switched to a new texture, need to render polys using last texture.
-					lastShadowDecalTexture=shadow->m_shadowTexture[0];
-					lastShadowType=shadow->m_type;
-				}
-				///@todo: may need to fix this if shadows are large enough to be seen while object is not visible
-				if (!(shadow->m_robj && !shadow->m_robj->Is_Really_Visible()))
-				{	//queueSimpleDecal(shadow);
-					queueDecal(shadow);	//only draw shadow if casting object is visible
-					projectionCount++;
-				}
-			}
-		}
-
-		flushDecals(lastShadowDecalTexture,lastShadowType);	//make sure there are not any unrendered decals left over.
-	}
-	return projectionCount;
 }
 
 /** Generic function which can be used to create arbitrary decals that don't have to be used for shadows.
@@ -1711,8 +1421,16 @@ W3DProjectedShadow* W3DProjectedShadowManager::addShadow(RenderObjClass *robj, S
 	Char texture_name[ARRAY_SIZE(shadowInfo->m_ShadowName)];
 
 
-	if (!m_dynamicRenderTarget || !robj || !TheGlobalData->m_useShadowDecals)
-		return nullptr;	//right now we require hardware render-to-texture support
+	// Retro42: SHADOW_DECAL types load their texture by name (below) and are drawn via the RHI
+	// dynamic VB (drawOneDecalRHI) — they need NO render target; only SHADOW_PROJECTION renders to one.
+	// m_dynamicRenderTarget is never created on the RHI, so don't let its absence block decal-only shadows
+	// (e.g. structure emblems / decal ground shadows). Projection shadows still require it.
+	const Bool decalOnly = shadowInfo && (shadowInfo->m_type & SHADOW_DECAL)
+		&& !(shadowInfo->m_type & (SHADOW_PROJECTION | SHADOW_DYNAMIC_PROJECTION));
+	if (!robj || !TheGlobalData->m_useShadowDecals)
+		return nullptr;
+	if (!m_dynamicRenderTarget && !decalOnly)
+		return nullptr;	//projection (render-to-texture) shadows unported; only decals proceed
 
 
 	if (shadowInfo)
