@@ -4081,19 +4081,10 @@ GameFont *ControlBar::overrideTooltipGadgetFont( GameWindow *win )
 	if( TheGlobalLanguageData && TheGlobalLanguageData->m_unicodeFontName.isNotEmpty() )
 		fontName = TheGlobalLanguageData->m_unicodeFontName;
 
-	// Retro42: keep the gadget's own (already resolution-scaled, .wnd-authored) size — only the
-	// FAMILY changes here, for the Unicode clipping fix. A hardcoded base size fought the
-	// authored one and oversized the build-button popup text.
-	Int scaledSize = TheGlobalLanguageData ? TheGlobalLanguageData->adjustFontSize(12) : 12;
-	Bool wantBold = FALSE;
-	if( GameFont *cur = win->winGetFont() )
-	{
-		scaledSize = cur->pointSize;
-		wantBold = cur->bold;
-	}
-
-	// Get the font from the font library
-	GameFont *newFont = TheFontLibrary->getFont( fontName, scaledSize, wantBold );
+	// Retro42: fixed 12pt, not bold, no resolution scaling — this matches the behavior before
+	// the upstream sync (verified against a build of the pre-sync tree). Only the font FAMILY
+	// is overridden here, for the Unicode clipping fix.
+	GameFont *newFont = TheFontLibrary->getFont( fontName, 12, FALSE );
 	if( !newFont )
 		return nullptr;
 
