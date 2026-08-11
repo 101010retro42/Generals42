@@ -249,11 +249,15 @@ void W3DTankTruckDraw::createWheelEmitters()
 			{
 				if (const ParticleSystemTemplate *sysTemplate = TheParticleSystemManager->findTemplate(*effectNames[i]))
 				{
-					ParticleSystem *particleSys = TheParticleSystemManager->createParticleSystem( sysTemplate );
-					particleSys->attachToObject(getDrawable()->getObject());
-					// important: mark it as do-not-save, since we'll just re-create it when we reload.
-					particleSys->setSaveable(FALSE);
-					m_truckEffectIDs[i] = particleSys->getSystemID();
+					// Retro42 @bugfix: createParticleSystem can return null (the headless stub manager
+					// always does) — the tread-emitter helper above already guards this.
+					if (ParticleSystem *particleSys = TheParticleSystemManager->createParticleSystem( sysTemplate ))
+					{
+						particleSys->attachToObject(getDrawable()->getObject());
+						// important: mark it as do-not-save, since we'll just re-create it when we reload.
+						particleSys->setSaveable(FALSE);
+						m_truckEffectIDs[i] = particleSys->getSystemID();
+					}
 				}
 				else
 				{

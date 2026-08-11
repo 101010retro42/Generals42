@@ -127,9 +127,19 @@ Real FrameRateLimit::wait(UnsignedInt maxFps)
 
 void FrameRateLimit::reset()
 {
+	// Retro42: upstream wrote this Windows-only; every other function in this file is dual-path.
+	// Without the Linux branch, m_start gets 100-nanosecond units from the QPC compat shim while
+	// m_freq expects raw nanoseconds, so the first frame after every map load computed a garbage
+	// multi-thousand-second frame time.
+#ifdef _WIN32
 	LARGE_INTEGER tick;
 	QueryPerformanceCounter(&tick);
 	m_start = tick.QuadPart;
+#else
+	struct timespec tick;
+	clock_gettime(CLOCK_MONOTONIC, &tick);
+	m_start = static_cast<Int64>(tick.tv_sec) * 1000000000 + tick.tv_nsec;
+#endif
 }
 
 

@@ -3663,7 +3663,9 @@ void Object::xfer( Xfer *xfer )
 	Drawable *draw = getDrawable();
 	DrawableID drawableID = draw ? draw->getID() : INVALID_DRAWABLE_ID;
 	xfer->xferDrawableID( &drawableID );
-	if( xfer->getXferMode() == XFER_LOAD )
+	// Retro42: guard against objects saved without a drawable — TheSuperHackers has this null
+	// check; it was lost in one of the GeneralsX upstream sync merges.
+	if( draw && xfer->getXferMode() == XFER_LOAD )
 	{
 
 		// change the ID of the drawable attached to be the same ID as it was when it was saved
