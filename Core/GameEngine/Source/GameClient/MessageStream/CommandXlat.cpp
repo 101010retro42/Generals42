@@ -3269,6 +3269,14 @@ GameMessage::Type CommandTranslator::evaluateContextCommand( Drawable *draw,
 		}
 	}
 
+	// Retro42: stop here, exactly like the code before the upstream sync did. The handle*Command
+	// dispatch below is upstream's refactor of the SAME decision chain that just ran above — with
+	// both active, every ground click issued two move messages and every unit answered with two
+	// overlapping voice lines (the chain's pickAndPlayUnitVoiceResponse and the helper's). The
+	// unreachable dispatch and its helpers are kept compiled so the next upstream sync merges
+	// cleanly; if upstream ever deletes the chain instead, drop this return and the chain with it.
+	return msgType;
+
 	const Bool canPerformActions = TheInGameUI->areSelectedObjectsControllable()
 		|| ( command && command->getCommandType() == GUI_COMMAND_SPECIAL_POWER_FROM_SHORTCUT );
 
