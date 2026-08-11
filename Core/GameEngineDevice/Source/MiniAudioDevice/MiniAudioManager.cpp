@@ -626,6 +626,17 @@ void MiniAudioManager::releasePlayingAudio(PlayingAudio *release)
 	const AudioEventInfo *releaseInfo = release->m_audioEventRTS
 		? release->m_audioEventRTS->getAudioEventInfo() : nullptr;
 
+	// Retro42 @bugfix: releasing an UNINTERRUPTIBLE speech must free the disallow-speech latch.
+	// Miles cleared it in the stream completion callback, which its stop paths also reached; this
+	// port's stop paths (stopAllSpeech, stopAudioEvent, teardown, failed sound creation) release
+	// without any completion notify, leaving the latch stuck TRUE — after which EVERY later speech
+	// ("You are victorious", campaign lines, taunts) is silently dropped at addAudioEvent. Safe
+	// ordering: a replacement uninterruptible speech stops the old one BEFORE re-setting the latch.
+	if (releaseInfo && releaseInfo->m_soundType == AT_Streaming
+			&& release->m_audioEventRTS->getUninterruptible() && getDisallowSpeech()) {
+		setDisallowSpeech(FALSE);
+	}
+
 	if (releaseInfo && releaseInfo->m_soundType == AT_SoundEffect && release->m_sound) {
 		if (release->m_type == PAT_Sample) {
 
