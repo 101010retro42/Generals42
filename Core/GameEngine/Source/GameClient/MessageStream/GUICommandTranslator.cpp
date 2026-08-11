@@ -56,11 +56,11 @@ enum CommandStatus
 };
 
 // Retro42 patrol: Defend button + Alt-clicks collects a looping patrol path, committed when Alt
-// is released. Default ON; GENERALSX_NOPATROL=1 restores the retail Defend button. The pending
+// is released. Default ON; GENERALS42_NOPATROL=1 restores the retail Defend button. The pending
 // points live on TheInGameUI so the waypoint renderer can preview them while clicking.
 static Bool patrolPathEnabled()
 {
-	static const Bool s_disabled = (getenv("GENERALSX_NOPATROL") != nullptr && atoi(getenv("GENERALSX_NOPATROL")) != 0);
+	static const Bool s_disabled = (getenv("GENERALS42_NOPATROL") != nullptr && atoi(getenv("GENERALS42_NOPATROL")) != 0);
 	return !s_disabled;
 }
 

@@ -609,7 +609,7 @@ public:
 
 	// Retro42 per-unit stances (see GameLogic/UnitStance.h). Every object carries a rung, including
 	// AI- and script-owned ones, so map scripts can opt in later at zero runtime cost. Read through
-	// Stance::stanceOf()/the gate helpers rather than here — they honour GENERALSX_NOSTANCES.
+	// Stance::stanceOf()/the gate helpers rather than here — they honour GENERALS42_NOSTANCES.
 	UnitStance getStance() const { return (UnitStance)m_stance; }
 	void setStance( UnitStance s ) { m_stance = (UnsignedByte)s; }
 
@@ -840,7 +840,7 @@ private:
 	Bool				m_upgradedLocomotors;
 	Bool				m_canPathThroughUnits;			///< Can path through units.
 	Bool				m_randomlyOffsetMoodCheck;	///< If true, randomly offset the mood check rate next time, to avoid "spiking" of ai checks
-	UnsignedByte	m_moodScanBackoffShift;			///< Retro42: idle auto-acquire scan backoff — now default OFF (GENERALSX_IDLEBACKOFF re-enables for A/B; it cost up to 8s of reaction time and measured no faster). Transient pacing state — deliberately NOT xfer'd (self-corrects within seconds).
+	UnsignedByte	m_moodScanBackoffShift;			///< Retro42: idle auto-acquire scan backoff — now default OFF (GENERALS42_IDLEBACKOFF re-enables for A/B; it cost up to 8s of reaction time and measured no faster). Transient pacing state — deliberately NOT xfer'd (self-corrects within seconds).
 	Bool				m_isAiDead;									///< TRUE if dead
 	Bool				m_isRecruitable;						///< TRUE if recruitable by the ai.
 	Bool				m_executingWaypointQueue;						///< if true, we are moving thru the waypoints

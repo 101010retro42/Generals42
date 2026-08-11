@@ -3505,9 +3505,9 @@ GameMessageDisposition CommandTranslator::translateGameMessage(const GameMessage
 		// nothing to filter by unit class.
 		case GameMessage::MSG_META_CYCLE_UNIT_STANCE:
 		{
-			// GENERALSX_STANCELOG=1: trace what each press saw and decided. The hotkey is the only
+			// GENERALS42_STANCELOG=1: trace what each press saw and decided. The hotkey is the only
 			// control until the cameo badges land, so "nothing happened" needs to be diagnosable.
-			static const Bool s_stanceLog = (getenv("GENERALSX_STANCELOG") != nullptr);
+			static const Bool s_stanceLog = (getenv("GENERALS42_STANCELOG") != nullptr);
 			if (s_stanceLog)
 				fprintf(stderr, "[STANCE] hotkey: enabled=%d selected=%d\n",
 					(Int)Stance::isEnabled(), TheInGameUI->getSelectCount());

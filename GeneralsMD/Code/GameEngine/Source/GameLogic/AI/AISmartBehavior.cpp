@@ -46,13 +46,13 @@
 // ---------------------------------------------------------------------------------------------------
 Bool SmartAI::logEnabled()
 {
-	static const Bool s_on = (getenv("GENERALSX_AILOG") != NULL);
+	static const Bool s_on = (getenv("GENERALS42_AILOG") != NULL);
 	return s_on;
 }
 
 Bool SmartAI::acqLogEnabled()
 {
-	static const Bool s_on = (getenv("GENERALSX_ACQLOG") != NULL);
+	static const Bool s_on = (getenv("GENERALS42_ACQLOG") != NULL);
 	return s_on;
 }
 
@@ -72,14 +72,14 @@ Bool SmartAI::isFeatureEnabled( SmartFeature f )
 	struct Entry { const char* env; Bool dflt; };
 	static const Entry s_table[FEATURE_COUNT] =
 	{
-		{ "GENERALSX_HARVFLEE",   TRUE  },   // FEATURE_HARVESTER_FLEE — play-test approved 2026-07-15/18
-		{ "GENERALSX_AUTOCRUSH",  TRUE  },   // FEATURE_AUTO_CRUSH — play-test approved 2026-07-18 (with crush-guard)
-		{ "GENERALSX_CRUSHDODGE", TRUE  },   // FEATURE_CRUSH_DODGE — play-test approved 2026-07-18 (range 120 / cd 0.5)
-		{ "GENERALSX_SMARTTGT",   TRUE  },   // FEATURE_SMART_TARGET — default ON at the user's call
+		{ "GENERALS42_HARVFLEE",   TRUE  },   // FEATURE_HARVESTER_FLEE — play-test approved 2026-07-15/18
+		{ "GENERALS42_AUTOCRUSH",  TRUE  },   // FEATURE_AUTO_CRUSH — play-test approved 2026-07-18 (with crush-guard)
+		{ "GENERALS42_CRUSHDODGE", TRUE  },   // FEATURE_CRUSH_DODGE — play-test approved 2026-07-18 (range 120 / cd 0.5)
+		{ "GENERALS42_SMARTTGT",   TRUE  },   // FEATURE_SMART_TARGET — default ON at the user's call
 		                                     // 2026-07-28. It also gates the splash self-harm veto,
 		                                     // which is why Inferno Cannons were happily shelling
 		                                     // each other: the guard existed but was switched off.
-		{ "GENERALSX_DOZERFLEE",  TRUE  },   // FEATURE_DOZER_FLEE — dozers crush/flee (was folded into
+		{ "GENERALS42_DOZERFLEE",  TRUE  },   // FEATURE_DOZER_FLEE — dozers crush/flee (was folded into
 		                                     // HARVFLEE when first added; split out for the menu)
 	};
 	static_assert(ARRAY_SIZE(s_table) == FEATURE_COUNT, "SmartFeature table out of step with the enum");
@@ -175,9 +175,9 @@ SmartAI::ThreatInfo SmartAI::assessThreat( const Object* self, const Coord3D* at
 	// killing me. LETHAL = will kill me within ~18s -- this catches a SUSTAINED single threat like a
 	// rocket soldier steadily blowing me up (which the old pack/heavy-only rule missed -> harvesters
 	// "didn't care"), as well as packs and heavy hitters. A lone rifleman (time-to-die in the minutes)
-	// stays a NUISANCE we shrug off. Tunable: GENERALSX_HARV_TTK (seconds).
+	// stays a NUISANCE we shrug off. Tunable: GENERALS42_HARV_TTK (seconds).
 	const Real timeToDie = (info.incomingDps > 0.1f) ? (myMaxHp / info.incomingDps) : 1.0e9f;
-	static const Real s_lethalTtk = getenv("GENERALSX_HARV_TTK") ? (Real)atof(getenv("GENERALSX_HARV_TTK")) : 18.0f;
+	static const Real s_lethalTtk = getenv("GENERALS42_HARV_TTK") ? (Real)atof(getenv("GENERALS42_HARV_TTK")) : 18.0f;
 
 	if (info.numThreats == 0)
 		info.level = THREAT_SAFE;
@@ -240,7 +240,7 @@ static void clampFleeToMap( Coord3D* p )
 	// Keep well INSIDE the playable edge. A 10wu margin pinned fleeing units on the boundary, i.e.
 	// out in the black shroud strip at the map's rim (user: "they walk into the black shroud"). A
 	// generous inset keeps them in the lit interior. Clamp the margin so it can't invert on tiny maps.
-	static const Real s_margin = getenv("GENERALSX_FLEE_EDGE") ? (Real)atof(getenv("GENERALSX_FLEE_EDGE")) : 90.0f;
+	static const Real s_margin = getenv("GENERALS42_FLEE_EDGE") ? (Real)atof(getenv("GENERALS42_FLEE_EDGE")) : 90.0f;
 	Real m = s_margin;
 	Real halfW = (extent.hi.x - extent.lo.x) * 0.4f;
 	Real halfH = (extent.hi.y - extent.lo.y) * 0.4f;
@@ -315,7 +315,7 @@ Bool SmartAI::updateEconomyFlee( Object* self, Bool& fleeing, UnsignedInt& nextC
 	const UnsignedInt now = (TheGameLogic != NULL) ? TheGameLogic->getFrame() : 0;
 	// ~0.2s between threat scans. Was 15 (0.5s) -- too slow, the player could land several shots
 	// before the harvester reacted at all (user report). 6 frames is a snappy but still cheap poll.
-	static const UnsignedInt CHECK_INTERVAL = getenv("GENERALSX_HARV_REACT") ? (UnsignedInt)atoi(getenv("GENERALSX_HARV_REACT")) : 6;
+	static const UnsignedInt CHECK_INTERVAL = getenv("GENERALS42_HARV_REACT") ? (UnsignedInt)atoi(getenv("GENERALS42_HARV_REACT")) : 6;
 	if (now < nextCheckFrame)
 		return fleeing;                       // between checks: keep last decision, don't re-scan
 	nextCheckFrame = now + CHECK_INTERVAL;
@@ -360,8 +360,8 @@ Bool SmartAI::updateEconomyFlee( Object* self, Bool& fleeing, UnsignedInt& nextC
 	// rocket Humvee=150), so a short 120wu leash left the harvester unable to reach the very unit
 	// shooting it -> it fell through to "endure" and just died (the user's "they never come to me").
 	// 200wu reaches those attackers with a small overrun margin, still under HOME_RADIUS(220) so it
-	// stays a doorstep-squish, not a cross-map chase into a trap. Tunable: GENERALSX_HARV_CRUSHLEASH.
-	static const Real s_crushLeash = getenv("GENERALSX_HARV_CRUSHLEASH") ? (Real)atof(getenv("GENERALSX_HARV_CRUSHLEASH")) : 200.0f;
+	// stays a doorstep-squish, not a cross-map chase into a trap. Tunable: GENERALS42_HARV_CRUSHLEASH.
+	static const Real s_crushLeash = getenv("GENERALS42_HARV_CRUSHLEASH") ? (Real)atof(getenv("GENERALS42_HARV_CRUSHLEASH")) : 200.0f;
 	// "Crush weak infantry, flee rocket PACKS" (user's rule). If the ONLY things able to hurt me are a
 	// lone/few crushable attackers, they're weak infantry -> HUNT them across my whole sensor range and
 	// drive over them; never flee a single rocket soldier (that was the "escape first, then squish"
@@ -369,8 +369,8 @@ Bool SmartAI::updateEconomyFlee( Object* self, Bool& fleeing, UnsignedInt& nextC
 	// it closed). A real PACK (>s_crushMax crushable) or ANY non-crushable threat (tank/aircraft) is not
 	// worth charging -> fall back to the doorstep leash + flee below. The count gate self-corrects the
 	// trap worry: if a soldier kites me toward more units, numThreats climbs past the cap and I break off
-	// and flee. Tunable: GENERALSX_HARV_CRUSHMAX (pack threshold).
-	static const Int s_crushMax = getenv("GENERALSX_HARV_CRUSHMAX") ? atoi(getenv("GENERALSX_HARV_CRUSHMAX")) : 2;
+	// and flee. Tunable: GENERALS42_HARV_CRUSHMAX (pack threshold).
+	static const Int s_crushMax = getenv("GENERALS42_HARV_CRUSHMAX") ? atoi(getenv("GENERALS42_HARV_CRUSHMAX")) : 2;
 	const Bool huntable  = threat.allCrushable && (threat.numThreats <= s_crushMax);
 	const Real crushRange = huntable ? scanRange : s_crushLeash;
 	// Stances, economy movement axis: Engage is today's behaviour (crush what's crushable, flee what
@@ -393,8 +393,8 @@ Bool SmartAI::updateEconomyFlee( Object* self, Bool& fleeing, UnsignedInt& nextC
 			// "escapes first, then comes back to run it over". Aiming at a point PAST the target along
 			// our approach vector makes the path cross the target's cell (crushers pathfind through
 			// crushable cells), so the truck ploughs straight over it on the first pass -- decisive,
-			// "drive over right away". Tunable overrun: GENERALSX_HARV_OVERRUN.
-			static const Real s_overrun = getenv("GENERALSX_HARV_OVERRUN") ? (Real)atof(getenv("GENERALSX_HARV_OVERRUN")) : 70.0f;
+			// "drive over right away". Tunable overrun: GENERALS42_HARV_OVERRUN.
+			static const Real s_overrun = getenv("GENERALS42_HARV_OVERRUN") ? (Real)atof(getenv("GENERALS42_HARV_OVERRUN")) : 70.0f;
 			const Coord3D* mp = self->getPosition();
 			const Coord3D* tp = squish->getPosition();
 			Coord3D through = *tp;
@@ -524,7 +524,7 @@ Bool SmartAI::updateWorkerFlee( Object* self, Bool& fleeing, UnsignedInt& nextCh
 	}
 
 	const UnsignedInt now = (TheGameLogic != NULL) ? TheGameLogic->getFrame() : 0;
-	static const UnsignedInt CHECK_INTERVAL = getenv("GENERALSX_HARV_REACT") ? (UnsignedInt)atoi(getenv("GENERALSX_HARV_REACT")) : 6;
+	static const UnsignedInt CHECK_INTERVAL = getenv("GENERALS42_HARV_REACT") ? (UnsignedInt)atoi(getenv("GENERALS42_HARV_REACT")) : 6;
 	if (now < nextCheckFrame)
 		return fleeing;
 	nextCheckFrame = now + CHECK_INTERVAL;
@@ -648,9 +648,9 @@ Bool SmartAI::updateCrushEvade( Object* self, UnsignedInt& evadeReadyFrame )
 	// map scripts already move their infantry out of the way in their own ways, and our dodge --
 	// which issues its own aiMoveToPosition -- fights those instead of adding to them. The player's
 	// own infantry keep it, because the player has no other mechanism doing the same job for them.
-	// GENERALSX_CRUSHDODGE_AI=1 re-enables it for AI units (A/B only).
-	static const Bool s_dodgeForAI = (getenv("GENERALSX_CRUSHDODGE_AI") != NULL
-																		&& atoi(getenv("GENERALSX_CRUSHDODGE_AI")) != 0);
+	// GENERALS42_CRUSHDODGE_AI=1 re-enables it for AI units (A/B only).
+	static const Bool s_dodgeForAI = (getenv("GENERALS42_CRUSHDODGE_AI") != NULL
+																		&& atoi(getenv("GENERALS42_CRUSHDODGE_AI")) != 0);
 	if (!s_dodgeForAI)
 	{
 		const Player* owner = self->getControllingPlayer();
@@ -670,7 +670,7 @@ Bool SmartAI::updateCrushEvade( Object* self, UnsignedInt& evadeReadyFrame )
 	if (now < evadeReadyFrame)
 		return FALSE;
 
-	static const Real react = getenv("GENERALSX_EVADE_RANGE") ? (Real)atof(getenv("GENERALSX_EVADE_RANGE")) : 120.0f;   // 70->85->120: play-test verdict "good, still crushable" (2026-07-18)
+	static const Real react = getenv("GENERALS42_EVADE_RANGE") ? (Real)atof(getenv("GENERALS42_EVADE_RANGE")) : 120.0f;   // 70->85->120: play-test verdict "good, still crushable" (2026-07-18)
 	Object* crusher = findNearestApproachingCrusher( self, react );
 	if (crusher == NULL)
 		return FALSE;
@@ -689,7 +689,7 @@ Bool SmartAI::updateCrushEvade( Object* self, UnsignedInt& evadeReadyFrame )
 	Real side = (cross >= 0.0f) ? 1.0f : -1.0f;
 	Real perpX = -hy * side, perpY = hx * side;
 
-	static const Real dodgeDist = getenv("GENERALSX_EVADE_DIST") ? (Real)atof(getenv("GENERALSX_EVADE_DIST")) : 55.0f;
+	static const Real dodgeDist = getenv("GENERALS42_EVADE_DIST") ? (Real)atof(getenv("GENERALS42_EVADE_DIST")) : 55.0f;
 	Coord3D dodge;
 	dodge.x = myPos->x + perpX * dodgeDist;
 	dodge.y = myPos->y + perpY * dodgeDist;
@@ -697,7 +697,7 @@ Bool SmartAI::updateCrushEvade( Object* self, UnsignedInt& evadeReadyFrame )
 	clampFleeToMap( &dodge );
 
 	ai->aiMoveToPosition( &dodge, CMD_FROM_AI );
-	static const Real cooldownSec = getenv("GENERALSX_EVADE_CD") ? (Real)atof(getenv("GENERALSX_EVADE_CD")) : 0.5f;   // 2.0->1.5->0.5: play-test verdict "good, still crushable" (2026-07-18)
+	static const Real cooldownSec = getenv("GENERALS42_EVADE_CD") ? (Real)atof(getenv("GENERALS42_EVADE_CD")) : 0.5f;   // 2.0->1.5->0.5: play-test verdict "good, still crushable" (2026-07-18)
 	evadeReadyFrame = now + (UnsignedInt)(cooldownSec * (Real)LOGICFRAMES_PER_SECOND);
 	SMARTAI_LOG("infantry id=%d EVADE crusher id=%d dest=(%.0f,%.0f)\n",
 		(Int)self->getID(), (Int)crusher->getID(), dodge.x, dodge.y);
@@ -757,8 +757,8 @@ Bool SmartAI::wouldFireSelfHarmAtPos( Object* self, const Coord3D* pos )
 	// and it is affordable because the veto covers AUTO-fire only: an explicit player attack order is
 	// exempt at the fire gate (AIStates.cpp, CMD_FROM_PLAYER), so ordering the shot still takes it.
 	// ⚠ AI-owned units are never CMD_FROM_PLAYER, so they get the strict treatment on every shot --
-	// if AI artillery goes quiet in play, this is the dial (GENERALSX_SELFHARM_UNITS=3 = the old one).
-	static const Int s_thresh = getenv("GENERALSX_SELFHARM_UNITS") ? atoi(getenv("GENERALSX_SELFHARM_UNITS")) : 1;
+	// if AI artillery goes quiet in play, this is the dial (GENERALS42_SELFHARM_UNITS=3 = the old one).
+	static const Int s_thresh = getenv("GENERALS42_SELFHARM_UNITS") ? atoi(getenv("GENERALS42_SELFHARM_UNITS")) : 1;
 	return wouldSplashHitFriendlies( self, pos, r, (s_thresh < 1) ? 1 : s_thresh );
 }
 
@@ -781,7 +781,7 @@ SmartAI::SplashSelfHarmFilter::SplashSelfHarmFilter( Object* self )
 	if (r < 15.0f)
 		return;                                         // not a meaningful splash weapon -> inactive
 	m_radius = r;
-	static const Int s_thresh = getenv("GENERALSX_SELFHARM_UNITS") ? atoi(getenv("GENERALSX_SELFHARM_UNITS")) : 1;
+	static const Int s_thresh = getenv("GENERALS42_SELFHARM_UNITS") ? atoi(getenv("GENERALS42_SELFHARM_UNITS")) : 1;
 	m_unitThreshold = (s_thresh < 1) ? 1 : s_thresh;
 }
 
@@ -836,7 +836,7 @@ Bool SmartAI::wouldFireHitFriendlyCrusher( Object* self, Object* victim )
 {
 	if (!isFeatureEnabled( FEATURE_AUTO_CRUSH ))
 		return FALSE;
-	static const Bool s_off = (getenv("GENERALSX_CRUSHGUARD") != NULL && atoi(getenv("GENERALSX_CRUSHGUARD")) == 0);
+	static const Bool s_off = (getenv("GENERALS42_CRUSHGUARD") != NULL && atoi(getenv("GENERALS42_CRUSHGUARD")) == 0);
 	if (s_off)
 		return FALSE;
 	if (self == NULL || victim == NULL || ThePartitionManager == NULL)
@@ -844,7 +844,7 @@ Bool SmartAI::wouldFireHitFriendlyCrusher( Object* self, Object* victim )
 
 	// Danger ring around the aim point: weapon splash + margin for vs-infantry scatter (shells aimed
 	// at dodging infantry land up to ScatterRadiusVsInfantry off the mark) + the crusher's hull.
-	static const Real s_margin = getenv("GENERALSX_CRUSHGUARD_MARGIN") ? (Real)atof(getenv("GENERALSX_CRUSHGUARD_MARGIN")) : 25.0f;
+	static const Real s_margin = getenv("GENERALS42_CRUSHGUARD_MARGIN") ? (Real)atof(getenv("GENERALS42_CRUSHGUARD_MARGIN")) : 25.0f;
 	const Real scanR = splashRadiusOf( self ) + s_margin;
 	// An ally only counts as "mid-crush" in the final approach/contact of its own crush; while it's
 	// still driving in from far away the shooters keep firing (softening the target is fine).

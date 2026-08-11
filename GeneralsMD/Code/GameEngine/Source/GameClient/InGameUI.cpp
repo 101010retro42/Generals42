@@ -1417,10 +1417,10 @@ void InGameUI::init()
 //-------------------------------------------------------------------------------------------------
 void InGameUI::setRadiusCursor(RadiusCursorType cursorType, const SpecialPowerTemplate* specPowTempl, WeaponSlotType weaponSlot)
 {
-	// Retro42 diag (GENERALSX_UILOG=1): trace radius-cursor transitions (the "defend circle"
+	// Retro42 diag (GENERALS42_UILOG=1): trace radius-cursor transitions (the "defend circle"
 	// lifecycle) — every call that changes the type, with the logic frame.
 	{
-		static const Bool s_uilog = (getenv("GENERALSX_UILOG") != nullptr);
+		static const Bool s_uilog = (getenv("GENERALS42_UILOG") != nullptr);
 		if (s_uilog && cursorType != m_curRcType)
 			fprintf(stderr, "[UILOG] setRadiusCursor f%d %d->%d\n",
 				TheGameLogic ? (Int)TheGameLogic->getFrame() : -1, (Int)m_curRcType, (Int)cursorType);
@@ -1574,10 +1574,10 @@ void InGameUI::handleRadiusCursor()
 			m_curRadiusCursor.update();
 		}
 
-		// Retro42 diag (GENERALSX_UILOG=1): trace where the radius cursor decal is being placed vs
+		// Retro42 diag (GENERALS42_UILOG=1): trace where the radius cursor decal is being placed vs
 		// the mouse — for the "defend circle renders at the top of the screen" investigation.
 		{
-			static const Bool s_uilog = (getenv("GENERALSX_UILOG") != nullptr);
+			static const Bool s_uilog = (getenv("GENERALS42_UILOG") != nullptr);
 			static UnsignedInt s_lastLogFrame = 0;
 			UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
 			if (s_uilog && now != s_lastLogFrame && (now % 15) == 0)

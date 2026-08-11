@@ -849,9 +849,9 @@ void RTS3DScene::renderOneObject(RenderInfoClass &rinfo, RenderObjClass *robj, I
 /**Draw everything that was submitted from this scene*/
 void RTS3DScene::Flush(RenderInfoClass & rinfo)
 {
-	// Retro42 diag: GENERALSX_SKIP_3D=1 blanks the 3D world and leaves only the 2D
+	// Retro42 diag: GENERALS42_SKIP_3D=1 blanks the 3D world and leaves only the 2D
 	// overlay drawn, to attribute problems between the world render and the UI.
-	if (getenv("GENERALSX_SKIP_3D"))
+	if (getenv("GENERALS42_SKIP_3D"))
 		return;
 
 	// TheSuperHackers @bugfix Now always prepares shadows to guarantee correct state before doing any
@@ -1181,10 +1181,10 @@ void RTS3DScene::Customized_Render( RenderInfoClass &rinfo )
 	// Animation pre-pass (default ON, parallel): evaluate every visible object's skeleton here, before
 	// any Render() call, so the lazy eval inside Render() no-ops. The default (=2) fans it across the
 	// worker pool with anim sounds deferred to this thread — the eval is per-object independent (each
-	// object owns its HTree, so evaluations touch no shared mutable state). GENERALSX_ANIMPREPASS=1 runs it
+	// object owns its HTree, so evaluations touch no shared mutable state). GENERALS42_ANIMPREPASS=1 runs it
 	// serially (A/B/debug), =0 restores the lazy in-Render eval. Also covers the delayed/occluder
 	// objects rendered after this loop: their later lazy eval no-ops too.
-	static const int s_animPrePass = getenv("GENERALSX_ANIMPREPASS") ? atoi(getenv("GENERALSX_ANIMPREPASS")) : 2;
+	static const int s_animPrePass = getenv("GENERALS42_ANIMPREPASS") ? atoi(getenv("GENERALS42_ANIMPREPASS")) : 2;
 	if (s_animPrePass)
 	{
 		if (s_animPrePass >= 2)
@@ -1805,9 +1805,9 @@ void RTS3DScene::removeDynamicLight(W3DDynamicLight * obj)
 //=============================================================================
 void RTS3DScene::doRender( CameraClass * cam )
 {
-	// Retro42 diag: GENERALSX_SKIP_3D=1 blanks the 3D world and leaves only the 2D
+	// Retro42 diag: GENERALS42_SKIP_3D=1 blanks the 3D world and leaves only the 2D
 	// overlay drawn, to attribute problems between the world render and the UI.
-	if (getenv("GENERALSX_SKIP_3D"))
+	if (getenv("GENERALS42_SKIP_3D"))
 		return;
 
 	m_camera = cam;

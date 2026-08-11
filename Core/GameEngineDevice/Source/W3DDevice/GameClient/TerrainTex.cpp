@@ -197,9 +197,9 @@ int TerrainTextureClass::update(WorldHeightMap *htMap)
 		}
 
 	}
-	// DIAG (GENERALSX_DBG_DUMPATLAS=<path>): dump the composited CPU atlas (format id + raw bytes)
+	// DIAG (GENERALS42_DBG_DUMPATLAS=<path>): dump the composited CPU atlas (format id + raw bytes)
 	// to diff the terrain atlas between backends.
-	if (const char* out = getenv("GENERALSX_DBG_DUMPATLAS")) {
+	if (const char* out = getenv("GENERALS42_DBG_DUMPATLAS")) {
 		{   // overwrite on every update — the atlas is rebuilt after map load with generated blend tiles
 			FILE* f = fopen(out, "wb");
 			if (f) {

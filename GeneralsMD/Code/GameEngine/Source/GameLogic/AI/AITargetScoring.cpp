@@ -681,7 +681,7 @@ void AITargetScoring::dumpMatchupsCsv( const char* path, const char* attackerFil
 //-------------------------------------------------------------------------------------------------
 void AITargetScoring::maybeDumpAtStartup()
 {
-	const char* mode = getenv( "GENERALSX_TGTTABLE" );
+	const char* mode = getenv( "GENERALS42_TGTTABLE" );
 	if (mode == nullptr || *mode == 0)
 		return;
 
@@ -709,11 +709,11 @@ void AITargetScoring::maybeDumpAtStartup()
 // knowledge.md. Hence W_THREAT > W_TTK.
 // ---------------------------------------------------------------------------------------------------
 
-/// env-overridable weight, read once. GENERALSX_TGTW_<NAME>.
+/// env-overridable weight, read once. GENERALS42_TGTW_<NAME>.
 static Int tgtWeight( const char* name, Int dflt )
 {
 	char buf[64];
-	snprintf( buf, sizeof(buf), "GENERALSX_TGTW_%s", name );
+	snprintf( buf, sizeof(buf), "GENERALS42_TGTW_%s", name );
 	const char* v = getenv( buf );
 	return (v != nullptr) ? atoi( v ) : dflt;
 }
@@ -742,12 +742,12 @@ static const Real TGT_EFFICIENT_SHOTS  = 10.0f;
 // begin at the same distance, or the two systems disagree about when danger starts.
 static const Real TGT_CRUSH_DANGER_RANGE = 120.0f;
 
-/// GENERALSX_TGTDEBUG=<substring>: dump EVERY candidate's per-term breakdown for shooters whose
+/// GENERALS42_TGTDEBUG=<substring>: dump EVERY candidate's per-term breakdown for shooters whose
 /// template name matches. This is the tuning instrument -- when a unit picks something you dislike,
 /// it shows WHICH TERM did it instead of leaving you to guess at weights.
 static const char* tgtDebugFilter()
 {
-	static const char* s_f = getenv( "GENERALSX_TGTDEBUG" );
+	static const char* s_f = getenv( "GENERALS42_TGTDEBUG" );
 	return s_f;
 }
 
@@ -761,7 +761,7 @@ Bool AITargetScoring::isEnabledFor( const Object* shooter )
 	if (!isEnabled())
 		return FALSE;
 
-	static const char* s_onlyPlayer = getenv( "GENERALSX_SMARTTGT_PLAYER" );
+	static const char* s_onlyPlayer = getenv( "GENERALS42_SMARTTGT_PLAYER" );
 	if (s_onlyPlayer == nullptr)
 		return TRUE;
 
@@ -774,8 +774,8 @@ Bool AITargetScoring::isEnabledFor( const Object* shooter )
 //-------------------------------------------------------------------------------------------------
 Object* AITargetScoring::findAllyEngagement( Object* self )
 {
-	static const Bool s_on = (getenv("GENERALSX_TGT_JOIN") == nullptr
-	                          || atoi(getenv("GENERALSX_TGT_JOIN")) != 0);
+	static const Bool s_on = (getenv("GENERALS42_TGT_JOIN") == nullptr
+	                          || atoi(getenv("GENERALS42_TGT_JOIN")) != 0);
 	if (!s_on || !isEnabledFor( self ) || self == nullptr || ThePartitionManager == nullptr)
 		return nullptr;
 
@@ -784,13 +784,13 @@ Object* AITargetScoring::findAllyEngagement( Object* self )
 	if (!Stance::mayMoveToAttack( self ))
 		return nullptr;
 
-	static const Real s_allyRadius = getenv("GENERALSX_TGT_JOINRADIUS")
-		? (Real)atof(getenv("GENERALSX_TGT_JOINRADIUS")) : 250.0f;
-	static const Real s_reach = getenv("GENERALSX_TGT_JOINREACH")
-		? (Real)atof(getenv("GENERALSX_TGT_JOINREACH")) : 2.0f;
+	static const Real s_allyRadius = getenv("GENERALS42_TGT_JOINRADIUS")
+		? (Real)atof(getenv("GENERALS42_TGT_JOINRADIUS")) : 250.0f;
+	static const Real s_reach = getenv("GENERALS42_TGT_JOINREACH")
+		? (Real)atof(getenv("GENERALS42_TGT_JOINREACH")) : 2.0f;
 	// A unit that already outranges the fight has no business walking into it.
-	static const Real s_maxRange = getenv("GENERALSX_TGT_JOINMAXRANGE")
-		? (Real)atof(getenv("GENERALSX_TGT_JOINMAXRANGE")) : 250.0f;
+	static const Real s_maxRange = getenv("GENERALS42_TGT_JOINMAXRANGE")
+		? (Real)atof(getenv("GENERALS42_TGT_JOINMAXRANGE")) : 250.0f;
 
 	const Weapon* w = self->getCurrentWeapon();
 	if (w == nullptr)
@@ -1163,7 +1163,7 @@ Int AITargetScoring::scoreTarget( const AITargetScanContext& ctx, Object* cand, 
 }
 
 // ---------------------------------------------------------------------------------------------------
-// PHASE C — the committed-damage ledger (GENERALSX_TGTLEDGER=0 disables, scorer otherwise unchanged).
+// PHASE C — the committed-damage ledger (GENERALS42_TGTLEDGER=0 disables, scorer otherwise unchanged).
 // ---------------------------------------------------------------------------------------------------
 
 struct TgtClaim
@@ -1186,8 +1186,8 @@ static const UnsignedInt TGT_CLAIM_FRAMES = 90;   // 3s at 30Hz
 
 static Bool ledgerEnabled()
 {
-	static const Bool s_on = (getenv("GENERALSX_TGTLEDGER") == nullptr
-	                          || atoi(getenv("GENERALSX_TGTLEDGER")) != 0);
+	static const Bool s_on = (getenv("GENERALS42_TGTLEDGER") == nullptr
+	                          || atoi(getenv("GENERALS42_TGTLEDGER")) != 0);
 	return s_on;
 }
 

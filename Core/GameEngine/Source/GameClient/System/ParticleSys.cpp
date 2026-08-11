@@ -2984,9 +2984,9 @@ void ParticleSystemManager::reset()
 //DECLARE_PERF_TIMER(ParticleSystemManager)
 void ParticleSystemManager::update()
 {
-	// Retro42 diagnostic (GENERALSX_PARTLOG=1): live particle count vs cap every 30 frames.
+	// Retro42 diagnostic (GENERALS42_PARTLOG=1): live particle count vs cap every 30 frames.
 	{
-		static const bool s_partLog = getenv("GENERALSX_PARTLOG") != nullptr;
+		static const bool s_partLog = getenv("GENERALS42_PARTLOG") != nullptr;
 		static unsigned s_tick = 0; static int s_peak = 0;
 		if (s_partLog) {
 			if ((int)getParticleCount() > s_peak) s_peak = (int)getParticleCount();
@@ -2996,9 +2996,9 @@ void ParticleSystemManager::update()
 					(int)getParticleSystemCount());
 				s_peak = 0;
 				// Every 10th report, dump the busiest live systems by template name (which effect is which).
-				// GENERALSX_PARTLOG_ALL=1 lowers the threshold to 1 and adds the particle TEXTURE name,
+				// GENERALS42_PARTLOG_ALL=1 lowers the threshold to 1 and adds the particle TEXTURE name,
 				// so we can inventory exactly which sprites are on screen (debug the menu explosions).
-				static const int s_partThresh = getenv("GENERALSX_PARTLOG_ALL") ? 1 : 40;
+				static const int s_partThresh = getenv("GENERALS42_PARTLOG_ALL") ? 1 : 40;
 				if (s_tick % 300 == 0) {
 					for (ParticleSystemListIt dit = m_allParticleSystemList.begin(); dit != m_allParticleSystemList.end(); ++dit) {
 						ParticleSystem* ds = *dit;

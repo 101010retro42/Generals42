@@ -203,8 +203,8 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 
 		// Retro42: identify the dirt-explosion DEBRIS sprites (the "big ugly particles") by
 		// texture name, so effects that target them (end-of-life fade) leave
-		// smoke and fire alone. GENERALSX_PARTFADE_ALL=1 fades every particle instead.
-		static const bool s_fadeAll = getenv("GENERALSX_PARTFADE_ALL") != nullptr;
+		// smoke and fire alone. GENERALS42_PARTFADE_ALL=1 fades every particle instead.
+		static const bool s_fadeAll = getenv("GENERALS42_PARTFADE_ALL") != nullptr;
 		bool debrisSystem = false;
 		{
 			char lname[64];
@@ -253,14 +253,14 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 			// alpha out (quadratic) over the last fraction of life so it's already faint before it
 			// grows/dies — a dissolve, not a pop. Client-visual only (particles aren't part of the
 			// deterministic sim). DEFAULT ON at 0.95 for the dirt debris (play-tested — dissolves
-			// the "clip off"); GENERALSX_PARTFADE=<0..1> overrides, GENERALSX_PARTFADE=0 disables.
-			// Legacy GENERALSX_PARTFADE_FRAMES=<n> still honored (fixed-frame form).
+			// the "clip off"); GENERALS42_PARTFADE=<0..1> overrides, GENERALS42_PARTFADE=0 disables.
+			// Legacy GENERALS42_PARTFADE_FRAMES=<n> still honored (fixed-frame form).
 			{
 				static const float s_fadeFrac = [] {
-					const char* v = getenv("GENERALSX_PARTFADE");
+					const char* v = getenv("GENERALS42_PARTFADE");
 					return v ? (float)atof(v) : 0.95f; }();   // baked default
 				static const int s_fadeFrames = [] {
-					const char* v = getenv("GENERALSX_PARTFADE_FRAMES");
+					const char* v = getenv("GENERALS42_PARTFADE_FRAMES");
 					return v ? atoi(v) : 0; }();
 				Real a = p->getAlpha();
 				float fadeFrames = s_fadeFrac > 0.0f

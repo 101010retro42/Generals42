@@ -63,13 +63,13 @@
 //-----------------------------------------------------------------------------
 GameWindowTransitionsHandler *TheTransitionHandler = nullptr;
 
-// Retro42 @diag 18/07/2026 GENERALSX_MENULOG=1 traces every transition-handler state
+// Retro42 @diag 18/07/2026 GENERALS42_MENULOG=1 traces every transition-handler state
 // change. The shell/menu wedge class (a group that never finishes -> dead menu, stuck dim
 // overlay) is invisible without this: the handler's state is private and the failures are
 // timing-dependent.
 static Bool menulogEnabled()
 {
-	static Bool enabled = getenv("GENERALSX_MENULOG") != nullptr;
+	static Bool enabled = getenv("GENERALS42_MENULOG") != nullptr;
 	return enabled;
 }
 

@@ -916,9 +916,9 @@ void PointGroupClass::Render(RenderInfoClass &rinfo)
 	// independent, so bypassing the depth sort is safe. Gated to the common billboard-quad case; alpha
 	// (smoke) particles and non-billboard/tri modes fall through to the CPU path below unchanged.
 	// Retro42 Vulkan: GPU-instanced additive billboards — accumulated per texture and flushed as a few
-	// instanced draws (DoParticles) instead of one CPU-expanded draw per system. GENERALSX_NOPARTINST=1
+	// instanced draws (DoParticles) instead of one CPU-expanded draw per system. GENERALS42_NOPARTINST=1
 	// reverts to the per-system CPU path for A/B.
-	static const bool s_noPartInst = getenv("GENERALSX_NOPARTINST") != nullptr;
+	static const bool s_noPartInst = getenv("GENERALS42_NOPARTINST") != nullptr;
 	if (!s_noPartInst && Billboard && Get_Flag(TRANSFORM) && PointMode == QUADS && Texture
 	    && Shader.Get_Src_Blend_Func() == ShaderClass::SRCBLEND_ONE
 	    && Shader.Get_Dst_Blend_Func() == ShaderClass::DSTBLEND_ONE)
@@ -972,12 +972,12 @@ void PointGroupClass::Render(RenderInfoClass &rinfo)
 	// having no glDrawElementsBaseVertex, rendered as empty -> invisible particles). The RHI
 	// DrawIndexed emulates base-vertex by shifting the attribute read pointers, so the shared flush
 	// renders correctly and batches same-material transparent particles into a few draws.
-	// GENERALSX_NOSORT forces the old per-system direct-draw fallback if a scene ever regresses.
+	// GENERALS42_NOSORT forces the old per-system direct-draw fallback if a scene ever regresses.
 	bool sort = Billboard &&
 	                  Shader.Get_Dst_Blend_Func() != ShaderClass::DSTBLEND_ZERO &&
 	                  Shader.Get_Alpha_Test() == ShaderClass::ALPHATEST_DISABLE &&
 	                  WW3D::Is_Sorting_Enabled();
-	if (sort && getenv("GENERALSX_NOSORT")) sort = false;
+	if (sort && getenv("GENERALS42_NOSORT")) sort = false;
 
 	IndexBufferClass *indexbuffer;
 	int	verticesperprimitive;/// lorenzen fixed

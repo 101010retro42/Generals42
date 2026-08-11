@@ -119,12 +119,12 @@ int ReplaySimulation::simulateReplaysInThisProcess(const std::vector<AsciiString
 				TheGameLogic->UPDATE();
 				if (TheRecorder->sawCRCMismatch())
 				{
-					// Retro42 GENERALSX_REPLAY_IGNORE_CRC: keep simulating a replay recorded on a
+					// Retro42 GENERALS42_REPLAY_IGNORE_CRC: keep simulating a replay recorded on a
 					// different code state (e.g. an env-gated feature build). Commands still replay
 					// by frame; positions may diverge from the original session, but the divergent
 					// run is exactly "what would the CURRENT build do with these orders" — the
 					// question diagnostic replays usually ask.
-					static const Bool s_ignoreCrc = (getenv("GENERALSX_REPLAY_IGNORE_CRC") != nullptr);
+					static const Bool s_ignoreCrc = (getenv("GENERALS42_REPLAY_IGNORE_CRC") != nullptr);
 					if (!s_ignoreCrc)
 					{
 						numErrors++;

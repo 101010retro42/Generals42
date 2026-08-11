@@ -61,13 +61,13 @@
 const Real CLOSE_ENOUGH = (25.0f);
 
 
-// Retro42 counter-battery instrumentation (GENERALSX_CBLOG=1). Off by default and free when unset.
+// Retro42 counter-battery instrumentation (GENERALS42_CBLOG=1). Off by default and free when unset.
 // The whole chapter turns on one question -- how many times does a guard get told who shelled it and
 // then throw the event away? -- so both halves of that path are traced: the aggressor condition that
 // raises the event, and the exit radius in AIGuardAttackAggressorState that decides its fate.
 static Bool cbLogEnabled()
 {
-	static const Bool s_on = (getenv("GENERALSX_CBLOG") != nullptr && atoi(getenv("GENERALSX_CBLOG")) != 0);
+	static const Bool s_on = (getenv("GENERALS42_CBLOG") != nullptr && atoi(getenv("GENERALS42_CBLOG")) != 0);
 	return s_on;
 }
 
@@ -78,7 +78,7 @@ static Real cbDist2D( const Coord3D* a, const Coord3D* b )
 }
 
 //--------------------------------------------------------------------------------------
-// Retro42 COUNTER-BATTERY. GENERALSX_NOCOUNTERBATTERY=1 restores retail exactly.
+// Retro42 COUNTER-BATTERY. GENERALS42_NOCOUNTERBATTERY=1 restores retail exactly.
 //
 // THE DEFECT. Retail already tells a guard who shot it -- hasAttackedMeAndICanReturnFire below is
 // reached from AI_GUARD_INNER, AI_GUARD_RETURN and AI_GUARD_IDLE, with no radius test and no fog
@@ -109,7 +109,7 @@ static Real cbDist2D( const Coord3D* a, const Coord3D* b )
 // that is exactly the initiative a stance governs. This is the first place a stance means anything
 // inside a guard order, and it is deliberate.
 //
-// ⚠️ AI-owned units read as ENGAGE (Stance::stanceOf, unless GENERALSX_STANCE_AIUNITS=1), so AI
+// ⚠️ AI-owned units read as ENGAGE (Stance::stanceOf, unless GENERALS42_STANCE_AIUNITS=1), so AI
 // guard teams chase. That is the user's explicit call and the largest behaviour change here.
 //
 // ⚠️⚠️ The Nuke Cannon is protected by construction, not by a special case: a deployed static-siege
@@ -120,8 +120,8 @@ static Real cbDist2D( const Coord3D* a, const Coord3D* b )
 //--------------------------------------------------------------------------------------
 static Bool counterBatteryEnabled()
 {
-	static const Bool s_off = (getenv("GENERALSX_NOCOUNTERBATTERY") != nullptr
-														 && atoi(getenv("GENERALSX_NOCOUNTERBATTERY")) != 0);
+	static const Bool s_off = (getenv("GENERALS42_NOCOUNTERBATTERY") != nullptr
+														 && atoi(getenv("GENERALS42_NOCOUNTERBATTERY")) != 0);
 	return !s_off && SmartAI::behaviourChangesApply();
 }
 
@@ -148,8 +148,8 @@ static Bool cbMayLeavePost( const Object* obj )
 /// condition that calls this is evaluated every frame -- including while the idle state sleeps.
 static ObjectID cbFindAreaAggressor( Object* obj, AIGuardMachine* machine )
 {
-	static const Bool s_noAlly = (getenv("GENERALSX_NOCBALLY") != nullptr
-																&& atoi(getenv("GENERALSX_NOCBALLY")) != 0);
+	static const Bool s_noAlly = (getenv("GENERALS42_NOCBALLY") != nullptr
+																&& atoi(getenv("GENERALS42_NOCBALLY")) != 0);
 	static const UnsignedInt CB_RECENT_FRAMES = 60;   // 2s: "it is being shelled NOW", same window as
 																										// the B1 retaliation term in AITargetScoring
 
@@ -414,14 +414,14 @@ private:
 };
 
 //--------------------------------------------------------------------------------------
-// Retro42 settle-facing (GENERALSX_NOGUARDFACE=1 restores retail): after a fight and the drive
+// Retro42 settle-facing (GENERALS42_NOGUARDFACE=1 restores retail): after a fight and the drive
 // back to post, a guarding unit used to keep whatever heading the return left it with — often
 // rear-on to the direction enemies come from. Turn back toward where the last engaged enemy
 // stood at fight start. Turn-in-place units only (same gate as AIFaceState).
 //--------------------------------------------------------------------------------------
 static Bool guardFaceEnabled()
 {
-	static const Bool s_off = (getenv("GENERALSX_NOGUARDFACE") != nullptr && atoi(getenv("GENERALSX_NOGUARDFACE")) != 0);
+	static const Bool s_off = (getenv("GENERALS42_NOGUARDFACE") != nullptr && atoi(getenv("GENERALS42_NOGUARDFACE")) != 0);
 	return !s_off && SmartAI::behaviourChangesApply();
 }
 
@@ -448,7 +448,7 @@ static void guardSettleFacing( Object* owner, AIGuardMachine* machine )
 			ai->setLocomotorGoalNone();
 		return;
 	}
-	static const Bool s_log = (getenv("GENERALSX_AILOG") != nullptr);
+	static const Bool s_log = (getenv("GENERALS42_AILOG") != nullptr);
 	if (s_log)
 		fprintf(stderr, "[AILOG] guardface f%d id=%d turn %.2frad toward (%.0f,%.0f)\n",
 			TheGameLogic->getFrame(), (Int)owner->getID(), relAngle, threat->x, threat->y);
@@ -795,11 +795,11 @@ StateReturnType AIGuardInnerState::onEnter()
 		// Fix is EA's own line from AIGuardOuterState, which is the one state of the three that got
 		// this right. lookForInnerTarget already acquires across the whole area, so without this the
 		// unit acquires a target it is then forbidden to fight.
-		// GENERALSX_NOAREAGUARD=1 reverts (separate from GENERALSX_NOCOUNTERBATTERY: this is guard
+		// GENERALS42_NOAREAGUARD=1 reverts (separate from GENERALS42_NOCOUNTERBATTERY: this is guard
 		// COMBAT, that one is the answer-who-shot-me path, and the play-test should be able to A/B
 		// them independently).
-		static const Bool s_noAreaGuard = (getenv("GENERALSX_NOAREAGUARD") != nullptr
-																			 && atoi(getenv("GENERALSX_NOAREAGUARD")) != 0);
+		static const Bool s_noAreaGuard = (getenv("GENERALS42_NOAREAGUARD") != nullptr
+																			 && atoi(getenv("GENERALS42_NOAREAGUARD")) != 0);
 		Real innerRadius = AIGuardMachine::getStdGuardRange(getMachineOwner());
 		const PolygonTrigger* innerArea = getGuardMachine()->getAreaToGuard();
 		if (!s_noAreaGuard && SmartAI::behaviourChangesApply()
@@ -1286,7 +1286,7 @@ StateReturnType AIGuardAttackAggressorState::onEnter()
 	// with a Gattling Cannon (222 reach) named as the shooter -- a number that can only be the
 	// distance from the map origin.
 	//
-	// Gated with the rest of counter-battery so GENERALSX_NOCOUNTERBATTERY=1 stays an exact revert.
+	// Gated with the rest of counter-battery so GENERALS42_NOCOUNTERBATTERY=1 stays an exact revert.
 	const PolygonTrigger* guardArea = getGuardMachine()->getAreaToGuard();
 	if (counterBatteryEnabled() && guardArea != nullptr && targetToGuard == nullptr)
 	{

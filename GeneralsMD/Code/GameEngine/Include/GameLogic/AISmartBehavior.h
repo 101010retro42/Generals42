@@ -105,7 +105,7 @@ namespace SmartAI
 	// tank shells splash (PrimaryDamageRadius) and scatter vs infantry (ScatterRadiusVsInfantry), so
 	// supporting tanks were shelling their own crusher and they killed each other. Vetoes the
 	// auto-fire gate only; explicit player force-fire is still obeyed. The hold lasts just the crush
-	// moment. GENERALSX_CRUSHGUARD=0 disables; GENERALSX_CRUSHGUARD_MARGIN tunes the danger ring.
+	// moment. GENERALS42_CRUSHGUARD=0 disables; GENERALS42_CRUSHGUARD_MARGIN tunes the danger ring.
 	Bool wouldFireHitFriendlyCrusher( Object* self, Object* victim );
 
 	// Self-harm avoidance for SPLASH weapons (the nuke-cannon / Aurora "don't blow up your
@@ -180,10 +180,10 @@ namespace SmartAI
 												 SmartFeature feature = FEATURE_HARVESTER_FLEE );
 
 	// --- Diagnostics ----------------------------------------------------------------------------
-	// GENERALSX_AILOG: per-decision trace to stderr (zero cost when unset). Use SMARTAI_LOG(...).
+	// GENERALS42_AILOG: per-decision trace to stderr (zero cost when unset). Use SMARTAI_LOG(...).
 	Bool logEnabled();
 
-	// GENERALSX_ACQLOG: acquisition-path census, a research probe for the counter-battery / AI-range work.
+	// GENERALS42_ACQLOG: acquisition-path census, a research probe for the counter-battery / AI-range work.
 	// Every path that hands a unit a target logs one line, so "which route does AI combat actually
 	// take" is a count rather than a guess. It matters because the vision x GuardOuterModifier radius
 	// limits only the mood/attack-move/guard/turret scans — hunt, attack-area and squad attack all
@@ -192,11 +192,11 @@ namespace SmartAI
 
 }  // namespace SmartAI
 
-// Lightweight logging macro — evaluates args only when GENERALSX_AILOG is set.
+// Lightweight logging macro — evaluates args only when GENERALS42_AILOG is set.
 #define SMARTAI_LOG(...) do { if (SmartAI::logEnabled()) { fprintf(stderr, "[AILOG] " __VA_ARGS__); } } while(0)
 
 // Same shape, separate switch: the acquisition census is a whole-skirmish count and would drown
-// GENERALSX_AILOG.
+// GENERALS42_AILOG.
 #define ACQ_LOG(...) do { if (SmartAI::acqLogEnabled()) { fprintf(stderr, "[ACQ] " __VA_ARGS__); } } while(0)
 
 #endif // _AI_SMART_BEHAVIOR_H_

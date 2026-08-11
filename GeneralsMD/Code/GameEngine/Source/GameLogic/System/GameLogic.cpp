@@ -672,10 +672,10 @@ static void placeNetworkBuildingsForPlayer(Int slotNum, const GameSlot *pSlot, P
 // ------------------------------------------------------------------------------------------------
 LoadScreen *GameLogic::getLoadScreen( Bool loadingSaveGame )
 {
-	// Retro42: when auto-loading a save for testing (GENERALSX_LOADSAVE), skip the load screen / its
+	// Retro42: when auto-loading a save for testing (GENERALS42_LOADSAVE), skip the load screen / its
 	// movie entirely so we drop straight into gameplay with nothing rendering on top. Callers null-check
 	// m_loadScreen, so returning null here is safe.
-	if (getenv("GENERALSX_LOADSAVE") != nullptr)
+	if (getenv("GENERALS42_LOADSAVE") != nullptr)
 		return nullptr;
 
 	switch (m_gameMode)
@@ -1191,7 +1191,7 @@ void GameLogic::setGameMode( GameMode mode )
 // ------------------------------------------------------------------------------------------------
 void GameLogic::startNewGame( Bool loadingSaveGame )
 {
-	// Retro42 smart-target: purely diagnostic. When GENERALSX_TGTTABLE is set this builds the
+	// Retro42 smart-target: purely diagnostic. When GENERALS42_TGTTABLE is set this builds the
 	// per-template target-profile table early and writes the CSVs; unset, it returns immediately and
 	// the table is built lazily on the scorer's first getProfile() call instead. Reading the dump
 	// before trusting the scorer caught three real data bugs.
@@ -2342,7 +2342,7 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 		// hitch). Tick the pacer each iteration so the ratio reflects the loop's real ~30Hz cadence
 		// and the fade plays at its authored speed. Bounded as a safety net: a wedged transition
 		// must degrade to a skipped fade, never a permanently dimmed, dead shell.
-		const Bool menulog = getenv("GENERALSX_MENULOG") != nullptr;
+		const Bool menulog = getenv("GENERALS42_MENULOG") != nullptr;
 		Int fadeIters = 0;
 		TheTransitionHandler->setGroup("FadeWholeScreen");
 		while(!TheTransitionHandler->isFinished() && fadeIters < 300)
@@ -4130,22 +4130,22 @@ void GameLogic::update()
 	TheLocomotorStore->UPDATE();
 	TheVictoryConditions->UPDATE();
 
-	// Retro42 bench (GENERALSX_AISCENARIO): spawn unit groups mid-game, issue a group move order,
+	// Retro42 bench (GENERALS42_AISCENARIO): spawn unit groups mid-game, issue a group move order,
 	// and report arrival — the pathing/micro benchmark for the AI plan (M0/M3). One [SCENARIO-DONE]
 	// line = frames-to-arrive + stuck-unit-frames + arrival spread. Zero cost when unset.
 	// Spec: "atframe=<N>;spawn=<playerIdx>,<Template>,<count>,<x>,<y>[,<spacing>];...;
 	//        order=<playerIdx>,<x>,<y>;radius=<R>[;gate=<x1>,<y1>,<x2>,<y2>]"
 	// gate= defines a chokepoint segment; every tracked-unit crossing logs [SCENARIO-GATE] and
 	// the run ends with [SCENARIO-GATE-DONE] (crossing spread/lanes/flow — the drain-shape metric).
-	// GENERALSX_PASSDUMP=x1,y1,x2,y2 additionally prints the static pathfind grid at order time.
+	// GENERALS42_PASSDUMP=x1,y1,x2,y2 additionally prints the static pathfind grid at order time.
 	// Units spawn in a square grid around (x,y); the order sends EVERY unit this hook spawned for
 	// that player to the goal via aiMoveToPosition (CMD_FROM_AI).
-	// Retro42 diag (GENERALSX_KILLTECH=<frame>[,<templateSubstr>]): at the given logic frame, kill
+	// Retro42 diag (GENERALS42_KILLTECH=<frame>[,<templateSubstr>]): at the given logic frame, kill
 	// every object whose template name contains the substring (default "OilDerrick"), then trace its
 	// body damage state + drawable condition flags for a while. Headless repro for the
 	// "destroyed tech building keeps its intact model" bug. Zero cost when unset.
 	{
-		static const char* s_killSpec = getenv("GENERALSX_KILLTECH");
+		static const char* s_killSpec = getenv("GENERALS42_KILLTECH");
 		if (s_killSpec != nullptr)
 		{
 			static Int s_killFrame = atoi(s_killSpec);
@@ -4193,7 +4193,7 @@ void GameLogic::update()
 	}
 
 	{
-		static const char* s_scenarioSpec = getenv("GENERALSX_AISCENARIO");
+		static const char* s_scenarioSpec = getenv("GENERALS42_AISCENARIO");
 		static Int s_scenarioPhase = s_scenarioSpec ? 0 : -1; // -1 off, 0 waiting, 1 polling, 2 done
 		if (s_scenarioPhase == 0 || s_scenarioPhase == 1)
 		{
@@ -4356,7 +4356,7 @@ void GameLogic::update()
 							// patrol=<grpIdx>[+<grpIdx2>],<x1>,<y1>,<x2>,<y2>[,...] — GeneralsX patrol bench:
 							// the group attack-follows the point LOOP (groupAttackFollowPath, loop=true),
 							// engaging within the guard radius. A patrol never "arrives", so pair with
-							// GENERALSX_SCENARIO_KEEPRUNNING=1 + GENERALSX_TRACKPLAYER to watch the circuit.
+							// GENERALS42_SCENARIO_KEEPRUNNING=1 + GENERALS42_TRACKPLAYER to watch the circuit.
 							char* tok = strtok(val, ",");
 							Int grp = tok ? atoi(tok) : -1;
 							Int grp2 = -1;
@@ -4395,7 +4395,7 @@ void GameLogic::update()
 						else if (strcmp(buf, "stance") == 0)
 						{
 							// stance=<grpIdx>,<rung>  (0 Engage, 1 Hold, 2 Avoid) — per-GROUP, unlike the
-							// GENERALSX_STANCE_ALL test hook which is global and so cannot give the two
+							// GENERALS42_STANCE_ALL test hook which is global and so cannot give the two
 							// sides different stances. Exercises the real per-object setter.
 							char* tok = strtok(val, ",");
 							Int grp = tok ? atoi(tok) : -1;
@@ -4435,7 +4435,7 @@ void GameLogic::update()
 						{
 							// grab=<playerIdx>,<cx>,<cy>,<radius> — adopt a player's EXISTING mobile
 							// ground units within radius of (cx,cy) as a spawn group (for ordering
-							// armies inside loaded saves, GENERALSX_LOADSAVE).
+							// armies inside loaded saves, GENERALS42_LOADSAVE).
 							char* tok = strtok(val, ",");
 							Int playerIdx = tok ? atoi(tok) : -1;
 							tok = strtok(nullptr, ",");
@@ -4612,7 +4612,7 @@ void GameLogic::update()
 				}
 
 				// Retro42 patrol bench: issue the looping attack-follow orders. Patrol members are
-				// NOT arrival-tracked (a loop never arrives) — watch them via GENERALSX_TRACKPLAYER.
+				// NOT arrival-tracked (a loop never arrives) — watch them via GENERALS42_TRACKPLAYER.
 				for (size_t o = 0; o < patrolGroup.size(); ++o)
 				{
 					AIGroupPtr patrolAIGroup = TheAI->createGroup();
@@ -4710,15 +4710,15 @@ void GameLogic::update()
 				}
 				// Retro42: aim the camera at the spawned army so an OFFSCREEN render benchmark actually
 				// SEES the units (the skinning scale sweep). Opt-in so it never perturbs sim-only benches.
-				if (getenv("GENERALSX_SCN_CAM") && TheTacticalView) TheTacticalView->lookAt(&s_spawnCenter);
+				if (getenv("GENERALS42_SCN_CAM") && TheTacticalView) TheTacticalView->lookAt(&s_spawnCenter);
 				fprintf(stderr, "[SCENARIO] spec=%s\n", s_scenarioSpec);
 				fprintf(stderr, "[SCENARIO] f%d ordered %d units (%d orders) radius=%.0f\n",
 					m_frame, ordered, (Int)orderGroup.size(), s_radius);
-				// passability dump (repro-gap H6 discriminator): GENERALSX_PASSDUMP=x1,y1,x2,y2
+				// passability dump (repro-gap H6 discriminator): GENERALS42_PASSDUMP=x1,y1,x2,y2
 				// prints the pathfind grid for that world rect as seen by the FIRST tracked unit's
 				// locomotor ('.'=valid move cell, '#'=obstacle, '^'=cliff, '~'=water, 'r'=rubble,
 				// 'X'=other-invalid). Rows top-down = decreasing y; one leading column label per row.
-				const char* pdSpec = getenv("GENERALSX_PASSDUMP");
+				const char* pdSpec = getenv("GENERALS42_PASSDUMP");
 				Object* pdProbe = s_orderedUnits.empty() ? nullptr : findObjectByID(s_orderedUnits[0]);
 				if (pdSpec && pdProbe && pdProbe->getAI())
 				{
@@ -5048,7 +5048,7 @@ void GameLogic::update()
 					// bench run: the result is out — don't simulate the rest of the host AI match
 					// (it used to burn up to the full harness timeout per run). _exit skips the
 					// teardown path deliberately (same rationale as the AIMATCH result exit).
-					if (getenv("GENERALSX_SCENARIO_KEEPRUNNING") == nullptr)
+					if (getenv("GENERALS42_SCENARIO_KEEPRUNNING") == nullptr)
 					{
 						fflush(stderr);
 						fflush(stdout);
@@ -5059,12 +5059,12 @@ void GameLogic::update()
 		}
 	}
 
-	// Retro42 bench (GENERALSX_SAVEAT=<frame>[:<leafname.sav>]): write a save game at a chosen
-	// frame, headlessly. The pair to GENERALSX_LOADSAVE, and the only way to test that something
+	// Retro42 bench (GENERALS42_SAVEAT=<frame>[:<leafname.sav>]): write a save game at a chosen
+	// frame, headlessly. The pair to GENERALS42_LOADSAVE, and the only way to test that something
 	// actually SURVIVES a save/load round trip -- loading a pre-existing save only ever exercises the
 	// backward-compatibility path, never the write side of a new xfer field.
 	{
-		static const char* s_saveSpec = getenv("GENERALSX_SAVEAT");
+		static const char* s_saveSpec = getenv("GENERALS42_SAVEAT");
 		static Bool s_saved = FALSE;
 		if (s_saveSpec != nullptr && !s_saved && isInGame() && !isInShellGame() &&
 				(Int)m_frame >= atoi(s_saveSpec))
@@ -5081,11 +5081,11 @@ void GameLogic::update()
 		}
 	}
 
-	// Retro42 diag (GENERALSX_TRACKPLAYER=<idx>[:interval]): per-unit movement trace for one
-	// player's mobile units — pairs with GENERALSX_CMDLOG during headless replay analysis to see
+	// Retro42 diag (GENERALS42_TRACKPLAYER=<idx>[:interval]): per-unit movement trace for one
+	// player's mobile units — pairs with GENERALS42_CMDLOG during headless replay analysis to see
 	// how ordered units respond to commands. Zero cost when unset.
 	{
-		static const char* s_trackSpec = getenv("GENERALSX_TRACKPLAYER");
+		static const char* s_trackSpec = getenv("GENERALS42_TRACKPLAYER");
 		if (s_trackSpec != nullptr)
 		{
 			// "all" (or a negative index) tracks every player -- needed by the stance bench, which has
@@ -5127,11 +5127,11 @@ void GameLogic::update()
 		}
 	}
 
-	// Retro42 diag (GENERALSX_AISTATS=<N>): dump per-AI-player economy/army aggregates every N
+	// Retro42 diag (GENERALS42_AISTATS=<N>): dump per-AI-player economy/army aggregates every N
 	// logic frames, for scripted AI-vs-AI benchmark runs (the aibench entry in GameEngine.cpp).
 	// Zero cost when unset.
 	{
-		static const Int s_aiStatsInterval = getenv("GENERALSX_AISTATS") ? atoi(getenv("GENERALSX_AISTATS")) : 0;
+		static const Int s_aiStatsInterval = getenv("GENERALS42_AISTATS") ? atoi(getenv("GENERALS42_AISTATS")) : 0;
 		if (s_aiStatsInterval > 0 && m_frame > 0 && (m_frame % s_aiStatsInterval) == 0)
 		{
 			for (Int pi = 0; pi < ThePlayerList->getPlayerCount(); ++pi)

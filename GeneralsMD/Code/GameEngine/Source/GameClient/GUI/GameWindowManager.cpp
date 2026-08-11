@@ -1113,11 +1113,11 @@ WinInputReturnCode GameWindowManager::winProcessMouseEvent( GameWindowMessage ms
 //					toolTipWindow = toolTipWindow->winGetParent();
 				if( toolTipWindow )
 				{
-					// Retro42 @diag 08/08/2026 GENERALSX_TIPLOG: names the window the tooltip is being
+					// Retro42 @diag 08/08/2026 GENERALS42_TIPLOG: names the window the tooltip is being
 					// asked from, once per change of window. "No tooltip appears" is either the wrong
 					// window winning the hit test or that window having neither callback nor text.
 					{
-						static const Bool s_tiplog = getenv("GENERALSX_TIPLOG") != nullptr;
+						static const Bool s_tiplog = getenv("GENERALS42_TIPLOG") != nullptr;
 						static const GameWindow *s_last = nullptr;
 						if (s_tiplog && toolTipWindow != s_last)
 						{

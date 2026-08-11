@@ -61,7 +61,7 @@ void BuildFragSpec(const Rhi::PipelineDesc& desc, SpecValues& out);   // ff_s<N>
 // One-line canonical key listing EXACTLY the PipelineDesc fields the mapping reads. Two descs with
 // the same key select the same modules and spec values; everything else in the desc (blend, depth,
 // stencil, cull, fill, bias, masks) is pipeline state that never reaches the shaders. Used by the
-// shader-variant census (GENERALSX_SHADERLOG=1) and as the golden fixture key.
+// shader-variant census (GENERALS42_SHADERLOG=1) and as the golden fixture key.
 std::string DescribeVariant(const Rhi::PipelineDesc& desc);
 
 } // namespace RhiFF

@@ -25,9 +25,9 @@ FLATPAK_REPO_DIR="${PROJECT_ROOT}/build/flatpak-repo"
 FLATPAK_STATE_DIR="${PROJECT_ROOT}/.flatpak-builder"
 RUNTIME_REPO_URL="${RUNTIME_REPO_URL:-https://flathub.org/repo/flathub.flatpakrepo}"
 # GeneralsX @build GitHubCopilot 13/04/2026 Optional hard purge for troubleshooting (drops flatpak-builder cache + workdirs).
-GENERALSX_FLATPAK_PURGE_CACHE="${GENERALSX_FLATPAK_PURGE_CACHE:-0}"
+GENERALS42_FLATPAK_PURGE_CACHE="${GENERALS42_FLATPAK_PURGE_CACHE:-0}"
 # GeneralsX @build GitHubCopilot 14/04/2026 Enable flatpak-builder ccache by default for cross-session object reuse.
-GENERALSX_FLATPAK_USE_CCACHE="${GENERALSX_FLATPAK_USE_CCACHE:-1}"
+GENERALS42_FLATPAK_USE_CCACHE="${GENERALS42_FLATPAK_USE_CCACHE:-1}"
 
 case "${GAME}" in
     GeneralsMD)
@@ -75,8 +75,8 @@ if ! flatpak --user info org.freedesktop.Platform//25.08 >/dev/null 2>&1 || \
     flatpak --user install -y flathub org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08
 fi
 
-if [[ "${GENERALSX_FLATPAK_PURGE_CACHE}" == "1" ]]; then
-    echo "[$(ts)] Full purge requested (GENERALSX_FLATPAK_PURGE_CACHE=1): removing Flatpak build dirs and local flatpak-builder cache..."
+if [[ "${GENERALS42_FLATPAK_PURGE_CACHE}" == "1" ]]; then
+    echo "[$(ts)] Full purge requested (GENERALS42_FLATPAK_PURGE_CACHE=1): removing Flatpak build dirs and local flatpak-builder cache..."
     rm -rf "${FLATPAK_BUILD_DIR}" "${FLATPAK_REPO_DIR}"
     rm -rf "${FLATPAK_STATE_DIR}"
 fi
@@ -103,15 +103,15 @@ else
     rm -f "${PROJECT_ROOT}/.git-override.cmake"
 fi
 
-if [[ "${GENERALSX_FLATPAK_USE_CCACHE}" == "1" ]]; then
+if [[ "${GENERALS42_FLATPAK_USE_CCACHE}" == "1" ]]; then
     BUILDER_ARGS+=(--ccache)
-    echo "[$(ts)] flatpak-builder ccache enabled (GENERALSX_FLATPAK_USE_CCACHE=1)."
+    echo "[$(ts)] flatpak-builder ccache enabled (GENERALS42_FLATPAK_USE_CCACHE=1)."
 else
-    echo "[$(ts)] flatpak-builder ccache disabled (GENERALSX_FLATPAK_USE_CCACHE=0)."
+    echo "[$(ts)] flatpak-builder ccache disabled (GENERALS42_FLATPAK_USE_CCACHE=0)."
 fi
 
 echo "Using flatpak-builder state/cache dir: ${FLATPAK_STATE_DIR}"
-echo "Set GENERALSX_FLATPAK_PURGE_CACHE=1 for full purge."
+echo "Set GENERALS42_FLATPAK_PURGE_CACHE=1 for full purge."
 echo "Note: flatpak-builder can stay quiet for a while during finalization/export."
 echo "Do not interrupt after the last module command unless an explicit error is shown."
 

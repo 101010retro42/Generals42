@@ -3779,12 +3779,12 @@ void Player::applyBattlePlanBonusesForPlayerObjects( const BattlePlanBonusesData
 // superweapon exploit (the "SCUD Bug", which stuffed a unit + an unbuilt superweapon into one
 // group and force-fired it off-cooldown) at its source, and keeps the multi-building command
 // context coherent. Returns TRUE when the enforcement is OFF (stock retail behavior), which is
-// the case when GENERALSX_NOMULTIBUILDING is set — that env var disables the whole
+// the case when GENERALS42_NOMULTIBUILDING is set — that env var disables the whole
 // building-multiselect feature set.
 //-------------------------------------------------------------------------------------------------
 static Bool controlGroupMixingAllowed()
 {
-	static const Bool s_allow = (getenv("GENERALSX_NOMULTIBUILDING") != nullptr);
+	static const Bool s_allow = (getenv("GENERALS42_NOMULTIBUILDING") != nullptr);
 	return s_allow;
 }
 

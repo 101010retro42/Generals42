@@ -286,7 +286,7 @@ static Bool tryLoadBigFiles(TBigFileSystem* fileSystem, const AsciiString& direc
 	if (loaded) {
 		// Always announce successful mounts: a silently missing asset root (e.g. base-Generals
 		// archives) degrades gracefully in-game and is otherwise near-impossible to diagnose.
-		if (getenv("GENERALSX_FSLOG")) fprintf(stderr, "[ASSET_ROOT] Loaded BIG files from '%s' (%s)\n", directory.str(), sourceTag);
+		if (getenv("GENERALS42_FSLOG")) fprintf(stderr, "[ASSET_ROOT] Loaded BIG files from '%s' (%s)\n", directory.str(), sourceTag);
 	}
 
 	return loaded;
@@ -332,15 +332,15 @@ static Bool loadPrimaryGameAssets(TBigFileSystem* fileSystem, AsciiString* loade
 #endif
 	AsciiString sanitizedPrimaryEnvPath;
 	if (sanitizeConfiguredPath(primaryEnvValue, sanitizedPrimaryEnvPath)) {
-		if (getenv("GENERALSX_FSLOG")) fprintf(stderr, "[ASSET_ROOT] Trying env %s='%s'\n", primaryEnvName, sanitizedPrimaryEnvPath.str());
+		if (getenv("GENERALS42_FSLOG")) fprintf(stderr, "[ASSET_ROOT] Trying env %s='%s'\n", primaryEnvName, sanitizedPrimaryEnvPath.str());
 		if (tryLoadBigFiles(fileSystem, sanitizedPrimaryEnvPath, "env")) {
-			if (getenv("GENERALSX_FSLOG")) fprintf(stderr, "[ASSET_ROOT] Selected source=env path='%s'\n", sanitizedPrimaryEnvPath.str());
+			if (getenv("GENERALS42_FSLOG")) fprintf(stderr, "[ASSET_ROOT] Selected source=env path='%s'\n", sanitizedPrimaryEnvPath.str());
 			if (loadedDirectory != nullptr) {
 				*loadedDirectory = sanitizedPrimaryEnvPath;
 			}
 			return TRUE;
 		}
-		if (getenv("GENERALSX_FSLOG")) fprintf(stderr, "[ASSET_ROOT] Env path '%s' did not provide BIG files\n", sanitizedPrimaryEnvPath.str());
+		if (getenv("GENERALS42_FSLOG")) fprintf(stderr, "[ASSET_ROOT] Env path '%s' did not provide BIG files\n", sanitizedPrimaryEnvPath.str());
 	}
 
 	// Backward compatibility with previous env naming.
@@ -348,7 +348,7 @@ static Bool loadPrimaryGameAssets(TBigFileSystem* fileSystem, AsciiString* loade
 	AsciiString sanitizedCompatibilityEnvPath;
 	if (sanitizeConfiguredPath(compatibilityEnvValue, sanitizedCompatibilityEnvPath)) {
 		if (tryLoadBigFiles(fileSystem, sanitizedCompatibilityEnvPath, "env-compat")) {
-			if (getenv("GENERALSX_FSLOG")) fprintf(stderr, "[ASSET_ROOT] Selected source=env-compat path='%s'\n", sanitizedCompatibilityEnvPath.str());
+			if (getenv("GENERALS42_FSLOG")) fprintf(stderr, "[ASSET_ROOT] Selected source=env-compat path='%s'\n", sanitizedCompatibilityEnvPath.str());
 			if (loadedDirectory != nullptr) {
 				*loadedDirectory = sanitizedCompatibilityEnvPath;
 			}
@@ -372,9 +372,9 @@ static Bool loadPrimaryGameAssets(TBigFileSystem* fileSystem, AsciiString* loade
 
 	AsciiString iniPath;
 	if (tryResolveFromIni(exeDirectory, kPrimaryAssetIniKey, iniPath)) {
-		if (getenv("GENERALSX_FSLOG")) fprintf(stderr, "[ASSET_ROOT] Trying ini [Paths]%s='%s'\n", kPrimaryAssetIniKey, iniPath.str());
+		if (getenv("GENERALS42_FSLOG")) fprintf(stderr, "[ASSET_ROOT] Trying ini [Paths]%s='%s'\n", kPrimaryAssetIniKey, iniPath.str());
 		if (tryLoadBigFiles(fileSystem, iniPath, "ini")) {
-			if (getenv("GENERALSX_FSLOG")) fprintf(stderr, "[ASSET_ROOT] Selected source=ini path='%s'\n", iniPath.str());
+			if (getenv("GENERALS42_FSLOG")) fprintf(stderr, "[ASSET_ROOT] Selected source=ini path='%s'\n", iniPath.str());
 			if (loadedDirectory != nullptr) {
 				*loadedDirectory = iniPath;
 			}
@@ -385,7 +385,7 @@ static Bool loadPrimaryGameAssets(TBigFileSystem* fileSystem, AsciiString* loade
 	AsciiString defaultPath;
 	if (GetStringFromRegistry("", "InstallPath", defaultPath)) {
 		if (tryLoadBigFiles(fileSystem, defaultPath, "default-registry")) {
-			if (getenv("GENERALSX_FSLOG")) fprintf(stderr, "[ASSET_ROOT] Selected source=default path='%s'\n", defaultPath.str());
+			if (getenv("GENERALS42_FSLOG")) fprintf(stderr, "[ASSET_ROOT] Selected source=default path='%s'\n", defaultPath.str());
 			if (loadedDirectory != nullptr) {
 				*loadedDirectory = defaultPath;
 			}
@@ -414,7 +414,7 @@ static Bool loadPrimaryGameAssets(TBigFileSystem* fileSystem, AsciiString* loade
 
 	DEBUG_LOG(("StdBIGFileSystem::init - trying current working directory as last-resort assets path"));
 	if (fileSystem->loadBigFilesFromDirectory("", "*.big")) {
-		if (getenv("GENERALSX_FSLOG")) fprintf(stderr, "[ASSET_ROOT] Selected source=current-working-directory\n");
+		if (getenv("GENERALS42_FSLOG")) fprintf(stderr, "[ASSET_ROOT] Selected source=current-working-directory\n");
 		if (loadedDirectory != nullptr) {
 			*loadedDirectory = AsciiString::TheEmptyString;
 		}
@@ -487,7 +487,7 @@ static void loadBaseGeneralsAssetsForZH(TBigFileSystem* fileSystem, const AsciiS
 		AsciiString dataSiblingGenerals = zhAssetDirectory;
 		dataSiblingGenerals.concat("/Data/../ZH_Generals");
 		if (tryLoadBigFiles(fileSystem, dataSiblingGenerals, "default-data-symlink-zh-generals")) {
-			if (getenv("GENERALSX_FSLOG")) fprintf(stderr, "[ASSET_ROOT] Base Generals assets loaded via Data symlink: '%s'\n", dataSiblingGenerals.str());
+			if (getenv("GENERALS42_FSLOG")) fprintf(stderr, "[ASSET_ROOT] Base Generals assets loaded via Data symlink: '%s'\n", dataSiblingGenerals.str());
 			return;
 		}
 

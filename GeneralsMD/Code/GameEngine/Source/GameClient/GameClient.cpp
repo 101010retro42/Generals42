@@ -546,8 +546,8 @@ void GameClient::update()
 
 
 
-		// Retro42 diag (GENERALSX_MENULOG=1)
-		if (getenv("GENERALSX_MENULOG"))
+		// Retro42 diag (GENERALS42_MENULOG=1)
+		if (getenv("GENERALS42_MENULOG"))
 			fprintf(stderr, "[MENULOG] intro movies done -> showShellMap + showShell (frame %d)\n", getFrame());
 		TheShell->showShellMap(TRUE);
 		TheShell->showShell();

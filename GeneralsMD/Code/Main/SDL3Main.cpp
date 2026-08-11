@@ -297,7 +297,7 @@ int main(int argc, char* argv[])
 		CommandLine::parseCommandLineForStartup();
 
 		// Retro42: Vulkan-only. The engine always runs the native Vulkan RHI backend; the old
-		// GENERALSX_RHI_BACKEND gles3/dxvk selection was retired along with those backends.
+		// GENERALS42_RHI_BACKEND gles3/dxvk selection was retired along with those backends.
 
 		// GeneralsX @bugfix Copilot 17/05/2026 Skip SDL3 window bootstrap for CLI/headless replay execution.
 		const bool isHeadlessMode = (TheGlobalData != nullptr && TheGlobalData->m_headless);
@@ -341,9 +341,9 @@ int main(int argc, char* argv[])
 		{
 			const SDL_DisplayMode* dm = SDL_GetCurrentDisplayMode(SDL_GetPrimaryDisplay());
 			if (dm && dm->w > 0 && dm->h > 0) { winW = dm->w; winH = dm->h; }
-			// GENERALSX_WINDOW=WxH: force the window/swapchain size. Needed for HEADLESS captures
+			// GENERALS42_WINDOW=WxH: force the window/swapchain size. Needed for HEADLESS captures
 			// (SDL_VIDEODRIVER=offscreen reports a 1024x768 display) to match the on-screen 2880x1920.
-			if (const char* ws = getenv("GENERALSX_WINDOW")) {
+			if (const char* ws = getenv("GENERALS42_WINDOW")) {
 				int w = 0, h = 0;
 				if (sscanf(ws, "%dx%d", &w, &h) == 2 && w > 0 && h > 0) { winW = w; winH = h; }
 			}
@@ -400,8 +400,8 @@ int main(int argc, char* argv[])
 	// teardown dereferences state already freed during game shutdown, and it reproduces on every
 	// clean exit (players see the game "crash" whenever they leave a skirmish). Since we _exit()
 	// below, the OS reclaims the window, GPU resources and all memory anyway — same rationale as
-	// the _exit() global-dtor skip. GENERALSX_SDL_QUIT=1 restores the call for debugging.
-	if (getenv("GENERALSX_SDL_QUIT") != nullptr)
+	// the _exit() global-dtor skip. GENERALS42_SDL_QUIT=1 restores the call for debugging.
+	if (getenv("GENERALS42_SDL_QUIT") != nullptr)
 		SDL_Quit();
 
 	// GeneralsX @bugfix BenderAI 14/02/2026 Cleanup Version singleton

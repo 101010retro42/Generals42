@@ -486,7 +486,7 @@ CBCommandStatus ControlBar::processCommandUI( GameWindow *control,
 			{
 				msg->appendBooleanArgument( TRUE );
 
-				static const Bool s_uiLog = (getenv("GENERALSX_UILOG") != nullptr);
+				static const Bool s_uiLog = (getenv("GENERALS42_UILOG") != nullptr);
 				if (s_uiLog)
 					fprintf(stderr, "[UILOG] repeat-queue click template=%s id=%d\n",
 						whatToBuild->getName().str(), (Int)productionID);

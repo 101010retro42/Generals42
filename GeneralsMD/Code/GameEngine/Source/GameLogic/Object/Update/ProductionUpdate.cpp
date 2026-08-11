@@ -650,7 +650,7 @@ void ProductionUpdate::attemptToFundWaitingEntries()
 		production->m_exitDoor = exitDoor;
 		production->m_paid = TRUE;
 
-		static const Bool s_buildLog = (getenv("GENERALSX_BUILDLOG") != nullptr);
+		static const Bool s_buildLog = (getenv("GENERALS42_BUILDLOG") != nullptr);
 		if (s_buildLog)
 		{
 			fprintf(stderr, "[BUILDLOG] f%d REPEAT funded %s id=%d\n",
@@ -863,10 +863,10 @@ UpdateSleepTime ProductionUpdate::update()
 																	INT_TO_REAL( totalProductionFrames ) *
 																	100.0f;
 
-	// Retro42 diag (GENERALSX_BUILDLOG=1): trace unit/upgrade production per logic frame to
+	// Retro42 diag (GENERALS42_BUILDLOG=1): trace unit/upgrade production per logic frame to
 	// verify wall-clock production times are unchanged by the render/logic frame rate decoupling.
 	{
-		static const Bool s_buildLog = (getenv("GENERALSX_BUILDLOG") != nullptr);
+		static const Bool s_buildLog = (getenv("GENERALS42_BUILDLOG") != nullptr);
 		if (s_buildLog)
 		{
 			fprintf(stderr, "[BUILDLOG] f%d PROD %s pct=%.2f totalFrames=%d\n",
@@ -1038,7 +1038,7 @@ UpdateSleepTime ProductionUpdate::update()
 					{
 						queueRepeatEntry( repeatType );
 
-						static const Bool s_buildLog = (getenv("GENERALSX_BUILDLOG") != nullptr);
+						static const Bool s_buildLog = (getenv("GENERALS42_BUILDLOG") != nullptr);
 						if (s_buildLog)
 						{
 							fprintf(stderr, "[BUILDLOG] f%d REPEAT requeued %s\n",

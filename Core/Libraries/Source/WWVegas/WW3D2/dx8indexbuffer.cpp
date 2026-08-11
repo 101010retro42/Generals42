@@ -470,8 +470,8 @@ void DynamicIBAccessClass::Allocate_DX8_Dynamic_Buffer()
 	// Retro42: try the per-frame ARENA first (write-once, bind-direct, no per-draw snapshot copy);
 	// fall through to the legacy shared wrap ring on overflow / unsupported backend.
 	{
-		// Arena default-ON (GENERALSX_NOARENA=1 to disable) — see the VB side; re-Map corruption fixed.
-		static const bool s_noArena = getenv("GENERALSX_NOARENA") != nullptr;
+		// Arena default-ON (GENERALS42_NOARENA=1 to disable) — see the VB side; re-Map corruption fixed.
+		static const bool s_noArena = getenv("GENERALS42_NOARENA") != nullptr;
 		auto* dev = DX8Wrapper::Peek_RHI_Device();
 		unsigned aoff = (dev && !s_noArena) ? dev->AllocDynamicIB(IndexCount) : 0xFFFFFFFFu;
 		if (aoff != 0xFFFFFFFFu) {

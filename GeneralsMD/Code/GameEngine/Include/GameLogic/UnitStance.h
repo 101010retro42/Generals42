@@ -62,7 +62,7 @@
 **	move into idle, the matrix is entangled with AI_VISIONFACTOR_MOOD, and WorldBuilder does index
 **	arithmetic on AttitudeType. Player stances are their own layer with explicit gates.
 **
-**	GENERALSX_NOSTANCES=1 disables the whole layer (every gate answers "yes", every unit reads as
+**	GENERALS42_NOSTANCES=1 disables the whole layer (every gate answers "yes", every unit reads as
 **	Engage) and restores exact retail behaviour.
 */
 #pragma once
@@ -101,7 +101,7 @@ enum StanceMovePolicy CPP_11(: Int)
 namespace Stance
 {
 
-	/// FALSE when GENERALSX_NOSTANCES=1 — the whole layer is inert and every gate below passes.
+	/// FALSE when GENERALS42_NOSTANCES=1 — the whole layer is inert and every gate below passes.
 	Bool isEnabled();
 
 	const char* name( UnitStance s );

@@ -984,10 +984,10 @@ void MainMenuUpdate( WindowLayout *layout, void *userData )
 			initialGadgetDelay--;
 	}
 
-	// Retro42 @diag 18/07/2026 GENERALSX_MENULOG: periodic menu-health line. A dead menu
+	// Retro42 @diag 18/07/2026 GENERALS42_MENULOG: periodic menu-health line. A dead menu
 	// is always "some transition never finished"; this shows which one, live.
 	{
-		static const Bool s_menulog = getenv("GENERALSX_MENULOG") != nullptr;
+		static const Bool s_menulog = getenv("GENERALS42_MENULOG") != nullptr;
 		static Int s_tick = 0;
 		if (s_menulog && (++s_tick % 120) == 0)
 			fprintf(stderr, "[MENULOG] mmUpdate grp=%s finished=%d dontAllow=%d shuttingDown=%d justEntered=%d\n",

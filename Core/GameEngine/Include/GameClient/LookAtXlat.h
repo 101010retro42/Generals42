@@ -83,7 +83,7 @@ private:
 	ViewLocation m_viewLocation[ MAX_VIEW_LOCS ];
 	ScrollType m_scrollType;
 	ScreenEdgeScrollMode m_screenEdgeScrollMode;
-	Bool m_mmbPitchDragEnabled;			// MMB drag also pitches (menu-persisted; GENERALSX_MMBPITCH overrides)
+	Bool m_mmbPitchDragEnabled;			// MMB drag also pitches (menu-persisted; GENERALS42_MMBPITCH overrides)
 	UnsignedInt m_lastMouseMoveTimeMsec;				// real-time in milliseconds when mouse last moved
 
 	void setScrolling( ScrollType scrollType );

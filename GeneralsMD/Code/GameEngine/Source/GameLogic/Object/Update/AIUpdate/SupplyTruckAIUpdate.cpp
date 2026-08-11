@@ -101,7 +101,7 @@ UpdateSleepTime SupplyTruckAIUpdate::update()
 {
 	// Retro42 smart-harvester flee: if this harvester is in real danger and on autopilot,
 	// take over and flee — suppressing the docking machine until it's safe again. Default OFF
-	// (GENERALSX_HARVFLEE / menu). Never overrides an explicit player order.
+	// (GENERALS42_HARVFLEE / menu). Never overrides an explicit player order.
 	if (SmartAI::updateEconomyFlee( getObject(), m_smartFleeing, m_smartFleeNextCheck ))
 	{
 		// Fleeing this frame: skip the harvest/dock state machine; just run the base AI (which carries

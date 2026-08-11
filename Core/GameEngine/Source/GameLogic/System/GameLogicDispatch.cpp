@@ -486,10 +486,10 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 	// process the message
 	GameMessage::Type msgType = msg->getType();
 
-	// Retro42 diag (GENERALSX_CMDLOG=1): trace player movement commands — used with headless
+	// Retro42 diag (GENERALS42_CMDLOG=1): trace player movement commands — used with headless
 	// replay analysis to correlate click patterns with unit responsiveness. Zero cost when unset.
 	{
-		static const Bool s_cmdLog = (getenv("GENERALSX_CMDLOG") != nullptr);
+		static const Bool s_cmdLog = (getenv("GENERALS42_CMDLOG") != nullptr);
 		if (s_cmdLog &&
 				(msgType == GameMessage::MSG_DO_MOVETO || msgType == GameMessage::MSG_DO_ATTACKMOVETO ||
 				 msgType == GameMessage::MSG_DO_FORCEMOVETO || msgType == GameMessage::MSG_ADD_WAYPOINT ||

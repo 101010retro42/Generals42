@@ -171,7 +171,7 @@ protected:
 	// Is the hierarchy tree currently valid
 	mutable bool  					IsTreeValid;
 
-	// Animation-rate LOD (GENERALSX_ANIMLOD): for a STATIONARY, single-anim object the skeleton is otherwise
+	// Animation-rate LOD (GENERALS42_ANIMLOD): for a STATIONARY, single-anim object the skeleton is otherwise
 	// re-sampled every render frame (~120Hz) even though nothing but the animation phase advances. Throttle
 	// that re-eval toward the 30Hz retail rate, scaled by on-screen size, holding the last pose in between.
 	// Not serialized (render-side cache); a stale/zero value simply forces one eval. `HasLast` guards the
@@ -180,7 +180,7 @@ protected:
 	mutable bool					AnimLODHasLast = false;
 	mutable Matrix3D				AnimLODLastXform;
 
-	// Render-frame stamp of the last skeleton eval (GENERALSX_ANIMPREPASS): lets the Render()-time
+	// Render-frame stamp of the last skeleton eval (GENERALS42_ANIMPREPASS): lets the Render()-time
 	// eval no-op when the scene pre-pass already evaluated this object this frame. SINGLE_ANIM would
 	// otherwise force a full re-eval on every call. Not serialized; a stale value forces one eval.
 	unsigned int					AnimLastEvalFrame = 0xFFFFFFFFu;

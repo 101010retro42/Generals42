@@ -111,12 +111,12 @@ struct SFWRec
 }
 
 //-----------------------------------------------------------------------------
-// Retro42: building-multiselect feature toggle (default ON; GENERALSX_NOMULTIBUILDING disables
+// Retro42: building-multiselect feature toggle (default ON; GENERALS42_NOMULTIBUILDING disables
 // the whole feature set and restores stock retail selection behavior).
 //-----------------------------------------------------------------------------
 static Bool buildingMultiSelectEnabled()
 {
-	static const Bool s_enabled = (getenv("GENERALSX_NOMULTIBUILDING") == nullptr);
+	static const Bool s_enabled = (getenv("GENERALS42_NOMULTIBUILDING") == nullptr);
 	return s_enabled;
 }
 
@@ -946,8 +946,8 @@ GameMessageDisposition SelectionTranslator::onMouseLeftClick(MAYBE_UNUSED const 
 		Int newDrawablesSelected = 0;
 		Drawable *draw = nullptr;
 		DrawableListIt it;
-		// GENERALSX_UILOG: per-candidate selection trace (mob drag-select diagnosis)
-		static const bool s_uiLog = getenv("GENERALSX_UILOG") != nullptr;
+		// GENERALS42_UILOG: per-candidate selection trace (mob drag-select diagnosis)
+		static const bool s_uiLog = getenv("GENERALS42_UILOG") != nullptr;
 		for (it = drawablesThatWillSelect.begin(); it != drawablesThatWillSelect.end(); ++it)
 		{
 			draw = *it;
@@ -973,9 +973,9 @@ GameMessageDisposition SelectionTranslator::onMouseLeftClick(MAYBE_UNUSED const 
 			// slaved catch-up AI stomps moments later — while the mob's real command object (the
 			// invisible 1-unit nexus) is only selected if its center dot fell inside the box:
 			// "select many mobs, only a few move". Redirect each member to its nexus (the same
-			// forwarding the mouse-over hint does), deduped via isSelected(). GENERALSX_NOMOBSEL
+			// forwarding the mouse-over hint does), deduped via isSelected(). GENERALS42_NOMOBSEL
 			// restores stock behavior.
-			static const Bool s_mobSelForward = (getenv("GENERALSX_NOMOBSEL") == nullptr);
+			static const Bool s_mobSelForward = (getenv("GENERALS42_NOMOBSEL") == nullptr);
 			if (s_mobSelForward && obj->isKindOf(KINDOF_IGNORED_IN_GUI))
 			{
 				static NameKeyType key_MobMemberSlavedUpdate = NAMEKEY("MobMemberSlavedUpdate");
@@ -1357,7 +1357,7 @@ GameMessageDisposition SelectionTranslator::onMetaAddTeam(MAYBE_UNUSED const Gam
 			// empty selections merge. This replaces the retail guards that banned structures
 			// from any group merge (which also blocked building control groups) while still
 			// preventing the structure+unit group-force-fire exploit.
-			static const Bool s_buildingMultiSelect = (getenv("GENERALSX_NOMULTIBUILDING") == nullptr);
+			static const Bool s_buildingMultiSelect = (getenv("GENERALS42_NOMULTIBUILDING") == nullptr);
 			Drawable *curDraw = TheInGameUI->getFirstSelectedDrawable();
 			Bool curIsStructure = ( curDraw && curDraw->isKindOf( KINDOF_STRUCTURE ) );
 			Bool haveCurrent = ( curDraw != nullptr );

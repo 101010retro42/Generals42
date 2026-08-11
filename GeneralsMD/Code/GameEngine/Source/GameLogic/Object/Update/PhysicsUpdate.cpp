@@ -1494,7 +1494,7 @@ Bool PhysicsBehavior::checkForOverlapCollision(Object *other)
 		crusheeOther->attemptDamage( &damageInfo );
 		// Retro42 diag: count crush events (definitive "tank ran over infantry" telemetry).
 		{
-			static const Bool s_ail = (getenv("GENERALSX_AILOG") != NULL);
+			static const Bool s_ail = (getenv("GENERALS42_AILOG") != NULL);
 			if (s_ail)
 				fprintf(stderr, "[AILOG] CRUSH %s(%d) crushed %s(%d)\n",
 					crusherMe->getTemplate()->getName().str(), (Int)crusherMe->getID(),

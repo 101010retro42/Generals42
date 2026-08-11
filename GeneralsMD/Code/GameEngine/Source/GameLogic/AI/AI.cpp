@@ -550,7 +550,7 @@ public:
 	PartitionFilterWithinAttackRange(const Object* obj) : m_obj(obj) { }
 
 	/**
-		Retro42: a small buffer past weapon range (GENERALSX_TGT_RANGEBUFFER, 1.0 = retail).
+		Retro42: a small buffer past weapon range (GENERALS42_TGT_RANGEBUFFER, 1.0 = retail).
 
 		Retail clamps a HUMAN player's auto-acquire to exactly weapon range, which produces the
 		annoyance the player described: you have a whole army in contact and only the one unit whose
@@ -563,8 +563,8 @@ public:
 	*/
 	static Real rangeBuffer()
 	{
-		static const Real s_buf = getenv("GENERALSX_TGT_RANGEBUFFER")
-			? (Real)atof(getenv("GENERALSX_TGT_RANGEBUFFER")) : 1.15f;
+		static const Real s_buf = getenv("GENERALS42_TGT_RANGEBUFFER")
+			? (Real)atof(getenv("GENERALS42_TGT_RANGEBUFFER")) : 1.15f;
 		return (s_buf < 1.0f) ? 1.0f : s_buf;
 	}
 
@@ -750,7 +750,7 @@ Object *AI::findClosestEnemy( const Object *me, Real range, UnsignedInt qualifie
 
 	filters[numFilters] = nullptr;
 
-	// Retro42 smart target picking (GENERALSX_SMARTTGT=0 reverts to retail on both paths below).
+	// Retro42 smart target picking (GENERALS42_SMARTTGT=0 reverts to retail on both paths below).
 	// This is THE chokepoint: idle mood scans, attack-move, patrol, guard and turrets/base defenses all
 	// funnel here, so one insertion covers the whole game.
 	//

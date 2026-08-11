@@ -535,10 +535,10 @@ StateReturnType DozerActionDoActionState::update()
 				goalObject->setConstructionPercent( goalObject->getConstructionPercent() +
 																						percentProgressThisFrame );
 
-				// Retro42 diag (GENERALSX_BUILDLOG=1): trace construction progress per logic frame to
+				// Retro42 diag (GENERALS42_BUILDLOG=1): trace construction progress per logic frame to
 				// verify wall-clock build times are unchanged by the render/logic frame rate decoupling.
 				{
-					static const Bool s_buildLog = (getenv("GENERALSX_BUILDLOG") != nullptr);
+					static const Bool s_buildLog = (getenv("GENERALS42_BUILDLOG") != nullptr);
 					if (s_buildLog)
 					{
 						fprintf(stderr, "[BUILDLOG] f%d %s pct=%.2f framesToBuild=%d\n",

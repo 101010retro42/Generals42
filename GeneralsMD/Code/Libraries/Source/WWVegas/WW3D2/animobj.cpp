@@ -391,17 +391,17 @@ void Animatable3DObjClass::Update_Animation(RenderInfoClass & rinfo)
 	//
 	const bool isSingleAnim = CurMotionMode == SINGLE_ANIM && ModeAnim.AnimMode != ANIM_MODE_MANUAL;
 
-	// With the scene animation pre-pass on (GENERALSX_ANIMPREPASS, default ON), this object was already
+	// With the scene animation pre-pass on (GENERALS42_ANIMPREPASS, default ON), this object was already
 	// evaluated earlier this render frame, so skip the SINGLE_ANIM forced re-eval here: the pose depends
 	// only on logic time + root transform, both constant within a render frame. An invalidation between
 	// the two calls (Set_Transform / dirty sub-objects) still forces a re-eval via the other needEval
 	// terms. Default must match the pre-pass default in W3DScene.cpp.
-	static const int s_animPrePass = getenv("GENERALSX_ANIMPREPASS") ? atoi(getenv("GENERALSX_ANIMPREPASS")) : 2;
+	static const int s_animPrePass = getenv("GENERALS42_ANIMPREPASS") ? atoi(getenv("GENERALS42_ANIMPREPASS")) : 2;
 	const bool evaledThisFrame = s_animPrePass && AnimLastEvalFrame == (unsigned int)WW3D::Get_Frame_Count();
 
 	bool needEval = (isSingleAnim && !evaledThisFrame) || !Is_Hierarchy_Valid() || Are_Sub_Object_Transforms_Dirty();
 
-	// ANIMATION-RATE LOD (GENERALSX_ANIMLOD=1, opt-in). Profiling a dense battle (~180 units) put ~34% of the
+	// ANIMATION-RATE LOD (GENERALS42_ANIMLOD=1, opt-in). Profiling a dense battle (~180 units) put ~34% of the
 	// render-thread frame in skeleton evaluation. The engine re-samples every visible object's skeleton EVERY
 	// render frame — the transform is re-set + marked dirty per frame regardless of motion — and 95% of those
 	// evals are on objects whose ROOT transform didn't actually change since the last eval; only the animation
@@ -414,7 +414,7 @@ void Animatable3DObjClass::Update_Animation(RenderInfoClass & rinfo)
 	// close objects (angular size above the threshold) stay at full render-rate smoothness. Net: ~20% faster in
 	// a dense battle (11.2->9.0ms) with an effect confined to distant idle animations, which retail rendered at
 	// 30Hz anyway. Tunables: _MS (interval), _SIZE (angular size kept full-rate).
-	static const int s_animLOD = getenv("GENERALSX_ANIMLOD") ? atoi(getenv("GENERALSX_ANIMLOD")) : 1;   // default ON for play-testing; GENERALSX_ANIMLOD=0 disables
+	static const int s_animLOD = getenv("GENERALS42_ANIMLOD") ? atoi(getenv("GENERALS42_ANIMLOD")) : 1;   // default ON for play-testing; GENERALS42_ANIMLOD=0 disables
 	if (s_animLOD && needEval && AnimLODHasLast) {
 		bool moved = false;
 		const Matrix3D& now = Get_Transform();
@@ -422,8 +422,8 @@ void Animatable3DObjClass::Update_Animation(RenderInfoClass & rinfo)
 			float d = now[r][c] - AnimLODLastXform[r][c]; if (d > 1e-5f || d < -1e-5f) { moved = true; break; }
 		}
 		if (!moved) {
-			static const float s_ms   = getenv("GENERALSX_ANIMLOD_MS")   ? (float)atof(getenv("GENERALSX_ANIMLOD_MS"))   : 33.0f;
-			static const float s_size = getenv("GENERALSX_ANIMLOD_SIZE") ? (float)atof(getenv("GENERALSX_ANIMLOD_SIZE")) : 0.06f;
+			static const float s_ms   = getenv("GENERALS42_ANIMLOD_MS")   ? (float)atof(getenv("GENERALS42_ANIMLOD_MS"))   : 33.0f;
+			static const float s_size = getenv("GENERALS42_ANIMLOD_SIZE") ? (float)atof(getenv("GENERALS42_ANIMLOD_SIZE")) : 0.06f;
 			const Vector3 camPos = rinfo.Camera.Get_Position();
 			const SphereClass& bs = Get_Bounding_Sphere();
 			const float dist = (camPos - bs.Center).Length();

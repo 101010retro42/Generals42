@@ -24,7 +24,7 @@
 // (completion %).  Left-click a tile selects the building and jumps the camera to it;
 // right-click cancels the factory's most recently queued entry — unit or upgrade — WITHOUT
 // touching the current selection (via MSG_CANCEL_UNIT_CREATE_AT_FACTORY).
-// GENERALSX_NOPRODSTRIP=1 hides the strip.
+// GENERALS42_NOPRODSTRIP=1 hides the strip.
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 // USER INCLUDES //////////////////////////////////////////////////////////////////////////////////
@@ -275,7 +275,7 @@ void ControlBar::hideProductionOverview()
 //-------------------------------------------------------------------------------------------------
 void ControlBar::updateProductionOverview()
 {
-	static const Bool s_disabled = (getenv("GENERALSX_NOPRODSTRIP") != nullptr);
+	static const Bool s_disabled = (getenv("GENERALS42_NOPRODSTRIP") != nullptr);
 	if( s_disabled )
 		return;
 
@@ -401,7 +401,7 @@ Bool ControlBar::processProductionOverviewClick( GameWindow *control, GadgetGame
 	if( obj == nullptr || !obj->isLocallyControlled() )
 		return FALSE;
 
-	static const bool s_uilog = getenv("GENERALSX_UILOG") != nullptr;
+	static const bool s_uilog = getenv("GENERALS42_UILOG") != nullptr;
 
 	if( gadgetMessage == GBM_SELECTED )
 	{

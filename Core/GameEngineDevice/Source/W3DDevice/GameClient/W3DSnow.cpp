@@ -73,8 +73,8 @@ Bool W3DSnowManager::ReAcquireResources()
 {
 	ReleaseResources();
 
-	// GENERALSX_DBG_SNOW=1 forces snow on for headless testing (any map).
-	static const bool s_dbgSnow = getenv("GENERALSX_DBG_SNOW") != nullptr;
+	// GENERALS42_DBG_SNOW=1 forces snow on for headless testing (any map).
+	static const bool s_dbgSnow = getenv("GENERALS42_DBG_SNOW") != nullptr;
 	if (!TheWeatherSetting->m_snowEnabled && !s_dbgSnow)
 		return TRUE;	//no need for resources if snow is disabled.
 
@@ -310,7 +310,7 @@ flush_particles:
 
 void W3DSnowManager::render(RenderInfoClass &rinfo)
 {
-	static const bool s_dbgSnow = getenv("GENERALSX_DBG_SNOW") != nullptr;
+	static const bool s_dbgSnow = getenv("GENERALS42_DBG_SNOW") != nullptr;
 	if ((!TheWeatherSetting->m_snowEnabled || !m_isVisible) && !s_dbgSnow)
 		return;
 

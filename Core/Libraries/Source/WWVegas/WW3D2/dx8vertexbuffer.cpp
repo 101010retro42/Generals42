@@ -734,10 +734,10 @@ void DynamicVBAccessClass::Allocate_DX8_Dynamic_Buffer()
 	// copy). On overflow / unsupported backend, fall through to the legacy shared wrap ring below (which
 	// the backend still protects with the per-draw snapshot).
 	{
-		// Arena default-ON (GENERALSX_NOARENA=1 to disable). The big-mob corruption is fixed: a re-Map of
+		// Arena default-ON (GENERALS42_NOARENA=1 to disable). The big-mob corruption is fixed: a re-Map of
 		// the same alloc now reserves a fresh arena region (see the WriteLock), so a re-fill can't clobber
 		// an earlier fill's recorded draws.
-		static const bool s_noArena = getenv("GENERALSX_NOARENA") != nullptr;
+		static const bool s_noArena = getenv("GENERALS42_NOARENA") != nullptr;
 		auto* dev = DX8Wrapper::Peek_RHI_Device();
 		const unsigned stride = FVFInfo.Get_FVF_Size();
 		unsigned aoff = (dev && !s_noArena) ? dev->AllocDynamicVB(VertexCount, stride) : 0xFFFFFFFFu;

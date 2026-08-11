@@ -574,9 +574,9 @@ void GameLODManager::applyStaticLODLevel(StaticGameLODLevel level)
 		// numbers — when a busy scene hits the cap, removeOldestParticles() guts explosions
 		// mid-bloom. The native RHI backends draw particles GPU-instanced (thousands of billboards
 		// in ~9 draws), so the cap can sit far higher for free: floor it at 8000 there.
-		// GENERALSX_MAXPARTICLES=<n> overrides in either direction (n>0).
+		// GENERALS42_MAXPARTICLES=<n> overrides in either direction (n>0).
 		{
-			static const long s_maxPartEnv = getenv("GENERALSX_MAXPARTICLES") ? atol(getenv("GENERALSX_MAXPARTICLES")) : 0;
+			static const long s_maxPartEnv = getenv("GENERALS42_MAXPARTICLES") ? atol(getenv("GENERALS42_MAXPARTICLES")) : 0;
 			if (s_maxPartEnv > 0)
 				TheWritableGlobalData->m_maxParticleCount = (Int)s_maxPartEnv;
 			else if (TheWritableGlobalData->m_maxParticleCount < 8000)

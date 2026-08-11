@@ -2145,10 +2145,10 @@ AGAIN:
 	// TheSuperHackers @info This binds the WW3D update to the logic update.
 	WW3D::Sync(TheGameLogic->hasUpdated());
 
-	// Retro42 diag (GENERALSX_SYNCLOG=1): rate-check the W3D animation clock. SyncTime drives all
+	// Retro42 diag (GENERALS42_SYNCLOG=1): rate-check the W3D animation clock. SyncTime drives all
 	// texture/model/dazzle animation; it must advance ~1000ms per wall second at any render fps.
 	{
-		static const Bool s_syncLog = (getenv("GENERALSX_SYNCLOG") != nullptr);
+		static const Bool s_syncLog = (getenv("GENERALS42_SYNCLOG") != nullptr);
 		if (s_syncLog)
 		{
 			static UnsignedInt s_lastWall = 0;
@@ -3724,10 +3724,10 @@ void W3DDisplay::takeScreenShot(ScreenshotFormat format, Int jpegQuality)
 	}
 	++s_pendingCount;
 
-	// self-test for the timeout above (GENERALSX_SHOTFAIL_TEST=1): swallow the FIRST shot -- arm
+	// self-test for the timeout above (GENERALS42_SHOTFAIL_TEST=1): swallow the FIRST shot -- arm
 	// the bookkeeping but never tell the RHI, which is what a missed armed frame looks like from
 	// here. Only the first, so the next press proves the key was released rather than stuck.
-	static const Bool s_failTest = getenv("GENERALSX_SHOTFAIL_TEST") != nullptr;
+	static const Bool s_failTest = getenv("GENERALS42_SHOTFAIL_TEST") != nullptr;
 	static Bool s_failTestUsed = FALSE;
 	if (s_failTest && !s_failTestUsed)
 	{

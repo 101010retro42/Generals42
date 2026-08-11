@@ -68,7 +68,7 @@
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/TerrainLogic.h"
 #include "W3DDevice/GameClient/TerrainTex.h"
-#include "WW3D2/rhi/rhi.h"   // Retro42 DIAG: GPU-side terrain VB dump (GENERALSX_DBG_DUMPGPUVB)
+#include "WW3D2/rhi/rhi.h"   // Retro42 DIAG: GPU-side terrain VB dump (GENERALS42_DBG_DUMPGPUVB)
 #include "W3DDevice/GameClient/W3DDynamicLight.h"
 #include "W3DDevice/GameClient/W3DScene.h"
 #include "W3DDevice/GameClient/W3DTerrainTracks.h"
@@ -1879,13 +1879,13 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 {
 	//USE_PERF_TIMER(Terrain_Render)
 
-	// DIAG (GENERALSX_DBG_DUMPVB=<path>): dump the terrain CPU vertex mirror (overwritten every
+	// DIAG (GENERALS42_DBG_DUMPVB=<path>): dump the terrain CPU vertex mirror (overwritten every
 	// render) to diff engine-side vertex data between backends.
-	// DIAG (GENERALSX_DBG_DUMPGPUVB=<path>): additionally dump the ACTUAL GPU vertex buffers (the
+	// DIAG (GENERALS42_DBG_DUMPGPUVB=<path>): additionally dump the ACTUAL GPU vertex buffers (the
 	// RHI buffers are persistent-mapped, so Map() returns the live GPU-visible bytes) — diffing
 	// this against the mirror catches lost/misplaced partial VB updates.
 	if (m_vertexBufferBackup) {
-		if (const char* out = getenv("GENERALSX_DBG_DUMPVB")) {
+		if (const char* out = getenv("GENERALS42_DBG_DUMPVB")) {
 			FILE* f = fopen(out, "wb");
 			if (f) {
 				const size_t n = (size_t)m_numVertexBufferTiles * HEIGHTMAP_VERTEX_NUM;
@@ -1895,7 +1895,7 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 				fclose(f);
 			}
 		}
-		if (const char* out = getenv("GENERALSX_DBG_DUMPGPUVB")) {
+		if (const char* out = getenv("GENERALS42_DBG_DUMPGPUVB")) {
 			// Dump each tile's RHI vertex buffer contents (diagnostic).
 			if (m_vertexBufferTiles) {
 				FILE* f = fopen(out, "wb");
@@ -2055,22 +2055,22 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
  			devicePasses = 4;
 
  		// Retro42 Vulkan: the unified terrain shader does base+blend+cloud+lightmap in ONE draw
- 		// (retail terrain.pso semantics — see Set_RHI_Terrain_Unified). GENERALSX_NOTERRAINPS reverts.
+ 		// (retail terrain.pso semantics — see Set_RHI_Terrain_Unified). GENERALS42_NOTERRAINPS reverts.
  		if (DX8Wrapper::Is_Vulkan_Terrain_Unified() && !m_disableTextures)
  			devicePasses = 1;
 
- 		// Retro42 diag: GENERALSX_TERRAIN_PASSES=N clamps the terrain pass count (1=base only,
+ 		// Retro42 diag: GENERALS42_TERRAIN_PASSES=N clamps the terrain pass count (1=base only,
  		// 2=+blend, 3=+cloud, 4=+lightmap) to isolate each pass's visual contribution.
- 		if (const char* tp = getenv("GENERALSX_TERRAIN_PASSES")) {
+ 		if (const char* tp = getenv("GENERALS42_TERRAIN_PASSES")) {
  			int n = atoi(tp);
  			if (n > 0 && n < devicePasses) devicePasses = n;
  		}
 
  		// Retro42 diag: one-time log of which terrain shader + pass count the scene uses, so we can
- 		// tell whether the cloud/lightmap (NOISE12) path is active. Gated by GENERALSX_DRAWLOG.
+ 		// tell whether the cloud/lightmap (NOISE12) path is active. Gated by GENERALS42_DRAWLOG.
  		{
  			static bool s_loggedTerrShader = false;
- 			if (!s_loggedTerrShader && getenv("GENERALSX_DRAWLOG")) {
+ 			if (!s_loggedTerrShader && getenv("GENERALS42_DRAWLOG")) {
  				s_loggedTerrShader = true;
  				fprintf(stderr, "[TERRAIN] st=%d devicePasses=%d useLightMap=%d doCloud=%d "
  					"(ST_TERRAIN_BASE=%d NOISE1=%d NOISE2=%d NOISE12=%d)\n",
@@ -2149,8 +2149,8 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 		// real alpha channel and the alpha-only colour mask routes into the pipeline via the
 		// COLORWRITEENABLE honouring in BuildRhiState. During the port this pass was shown to drive
 		// the translucent shallow water in the (since retired) DXVK retail-parity reference,
-		// probed with GENERALSX_DBG_NOSHORELINE.
-		static const Bool s_dbgNoShoreline = getenv("GENERALSX_DBG_NOSHORELINE") != nullptr;
+		// probed with GENERALS42_DBG_NOSHORELINE.
+		static const Bool s_dbgNoShoreline = getenv("GENERALS42_DBG_NOSHORELINE") != nullptr;
 		if (DX8Wrapper::Is_Vulkan_Retail_Water() && !s_dbgNoShoreline)
 			renderShoreLines(&rinfo.Camera);
 
@@ -2158,8 +2158,8 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 		// Retro42: 3-way blend tiles draw through the ST_ROAD_BASE* shaders (RoadShader2Stage), which
 		// were ported during the road port, so this overlay is no longer gated — only shorelines + scorch
 		// remain skipped. renderExtraBlendTiles clamps its pass count to 1 on the RHI (like drawRoads).
-		// DIAG (GENERALSX_DBG_NO3WAY=1): skip the 3-way blend pass to attribute blend-square artifacts.
-		static const Bool s_dbgNo3Way = getenv("GENERALSX_DBG_NO3WAY") != nullptr;
+		// DIAG (GENERALS42_DBG_NO3WAY=1): skip the 3-way blend pass to attribute blend-square artifacts.
+		static const Bool s_dbgNo3Way = getenv("GENERALS42_DBG_NO3WAY") != nullptr;
 		if (TheGlobalData->m_use3WayTerrainBlends && !s_dbgNo3Way)
 			renderExtraBlendTiles();
 
@@ -2205,8 +2205,8 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 		// DX8IndexBufferClass static buffers, _PresetAlphaShader, Set_Texture, Draw_Triangles) — the
 		// same path the road and 3-way-blend ports use, with no raw fixed-function stage writes —
 		// so they render correctly on the RHI. The FVF (pos+diffuse+1 UV) is handled by the ubershader.
-		// DIAG (GENERALSX_DBG_NOSCORCH=1): skip scorch decals to attribute ground artifacts.
-		static const Bool s_dbgNoScorch = getenv("GENERALSX_DBG_NOSCORCH") != nullptr;
+		// DIAG (GENERALS42_DBG_NOSCORCH=1): skip scorch decals to attribute ground artifacts.
+		static const Bool s_dbgNoScorch = getenv("GENERALS42_DBG_NOSCORCH") != nullptr;
 		if (!ShaderClass::Is_Backface_Culling_Inverted() && !s_dbgNoScorch) {
 			drawScorches();
 		}

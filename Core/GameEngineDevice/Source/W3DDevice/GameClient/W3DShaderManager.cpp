@@ -1599,10 +1599,10 @@ void TerrainShader2Stage::reset()
 
 void TerrainShader2Stage::updateCloud()
 {
-	// DIAG (GENERALSX_DBG_CLOUDOFFSET=x,y): pin the cloud scroll offsets. The capture harness barely
+	// DIAG (GENERALS42_DBG_CLOUDOFFSET=x,y): pin the cloud scroll offsets. The capture harness barely
 	// advances logic, so offsets sit at ~0 there and every cloud-alignment bug hides (0 offset = all
 	// paths agree); this reproduces the live mid-game scroll state deterministically.
-	static const char* s_forced = getenv("GENERALSX_DBG_CLOUDOFFSET");
+	static const char* s_forced = getenv("GENERALS42_DBG_CLOUDOFFSET");
 	if (s_forced) {
 		sscanf(s_forced, "%f,%f", &m_xOffset, &m_yOffset);
 		return;
@@ -1629,7 +1629,7 @@ void TerrainShader2Stage::updateNoise1(D3DXMATRIX *destMatrix,D3DXMATRIX *curVie
 	// row-vector texgen (uv = viewPos * M) consumes; the working matrix's camera translation lives
 	// there too. The retail `*= D3DXMatrixTranslation(...)` compose is BROKEN with the CompatLib
 	// D3DX shim: its glm-backed helpers build TRANSPOSED matrices (translation lands in column 4,
-	// proven by GENERALSX_DBG_NOISEMAT), so the scroll silently never reached the uv — the cloud
+	// proven by GENERALS42_DBG_NOISEMAT), so the scroll silently never reached the uv — the cloud
 	// on roads/3-way blend tiles stayed static while the terrain's cloud scrolled, drifting apart
 	// over minutes of play into tile-quantized "teeth" along cloud-shadow boundaries.
 	destMatrix->_41 += m_xOffset;
@@ -1661,7 +1661,7 @@ Int TerrainShader2Stage::set(Int pass)
 		// Retro42 Vulkan: UNIFIED single-pass terrain — the retail terrain.pso semantics through
 		// the programmable-shader path (see DX8Wrapper::Set_RHI_Terrain_Unified). One draw does
 		// base+blend+cloud+lightmap; HeightMap clamps devicePasses to 1 in this mode. The multipass
-		// emulation below stays as the GENERALSX_NOTERRAINPS fallback.
+		// emulation below stays as the GENERALS42_NOTERRAINPS fallback.
 		if (DX8Wrapper::Is_Vulkan_Terrain_Unified()) {
 			if (pass != 0) return TRUE;   // single pass — nothing to set up for the others
 			DX8Wrapper::Set_Shader(ShaderClass::_PresetOpaqueShader);

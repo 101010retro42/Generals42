@@ -528,10 +528,10 @@ void RecorderClass::startRecording(GameDifficulty diff, Int originalGameMode, In
 	filepath.concat(m_fileName);
 	// Retro42: never lose a session replay (a play-test replay was lost 2026-07-12 to both
 	// causes below). (1) Bench/headless runs record to their own file
-	// (GENERALSX_BENCH_REPLAY=<name>) so they cannot clobber the player's last replay.
+	// (GENERALS42_BENCH_REPLAY=<name>) so they cannot clobber the player's last replay.
 	// (2) The existing last-replay is MOVED into ArchivedReplays before the truncating open
 	// below — stopRecording's end-archive never runs on a crash or the _exit fast path.
-	static const char* s_benchReplayName = getenv("GENERALSX_BENCH_REPLAY");
+	static const char* s_benchReplayName = getenv("GENERALS42_BENCH_REPLAY");
 	if (s_benchReplayName != nullptr && *s_benchReplayName != 0)
 	{
 		m_fileName = s_benchReplayName;
@@ -1162,9 +1162,9 @@ void RecorderClass::handleCRCMessage(UnsignedInt newCRC, Int playerIndex, Bool f
 				mismatchFrame, playbackCRC, newCRC);
 			fprintf(stderr, "[GeneralsX] This replay is incompatible with the current map/game-code state.\n");
 
-			// Retro42 GENERALSX_REPLAY_IGNORE_CRC: don't pause on mismatch — mark it seen and let
+			// Retro42 GENERALS42_REPLAY_IGNORE_CRC: don't pause on mismatch — mark it seen and let
 			// the (headless) simulation continue on the current code state (see ReplaySimulation.cpp).
-			static const Bool s_ignoreCrc = (getenv("GENERALSX_REPLAY_IGNORE_CRC") != nullptr);
+			static const Bool s_ignoreCrc = (getenv("GENERALS42_REPLAY_IGNORE_CRC") != nullptr);
 			if (s_ignoreCrc)
 			{
 				m_crcInfo->setSawCRCMismatch();

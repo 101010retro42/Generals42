@@ -102,7 +102,7 @@ std::atomic<int> g_rhiLiveCaptureDone{ 0 };
 // its UI, so the UI can leave transient overlays out of THIS frame only. Not the same question as
 // "is a screenshot outstanding" -- with a background writer, that stays true long after the frame.
 volatile int g_rhiCapturingThisFrame = 0;
-// RHI presented-frame mirror (defined in SDL3GameEngine.cpp; read by GENERALSX_CLICK injection).
+// RHI presented-frame mirror (defined in SDL3GameEngine.cpp; read by GENERALS42_CLICK injection).
 extern volatile long long g_rhiPresentedFrames;
 
 namespace Rhi {
@@ -144,8 +144,8 @@ struct DescKey {
 };
 struct DescKeyHash { size_t operator()(const DescKey& k) const { return (size_t)Fnv1a(&k, sizeof(k)); } };
 
-// GENERALSX_SHADERLOG=1 — fixed-function shader-variant census (see CensusShaderVariant). Read once.
-inline bool ShaderLogOn() { static const bool on = getenv("GENERALSX_SHADERLOG") != nullptr; return on; }
+// GENERALS42_SHADERLOG=1 — fixed-function shader-variant census (see CensusShaderVariant). Read once.
+inline bool ShaderLogOn() { static const bool on = getenv("GENERALS42_SHADERLOG") != nullptr; return on; }
 
 void VkLog(const char* fmt, ...)
 {
@@ -181,10 +181,10 @@ int RankDeviceType(VkPhysicalDeviceType t)
 }
 
 // Write a 24-bit bottom-up BMP from tightly-packed 32-bit swapchain pixels. `srcIsBGRA` picks channel
-// order (swapchain is usually B8G8R8A8). Used only by the GENERALSX_CAPTURE debug path.
+// order (swapchain is usually B8G8R8A8). Used only by the GENERALS42_CAPTURE debug path.
 // PNG output for screenshots. BMP at 2880x1920 is ~16MB a shot -- 50 of them filled 792MB in two
 // minutes of play -- where PNG is ~1-2MB for the same pixels, lossless, and opens everywhere.
-// The capture path picks by file extension, so the .bmp diagnostics (GENERALSX_CAPTURE, F9,
+// The capture path picks by file extension, so the .bmp diagnostics (GENERALS42_CAPTURE, F9,
 // CAPTURE_EVERY) are untouched and stay byte-comparable with earlier baselines.
 bool WritePNG(const char* path, uint32_t w, uint32_t h, const uint8_t* px, bool srcIsBGRA)
 {
@@ -293,7 +293,7 @@ bool WriteImage(const char* path, uint32_t w, uint32_t h, const uint8_t* px, boo
 // g_rhiLiveCaptureDone is consumed as "the Nth shot is on disk", so a pool has to retire jobs in
 // order or the "saved" message starts naming a file that is still encoding.
 //
-// NOT used by the dump-then-exit path (GENERALSX_CAPTURE): that calls _Exit(0) the moment the
+// NOT used by the dump-then-exit path (GENERALS42_CAPTURE): that calls _Exit(0) the moment the
 // write returns, which would race a worker straight out of existence.
 class ImageWriteQueue
 {
@@ -417,12 +417,12 @@ public:
 	{
 		m_cfg = cfg;
 
-		if (const char* c = getenv("GENERALSX_CAPTURE"))     m_captureFrame = atoi(c);
-		if (const char* o = getenv("GENERALSX_CAPTURE_OUT")) m_captureOut   = o;
-		// DIAG (GENERALSX_CAPTURE_EVERY=<n> + GENERALSX_CAPTURE_EVERY_OUT=<basepath>): BMP every n
+		if (const char* c = getenv("GENERALS42_CAPTURE"))     m_captureFrame = atoi(c);
+		if (const char* o = getenv("GENERALS42_CAPTURE_OUT")) m_captureOut   = o;
+		// DIAG (GENERALS42_CAPTURE_EVERY=<n> + GENERALS42_CAPTURE_EVERY_OUT=<basepath>): BMP every n
 		// frames (named <base>_f<frame>.bmp), keep running — samples a whole session for corruption.
-		if (const char* e = getenv("GENERALSX_CAPTURE_EVERY"))     m_captureEvery = atoi(e);
-		if (const char* b = getenv("GENERALSX_CAPTURE_EVERY_OUT")) m_capEveryOut  = b;
+		if (const char* e = getenv("GENERALS42_CAPTURE_EVERY"))     m_captureEvery = atoi(e);
+		if (const char* b = getenv("GENERALS42_CAPTURE_EVERY_OUT")) m_capEveryOut  = b;
 		// Diagnostic: force every Clear to opaque magenta, so a capture proves the whole
 		// clear→submit→present→readback path ran (vs. reading zeroed memory). Off by default.
 
@@ -445,14 +445,14 @@ public:
 		      props.deviceName, DeviceTypeName(props.deviceType),
 		      VK_VERSION_MAJOR(props.apiVersion), VK_VERSION_MINOR(props.apiVersion), VK_VERSION_PATCH(props.apiVersion),
 		      m_extent.width, m_extent.height, (int)m_swapFormat, m_swapImages.size());
-		if (getenv("GENERALSX_COMPUTETEST")) RunComputeSelfTest();   // prove the compute path end-to-end
+		if (getenv("GENERALS42_COMPUTETEST")) RunComputeSelfTest();   // prove the compute path end-to-end
 		return true;
 	}
 
 	void Shutdown() override
 	{
 		g_imageWriter.shutdown();   // let queued screenshots finish before we tear anything down
-		WriteRenameLog(true);   // GENERALSX_RENAMELOG final summary
+		WriteRenameLog(true);   // GENERALS42_RENAMELOG final summary
 		if (m_device) vkDeviceWaitIdle(m_device);
 		FlushTrash(true);
 		for (auto& fb : m_renamePool) vmaDestroyBuffer(m_allocator, fb.buf, fb.alloc);
@@ -526,23 +526,23 @@ public:
 	void BeginFrame() override
 	{
 		++m_beginCount;
-		{	// GENERALSX_RENAMELOG=<path> (or =1 for the default path) — see WriteRenameLog
-			static const char* s_rl = getenv("GENERALSX_RENAMELOG");
+		{	// GENERALS42_RENAMELOG=<path> (or =1 for the default path) — see WriteRenameLog
+			static const char* s_rl = getenv("GENERALS42_RENAMELOG");
 			if (s_rl && !m_rlOn) {
 				m_rlOn = true;
 				m_rlPath = (!strcmp(s_rl, "1") || !*s_rl) ? "renamelog.txt" : s_rl;
 				VkLog("RENAMELOG -> %s", m_rlPath.c_str());
 			}
 		}
-		m_frameDrawIdx = 0;   // DIAG: per-frame draw index for GENERALSX_DRAWSKIP
-		{	// self-test for the F9 path: GENERALSX_LIVECAP_TEST=<frame> fires the same trigger
-			static const long s_lcTest = getenv("GENERALSX_LIVECAP_TEST") ? atol(getenv("GENERALSX_LIVECAP_TEST")) : -1;
+		m_frameDrawIdx = 0;   // DIAG: per-frame draw index for GENERALS42_DRAWSKIP
+		{	// self-test for the F9 path: GENERALS42_LIVECAP_TEST=<frame> fires the same trigger
+			static const long s_lcTest = getenv("GENERALS42_LIVECAP_TEST") ? atol(getenv("GENERALS42_LIVECAP_TEST")) : -1;
 			if (s_lcTest >= 0 && (int64_t)m_frameCounter == s_lcTest) g_rhiLiveCapture = 1;
 		}
 		if (g_rhiLiveCapture) {   // F9: dump this frame (capture + DRAWDUMP fingerprints), keep running
 			g_rhiLiveCapture = 0;
 			char lc[64]; snprintf(lc, sizeof(lc), "livecap_%llu.bmp", (unsigned long long)m_frameCounter);
-			// A scheduled GENERALSX_CAPTURE may already be waiting on a later frame -- arming a live
+			// A scheduled GENERALS42_CAPTURE may already be waiting on a later frame -- arming a live
 			// capture used to overwrite its frame/destination, so the scheduled dump (and the
 			// dump-then-exit that harness runs rely on) never happened. Park it and restore below.
 			if (m_captureFrame >= 0 && !m_liveCapture) {
@@ -552,12 +552,12 @@ public:
 			m_captureOut = g_rhiLiveCaptureOut[0] ? g_rhiLiveCaptureOut : lc;
 			g_rhiLiveCaptureOut[0] = '\0';
 			m_captureFrame = (int64_t)m_frameCounter; m_liveCapture = true;
-			static const bool s_armLog = getenv("GENERALSX_CAPLOG") != nullptr;
+			static const bool s_armLog = getenv("GENERALS42_CAPLOG") != nullptr;
 			if (s_armLog)
 				VkLog("live capture armed for frame %llu -> %s", (unsigned long long)m_frameCounter, m_captureOut.c_str());
 		}
 		// Tell the game whether THIS frame is a SCREENSHOT, before it draws its UI. Live captures
-		// only: a scheduled GENERALSX_CAPTURE is a diagnostic and must show exactly what the game
+		// only: a scheduled GENERALS42_CAPTURE is a diagnostic and must show exactly what the game
 		// draws, messages included, or harness captures would quietly stop matching the screen.
 		g_rhiCapturingThisFrame =
 			(m_liveCapture && m_captureFrame >= 0 && (int64_t)m_frameCounter == m_captureFrame) ? 1 : 0;
@@ -633,7 +633,7 @@ public:
 		}
 	}
 
-	// (The GENERALSX_RTTEST / GENERALSX_SHADERTEST bring-up smoke draws were removed 2026-08 with
+	// (The GENERALS42_RTTEST / GENERALS42_SHADERTEST bring-up smoke draws were removed 2026-08 with
 	// the SPIR-V precompile step 6 — they were the last runtime-GLSL users, the paths they proved are
 	// exercised by shipped features (RT: CaptureSceneDepth; programmable: terrain/sea/softpart), and
 	// graphics knobs are not kept.)
@@ -646,7 +646,7 @@ public:
 		vkCmdEndRenderPass(cmd);   // render pass finalLayout leaves the colour image in PRESENT_SRC (or TRANSFER_SRC for SSAA)
 		m_inRenderPass = false;
 
-		// Periodic sampling (GENERALSX_CAPTURE_EVERY): synthesize a live capture on the cadence frames.
+		// Periodic sampling (GENERALS42_CAPTURE_EVERY): synthesize a live capture on the cadence frames.
 		if (m_captureEvery > 0 && !m_capEveryOut.empty() && m_frameCounter > 0
 		    && (m_frameCounter % (uint64_t)m_captureEvery) == 0 && m_captureFrame < 0) {
 			char nm[512]; snprintf(nm, sizeof nm, "%s_f%07lld.bmp", m_capEveryOut.c_str(), (long long)m_frameCounter);
@@ -654,9 +654,9 @@ public:
 		}
 		const bool doCapture = (m_captureFrame >= 0 && (int64_t)m_frameCounter == m_captureFrame && !m_captureOut.empty());
 
-		// DIAG (GENERALSX_DBG_DUMPTEX0=<path>): read back mip0 of the texture bound at stage 0 of the
+		// DIAG (GENERALS42_DBG_DUMPTEX0=<path>): read back mip0 of the texture bound at stage 0 of the
 		// capture frame's first draw (the terrain atlas) so its GPU-side content can be diffed.
-		static const char* s_dumpTex0 = getenv("GENERALSX_DBG_DUMPTEX0");
+		static const char* s_dumpTex0 = getenv("GENERALS42_DBG_DUMPTEX0");
 		VkBuffer texRb = VK_NULL_HANDLE; VmaAllocation texRbAlloc = nullptr;
 		uint32_t texRbW = 0, texRbH = 0;
 		if (doCapture && s_dumpTex0 && m_dbgTex0Id) {
@@ -729,10 +729,10 @@ public:
 			      (unsigned long long)(m_boneTexWanted >> 10), (unsigned long long)(m_boneTexSize >> 20));
 			fflush(stderr);
 		}
-		// DIAG (GENERALSX_RINGLOG=1): report this frame's dynamic-geometry demand vs the ring capacity.
+		// DIAG (GENERALS42_RINGLOG=1): report this frame's dynamic-geometry demand vs the ring capacity.
 		// Tells us the real size the snapshot rings need and how many draws overflowed (-> garbage).
-		static const bool s_ringLog = getenv("GENERALSX_RINGLOG") != nullptr;
-		static const bool s_ringLogTiming = getenv("GENERALSX_RINGLOG") && atoi(getenv("GENERALSX_RINGLOG")) >= 2;
+		static const bool s_ringLog = getenv("GENERALS42_RINGLOG") != nullptr;
+		static const bool s_ringLogTiming = getenv("GENERALS42_RINGLOG") && atoi(getenv("GENERALS42_RINGLOG")) >= 2;
 		m_ringLogTiming = s_ringLogTiming;
 		if (s_ringLog) {
 			if (m_ringVBWanted > m_ringVBWantedPeak) m_ringVBWantedPeak = m_ringVBWanted;
@@ -757,7 +757,7 @@ public:
 		m_wrapUboEv = 0; m_wrapUcEv = 0; m_wrapPartEv = 0; m_wrapUserPrimEv = 0; m_renameEv = 0; m_renameOutOfFrameEv = 0; m_renameBytes = 0; m_renameNs = 0;
 		m_boneTexWanted = 0; m_wrapBoneTexEv = 0;   // reset instanced bone-palette per-frame accumulators
 
-		// DIAG (GENERALSX_STATLOG=1): accumulate this frame into the window; print a summary every 30 frames.
+		// DIAG (GENERALS42_STATLOG=1): accumulate this frame into the window; print a summary every 30 frames.
 		// frame = CPU time BeginFrame->EndFrame (engine + record); wait = fence+acquire (GPU/present bound);
 		// bind = time inside BindForDraw (Stage 1 target); snap = dynamic-draw snapshot copies (Stage 2 target);
 		// samePipe/sameTex = % of draws whose pipeline / all-8-texture bindings equal the previous draw's.
@@ -822,9 +822,9 @@ public:
 			void* mapped = nullptr;
 			vkMapMemory(m_device, m_readbackMem, 0, VK_WHOLE_SIZE, 0, &mapped);
 			const bool bgra = (m_swapFormat == VK_FORMAT_B8G8R8A8_UNORM || m_swapFormat == VK_FORMAT_B8G8R8A8_SRGB);
-			// DIAG (GENERALSX_ALPHAVIZ=1): dump the framebuffer ALPHA channel as grayscale instead of the
+			// DIAG (GENERALS42_ALPHAVIZ=1): dump the framebuffer ALPHA channel as grayscale instead of the
 			// colour — the dest-alpha water debug view (frame clear seed + shoreline ramp tiles).
-			if (getenv("GENERALSX_ALPHAVIZ")) {
+			if (getenv("GENERALS42_ALPHAVIZ")) {
 				uint8_t* px = (uint8_t*)mapped;
 				const size_t n = (size_t)m_extent.width * m_extent.height;
 				for (size_t i = 0; i < n; ++i) { uint8_t a = px[i*4+3]; px[i*4+0] = px[i*4+1] = px[i*4+2] = a; }
@@ -854,8 +854,8 @@ public:
 			// Timing and draw fingerprints are diagnostics for the capture harness, not news for a
 			// player: a session of screenshots printed three lines each. Keep them unconditional for
 			// a SCHEDULED capture (that IS the harness -- cap.sh, golden compares) and behind
-			// GENERALSX_CAPLOG for a live one (F9, screenshot key). Failures still log either way.
-			static const bool s_capLog = getenv("GENERALSX_CAPLOG") != nullptr;
+			// GENERALS42_CAPLOG for a live one (F9, screenshot key). Failures still log either way.
+			static const bool s_capLog = getenv("GENERALS42_CAPLOG") != nullptr;
 			if (!m_liveCapture || s_capLog)
 			{
 				auto ms = [](auto a, auto b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
@@ -889,9 +889,9 @@ public:
 		if (pr == VK_ERROR_OUT_OF_DATE_KHR || pr == VK_SUBOPTIMAL_KHR) m_needRecreate = true;
 
 		m_frameActive = false;
-		RenameLogEndFrame();   // GENERALSX_RENAMELOG: roll this frame's rename cost into session stats
+		RenameLogEndFrame();   // GENERALS42_RENAMELOG: roll this frame's rename cost into session stats
 		++m_frameCounter;
-		// mirror for out-of-RHI diagnostics (GENERALSX_CLICK injection aligns to capture frames)
+		// mirror for out-of-RHI diagnostics (GENERALS42_CLICK injection aligns to capture frames)
 		::g_rhiPresentedFrames = (long long)m_frameCounter;
 		m_frameIdx = (m_frameIdx + 1) % kFramesInFlight;
 	}
@@ -1125,9 +1125,9 @@ public:
 		if (sy0 + (int32_t)sh > (int32_t)m_curPassExtent.height) sh = m_curPassExtent.height - sy0;
 		m_curScissor = VkRect2D{ { sx0, sy0 }, { sw, sh } };
 		m_hasViewport = true;
-		// GENERALSX_VPLOG=1: one line per unique logical viewport rect (deduped) — the in-match tactical
+		// GENERALS42_VPLOG=1: one line per unique logical viewport rect (deduped) — the in-match tactical
 		// viewport is full-width/reduced-height, and a wrong mapping here is the "click above the unit" bug.
-		static const bool s_vpLog = getenv("GENERALSX_VPLOG") != nullptr;
+		static const bool s_vpLog = getenv("GENERALS42_VPLOG") != nullptr;
 		if (s_vpLog) {
 			static std::set<uint64_t> seen;
 			uint64_t k = ((uint64_t)(uint32_t)x<<48)^((uint64_t)(uint32_t)y<<32)^((uint64_t)(uint32_t)w<<16)^(uint64_t)(uint32_t)h;
@@ -1171,8 +1171,8 @@ public:
 			// are only partially rewritten before drawing (big cinematic camera jumps skip tiles), and
 			// unwritten cells must degenerate to (0,0,0) — on recycled VMA memory they were old garbage
 			// instead (the warped-sheet terrain corruption after "Restart" from the pause menu).
-			// GENERALSX_BUF_POISON=1 fills with loud garbage instead, to EXPOSE reads of unwritten data.
-			static const bool s_poison = getenv("GENERALSX_BUF_POISON") != nullptr;
+			// GENERALS42_BUF_POISON=1 fills with loud garbage instead, to EXPOSE reads of unwritten data.
+			static const bool s_poison = getenv("GENERALS42_BUF_POISON") != nullptr;
 			if (s_poison) {
 				uint32_t* w = (uint32_t*)rec.mapped;
 				for (VkDeviceSize k = 0; k < bi.size / 4; ++k) w[k] = (uint32_t)((k + 1) * 2654435761u);
@@ -1190,7 +1190,7 @@ public:
 	// the new one. Cost = one full-buffer memcpy on a rare event (RINGLOG's renames counter). The
 	// SHARED wrap-around rings are excluded — they wrap constantly and are protected by the per-draw
 	// snapshot instead (renaming them broke write/draw-straddling patterns — see the NOTE in Map()).
-	// GENERALSX_RENAME — live A/B switch for the rename-on-write hazard guard. The bugs this guards
+	// GENERALS42_RENAME — live A/B switch for the rename-on-write hazard guard. The bugs this guards
 	// against are LIVE-ONLY (frames-in-flight timing; headless replays never show them), so the only
 	// way to attribute an artifact seen while playing is to flip modes without a rebuild:
 	//   (unset)  full   — guard the whole in-flight window, in-frame AND out-of-frame (the fix; default)
@@ -1202,7 +1202,7 @@ public:
 	static RenameMode GetRenameMode()
 	{
 		static const RenameMode s_mode = [] {
-			const char* e = getenv("GENERALSX_RENAME");
+			const char* e = getenv("GENERALS42_RENAME");
 			if (!e) return kRenameFull;
 			if (!strcmp(e, "old")) return kRenameOld;
 			if (!strcmp(e, "off")) return kRenameOff;
@@ -1229,7 +1229,7 @@ public:
 		// last draw is fence-done: both safe to write in place. The copy below also preserves the tile's
 		// partial-write persistence (updateVB rewrites only a sub-range; the un-rewritten cells carry
 		// forward into the fresh buffer).
-		// GENERALSX_RENAMELOG counts every inFlight write we DON'T rename as "unguarded" — under the
+		// GENERALS42_RENAMELOG counts every inFlight write we DON'T rename as "unguarded" — under the
 		// default mode that must be 0; nonzero means this guard has a hole.
 		const bool inFlight = (r.lastDrawFrame != ~0ull) && ((m_frameCounter - r.lastDrawFrame) < (uint64_t)kFramesInFlight);
 		if (mode == kRenameOff) { if (m_rlOn && inFlight) ++m_rlUnguarded; return; }
@@ -1241,9 +1241,9 @@ public:
 		// Reuse a fence-safe recycled buffer of matching size+usage if one is available (the common case
 		// under sustained scroll) — turns a ~600us vmaCreateBuffer into a pointer swap. Exact-size match:
 		// a given streamed buffer (tile / mesh) always renames to the same size, so the pool stays tight.
-		// GENERALSX_NORENAMEPOOL=1 bypasses the pool (always fresh VMA alloc) — lets a live test rule the
+		// GENERALS42_NORENAMEPOOL=1 bypasses the pool (always fresh VMA alloc) — lets a live test rule the
 		// recycling out as a suspect without giving up the rename guard itself.
-		static const bool s_noPool = getenv("GENERALSX_NORENAMEPOOL") != nullptr;
+		static const bool s_noPool = getenv("GENERALS42_NORENAMEPOOL") != nullptr;
 		for (size_t i = 0; !s_noPool && i < m_renamePool.size(); ++i) {
 			if (m_renamePool[i].size == r.size && m_renamePool[i].usage == r.usage) {
 				nb = m_renamePool[i].buf; na = m_renamePool[i].alloc; nbMapped = m_renamePool[i].mapped;
@@ -1293,7 +1293,7 @@ public:
 		}
 	}
 
-	// ---- GENERALSX_RENAMELOG telemetry ------------------------------------------------------------
+	// ---- GENERALS42_RENAMELOG telemetry ------------------------------------------------------------
 	// Rolls the current frame's rename cost into session stats. Called from EndFrame. Per-frame RINGLOG
 	// lines are unusable for a real play session (tens of thousands of frames, and the logging itself
 	// perturbs the timing), so this keeps only aggregates + the worst frames and writes a summary FILE.
@@ -1328,7 +1328,7 @@ public:
 		fprintf(f, "GeneralsX rename/in-flight-hazard telemetry  (%s)\n", isFinal ? "final" : "in progress");
 		fprintf(f, "mode=%s  pool=%s  frames=%llu\n\n",
 		        mode == kRenameOld ? "old(pre-fix)" : mode == kRenameOff ? "off" : "full(default)",
-		        getenv("GENERALSX_NORENAMEPOOL") ? "off" : "on", (unsigned long long)m_rlFrames);
+		        getenv("GENERALS42_NORENAMEPOOL") ? "off" : "on", (unsigned long long)m_rlFrames);
 		fprintf(f, "  !! UNGUARDED in-flight writes : %llu   <-- must be 0 in default mode; nonzero = the\n"
 		           "                                            guard has a hole and corruption is possible\n",
 		        (unsigned long long)m_rlUnguarded);
@@ -1477,8 +1477,8 @@ public:
 		// chain and let GenerateMips fill it after the level-0 upload (the same path the terrain/tree
 		// atlases use). Gate to reasonably-sized, non-render-target
 		// textures: tiny UI/glyph textures are drawn magnified (mips unused) and RTs manage
-		// their own levels. GENERALSX_NOAUTOMIP disables for A/B.
-		static const bool s_noAutoMip = getenv("GENERALSX_NOAUTOMIP") != nullptr;
+		// their own levels. GENERALS42_NOAUTOMIP disables for A/B.
+		static const bool s_noAutoMip = getenv("GENERALS42_NOAUTOMIP") != nullptr;
 		if (!s_noAutoMip && !fi.compressed && rec.mips == 1 && !d.renderTarget && rec.w >= 128 && rec.h >= 128) {
 			uint32_t m = (rec.w > rec.h ? rec.w : rec.h), full = 1;
 			while (m > 1) { m >>= 1; ++full; }
@@ -1561,9 +1561,9 @@ public:
 		// EXPERIMENT (anisotropic filtering): apply max anisotropy to every mipmapped linear sampler — this
 		// sharpens the terrain/ground textures at grazing angles (the distance no longer smears to mush).
 		// Gated to mipmapped, non-nearest samplers so the pixel-crisp UI / no-mip shadow decals are untouched.
-		// Opt-in via GENERALSX_ANISO=1.
-		// OPT-IN via GENERALSX_ANISO=1 (user verdict: legacy filtering by default).
-		static const bool s_aniso = getenv("GENERALSX_ANISO") != nullptr;
+		// Opt-in via GENERALS42_ANISO=1.
+		// OPT-IN via GENERALS42_ANISO=1 (user verdict: legacy filtering by default).
+		static const bool s_aniso = getenv("GENERALS42_ANISO") != nullptr;
 		if (m_anisoOK && s_aniso && d.mipmap && d.minF != Filter::Nearest && m_maxAniso > 1.0f) {
 			si.anisotropyEnable = VK_TRUE;
 			si.maxAnisotropy = m_maxAniso < 16.0f ? m_maxAniso : 16.0f;
@@ -1625,9 +1625,9 @@ public:
 		auto idIt = m_pipeIdByDesc.find(key);
 		if (idIt != m_pipeIdByDesc.end()) return PipelineHandle{ idIt->second };
 
-		// DIAG (GENERALSX_PIPELOG): time each on-demand pipeline build. Builds during gameplay frames
+		// DIAG (GENERALS42_PIPELOG): time each on-demand pipeline build. Builds during gameplay frames
 		// (not just load) drive the camera-scroll stutter — each is a shaderc compile + vkCreateGraphicsPipelines.
-		static const bool s_pipeLog = getenv("GENERALSX_PIPELOG") != nullptr;
+		static const bool s_pipeLog = getenv("GENERALS42_PIPELOG") != nullptr;
 		auto t0 = std::chrono::steady_clock::now();
 		VkPipeline pipe = BuildPipeline(d);
 		if (pipe == VK_NULL_HANDLE) return {};
@@ -1712,7 +1712,7 @@ public:
 			return;
 		}
 		auto ti = m_textures.find(th.id);
-		m_curTexId[slot] = (ti != m_textures.end()) ? th.id : 0;   // DIAG: for GENERALSX_DBG_DUMPTEX0
+		m_curTexId[slot] = (ti != m_textures.end()) ? th.id : 0;   // DIAG: for GENERALS42_DBG_DUMPTEX0
 		m_curTexView[slot] = (ti != m_textures.end() && ti->second.view) ? ti->second.view : m_dummyView;
 		auto si = m_samplers.find(sh.id);
 		m_curSampler[slot] = (si != m_samplers.end() && si->second) ? si->second : m_dummySampler;
@@ -1795,7 +1795,7 @@ public:
 	}
 
 	// ---- draw ---------------------------------------------------------------
-	// DIAG (GENERALSX_DRAWSKIP="a-b[,c-d...]"): skip per-frame draw indices in the given ranges —
+	// DIAG (GENERALS42_DRAWSKIP="a-b[,c-d...]"): skip per-frame draw indices in the given ranges —
 	// the bisection probe for "which draw paints these pixels". Logs the ranges once.
 	bool DbgSkipDraw()
 	{
@@ -1803,7 +1803,7 @@ public:
 		static bool s_init = false;
 		if (!s_init) {
 			s_init = true;
-			if (const char* v = getenv("GENERALSX_DRAWSKIP")) {
+			if (const char* v = getenv("GENERALS42_DRAWSKIP")) {
 				const char* p2 = v;
 				int a, b;
 				while (sscanf(p2, "%d-%d", &a, &b) == 2) {
@@ -1817,12 +1817,12 @@ public:
 		}
 		const int idx = (int)m_frameDrawIdx++;
 		if (idx == 0 && m_captureFrame >= 0 && (int64_t)m_frameCounter == m_captureFrame)
-			m_dbgTex0Id = m_curTexId[0];   // DIAG: GENERALSX_DBG_DUMPTEX0 grabs this image at EndFrame
+			m_dbgTex0Id = m_curTexId[0];   // DIAG: GENERALS42_DBG_DUMPTEX0 grabs this image at EndFrame
 		for (auto& r : s_ranges) if (idx >= r.first && idx < r.second) return true;
-		// GENERALSX_DRAWDUMP=1: on the capture frame, log every draw's per-frame index + a state
+		// GENERALS42_DRAWDUMP=1: on the capture frame, log every draw's per-frame index + a state
 		// fingerprint (index/vertex counts filled in by the caller would need plumbing — the view
 		// pointer of texture 0 is enough to group runs of same-texture draws).
-		static const bool s_dump = getenv("GENERALSX_DRAWDUMP") != nullptr;
+		static const bool s_dump = getenv("GENERALS42_DRAWDUMP") != nullptr;
 		if (s_dump && m_captureFrame >= 0 && (int64_t)m_frameCounter == m_captureFrame) {
 			VkLog("DD %d tex0=%p pipe=%p vb=%p ib=%p", idx, (void*)m_curTexView[0],
 			      (void*)m_curPipeline, (void*)m_curVB[0], (void*)m_curIB);
@@ -1837,7 +1837,7 @@ public:
 	void DrawIndexed(uint32_t indexCount, uint32_t startIndex, int32_t baseVertex, uint32_t minVertex, uint32_t vertexCount) override
 	{
 		if (DbgSkipDraw()) return;
-		{ static const bool s_ddi = getenv("GENERALSX_DRAWDUMP") != nullptr;   // DIAG: per-draw offsets for the arena hunt
+		{ static const bool s_ddi = getenv("GENERALS42_DRAWDUMP") != nullptr;   // DIAG: per-draw offsets for the arena hunt
 		  if (s_ddi && m_captureFrame >= 0 && (int64_t)m_frameCounter == m_captureFrame)
 		    VkLog("DDI %llu baseV=%d idxCnt=%u startIdx=%u minV=%u vCnt=%u vbBind=%llu arena=%d",
 		          (unsigned long long)(m_frameDrawIdx - 1), baseVertex, indexCount, startIndex, minVertex, vertexCount,
@@ -1848,7 +1848,7 @@ public:
 		// side(s) into the per-frame transient rings NOW (data is still correct at record time), bind those,
 		// and draw rebased. Robust regardless of write/draw ordering — unlike buffer renaming, which broke
 		// draws whose write/draw straddled a wrap. Covers VB-dynamic, IB-dynamic (static VB), and both.
-		static const bool s_noSnapshot = getenv("GENERALSX_NOSNAPSHOT") != nullptr;   // DIAG A/B
+		static const bool s_noSnapshot = getenv("GENERALS42_NOSNAPSHOT") != nullptr;   // DIAG A/B
 		// Mark the bound buffers as referenced by a recorded draw — a later same-frame write to a
 		// static one must then rename (RenameForWrite) instead of clobbering this draw's data.
 		if (m_curVBRec) m_curVBRec->lastDrawFrame = m_frameCounter;
@@ -1906,9 +1906,9 @@ public:
 				}
 			}
 			if (m_statLog) m_statScanMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - statS0).count();
-			// DIAG (GENERALSX_RINGDETAIL=1): also fingerprint successful WHALE spans (>512KB) — the
+			// DIAG (GENERALS42_RINGDETAIL=1): also fingerprint successful WHALE spans (>512KB) — the
 			// demand amplifiers that fill the ring before the overflow point.
-			static const bool s_ringDetailBig = getenv("GENERALSX_RINGDETAIL") != nullptr;
+			static const bool s_ringDetailBig = getenv("GENERALS42_RINGDETAIL") != nullptr;
 			if (s_ringDetailBig && vBytes > (512u << 10)) {
 				VkLog("RINGDETAIL f%llu WHALE: idxCnt=%u minIdx=%u spanKB=%llu stride=%u baseV=%d ibDyn=%d tex0=%u",
 				      (unsigned long long)m_frameCounter, indexCount, minIdx,
@@ -1917,7 +1917,7 @@ public:
 			VkDeviceSize cv = vbDyn ? (m_userVBCursor[m_frameIdx] + m_curStride - 1) / m_curStride * m_curStride  // stride-align
 			                        : m_userVBCursor[m_frameIdx];
 			VkDeviceSize ci = (m_userIBCursor[m_frameIdx] + idxSz - 1) & ~(idxSz - 1);                            // index-size align
-			m_ringVBWanted += vBytes; m_ringIBWanted += iBytes;   // DIAG (GENERALSX_RINGLOG): measure per-frame dynamic-geometry demand
+			m_ringVBWanted += vBytes; m_ringIBWanted += iBytes;   // DIAG (GENERALS42_RINGLOG): measure per-frame dynamic-geometry demand
 			// Fits in this frame's remaining ring? If NOT, do NOT wrap to 0 — that would clobber earlier
 			// snapshots whose (deferred) draws haven't executed yet (this broke the large water mesh). Fall
 			// through to the normal path instead; the ring is sized to hold a whole frame so this is rare.
@@ -1947,9 +1947,9 @@ public:
 				return;
 			}
 			++m_ringOverflowDraws;   // DIAG: snapshot didn't fit -> falls through to the (clobber-prone) shared-ring path below
-			// DIAG (GENERALSX_RINGDETAIL=1): fingerprint the draws that blow the ring — indexCount,
+			// DIAG (GENERALS42_RINGDETAIL=1): fingerprint the draws that blow the ring — indexCount,
 			// index span, stride, baseVertex, texture — to identify the culprit draw class.
-			static const bool s_ringDetail = getenv("GENERALSX_RINGDETAIL") != nullptr;
+			static const bool s_ringDetail = getenv("GENERALS42_RINGDETAIL") != nullptr;
 			if (s_ringDetail && m_ringOverflowDraws <= 20) {
 				uint32_t maxIdx = 0, mnIdx = minIdx;
 				if (vbDyn) { maxIdx = (uint32_t)(vBytes / (m_curStride ? m_curStride : 1)) + mnIdx - 1; }
@@ -1968,7 +1968,7 @@ public:
 		if (DbgSkipDraw()) return;
 		// Non-indexed draws from a DYNAMIC VB need the same snapshot as DrawIndexed (see comment there):
 		// the shared dynamic ring can wrap before submit and clobber the range this draw reads.
-		static const bool s_noSnapshot = getenv("GENERALSX_NOSNAPSHOT") != nullptr;   // DIAG A/B
+		static const bool s_noSnapshot = getenv("GENERALS42_NOSNAPSHOT") != nullptr;   // DIAG A/B
 		if (m_curVBRec) m_curVBRec->lastDrawFrame = m_frameCounter;   // rename-on-write trigger (see DrawIndexed)
 		if (m_curVB1Dynamic) ++m_dynStream1Draws;   // DIAG: dynamic stream-1 is NOT snapshotted (see RINGLOG)
 		if (!s_noSnapshot && m_curVBDynamic && m_curVBMap && m_curStride > 0 && vertexCount > 0) {
@@ -2050,7 +2050,7 @@ public:
 		// data into this frame's transient vertex ring, bind stream 0 to it, and draw through the common
 		// path. The pipeline (topology + vertex-input layout + stencil/blend state) is baked from the
 		// PipelineDesc the caller already set via SetPipeline, so a plain vkCmdDraw is correct.
-		static const bool s_noUserPrim = getenv("GENERALSX_NOUSERPRIM") != nullptr;   // DIAG: skip darkening quad/snow
+		static const bool s_noUserPrim = getenv("GENERALS42_NOUSERPRIM") != nullptr;   // DIAG: skip darkening quad/snow
 		if (s_noUserPrim) { ++m_drawUserSkipped; return; }
 		if (!m_recording || !m_frameActive || !m_inRenderPass || !vertexData || vertexCount == 0
 		    || m_curPipeline == VK_NULL_HANDLE) { ++m_drawUserSkipped; return; }
@@ -2082,7 +2082,7 @@ private:
 		app.apiVersion = VK_API_VERSION_1_1;   // widest modern desktop+mobile baseline
 
 		std::vector<const char*> layers;
-		if (const char* v = getenv("GENERALSX_VK_VALIDATION"); v && v[0] == '1') {
+		if (const char* v = getenv("GENERALS42_VK_VALIDATION"); v && v[0] == '1') {
 			if (HasValidationLayer()) layers.push_back("VK_LAYER_KHRONOS_validation");
 			else VkLog("validation requested but layer unavailable — continuing without");
 		}
@@ -2639,7 +2639,7 @@ private:
 		}
 	}
 
-	// DIAG (GENERALSX_SHADERLOG=1): census of the DISTINCT fixed-function shader VARIANTS a real
+	// DIAG (GENERALS42_SHADERLOG=1): census of the DISTINCT fixed-function shader VARIANTS a real
 	// play session builds — one line per new DescribeVariant key, with the modules it maps to. The
 	// pipeline cache counts PIPELINES (blend/depth/stencil/cull included), a large overcount of the
 	// shader variants; this counts what the desc->spec mapping actually distinguishes.
@@ -3157,11 +3157,11 @@ private:
 		m_userIBCursor[m_frameIdx] = 0;
 		m_userConstCursor[m_frameIdx] = 0; m_curUserOffset = 0; m_curBoneOffset = 0;
 		m_boneTexCursor[m_frameIdx] = 0; m_curBoneBaseRow = 0;
-		// DIAG (GENERALSX_ARENA_POISON=1): fill this frame's arena VB/IB ring with loud garbage after the
+		// DIAG (GENERALS42_ARENA_POISON=1): fill this frame's arena VB/IB ring with loud garbage after the
 		// cursor reset. Any draw that reads arena memory NOT written this frame (stale reservation / skipped
 		// fill / frames-in-flight slip) then renders obvious spikes (verts ~3.4e38) even headless — turning
 		// the live-only "reads bad arena data" corruption into a deterministic, DRAWSKIP-able failure.
-		static const bool s_arenaPoison = getenv("GENERALSX_ARENA_POISON") != nullptr;
+		static const bool s_arenaPoison = getenv("GENERALS42_ARENA_POISON") != nullptr;
 		if (s_arenaPoison) {
 			if (m_userVBRingMapped[m_frameIdx]) memset(m_userVBRingMapped[m_frameIdx], 0x7F, m_userVBRingSlotSize[m_frameIdx]);
 			if (m_userIBRingMapped[m_frameIdx]) memset(m_userIBRingMapped[m_frameIdx], 0x00, m_userIBRingSlotSize[m_frameIdx]);
@@ -3189,7 +3189,7 @@ private:
 				if (t.buf) {
 					// A renamed buffer whose fence has passed goes back to the recycle pool (bounded) so the
 					// next rename reuses it instead of allocating — kills the per-rewrite vmaCreateBuffer cost.
-					static const bool s_noPool = getenv("GENERALSX_NORENAMEPOOL") != nullptr;
+					static const bool s_noPool = getenv("GENERALS42_NORENAMEPOOL") != nullptr;
 					if (!force && !s_noPool && t.recycle && m_renamePool.size() < kRenamePoolCap) {
 						m_renamePool.push_back(FreeBuf{ t.buf, t.bufAlloc, t.bufMapped, t.bufSize, t.bufUsage });
 					} else {
@@ -3240,7 +3240,7 @@ private:
 	}
 
 	// ==== COMPUTE (Retro42 — GPU compute skinning foundation) ============================================
-	// Stage 1 self-test (GENERALSX_COMPUTETEST=1): compile a compute shader, build a compute pipeline +
+	// Stage 1 self-test (GENERALS42_COMPUTETEST=1): compile a compute shader, build a compute pipeline +
 	// descriptor set, dispatch it over a storage buffer, barrier, and read the result back — proving the
 	// whole compute path (which the RHI had none of) before compute skinning is built on top. Self-contained:
 	// creates and destroys every object locally.
@@ -3563,8 +3563,8 @@ private:
 
 	// capture / diagnostics
 	int          m_captureFrame = -1;
-	int          m_captureEvery = -1;   // GENERALSX_CAPTURE_EVERY: periodic BMP sampling cadence
-	std::string  m_capEveryOut;         // GENERALSX_CAPTURE_EVERY_OUT: base path for periodic BMPs
+	int          m_captureEvery = -1;   // GENERALS42_CAPTURE_EVERY: periodic BMP sampling cadence
+	std::string  m_capEveryOut;         // GENERALS42_CAPTURE_EVERY_OUT: base path for periodic BMPs
 	bool         m_liveCapture = false;   // F9 live dump: don't exit after capture
 	std::string  m_captureOut;
 	int          m_schedFrame = -1;     // scheduled capture parked while a live dump borrows the slot
@@ -3591,8 +3591,8 @@ private:
 	std::unordered_map<PipeKey, uint32_t, PipeKeyHash>   m_pipeIdByDesc; // canonical desc -> stable handle id (per-draw CreatePipeline)
 	uint64_t m_pipeBuilt = 0;
 	uint64_t m_ffBuilt = 0;                                             // of those, fixed-function (generator) builds
-	// GENERALSX_SHADERLOG census: distinct generated sources, and the DescribeVariant key that claimed each.
-	std::unordered_set<std::string> m_censusKeys;   // GENERALSX_SHADERLOG: first-seen variant keys
+	// GENERALS42_SHADERLOG census: distinct generated sources, and the DescribeVariant key that claimed each.
+	std::unordered_set<std::string> m_censusKeys;   // GENERALS42_SHADERLOG: first-seen variant keys
 
 	// Per-frame draw resources
 	VkDeviceSize   m_uboAlign = 16, m_uboRingSize = 0;
@@ -3620,7 +3620,7 @@ private:
 	VkDeviceSize   m_curUserOffset = 0;
 	uint32_t       m_boundUserOff = 0xFFFFFFFFu;
 	// Bone-palette UBO backing binding 10. Nothing uploads to it anymore (the per-object skinning path
-	// was removed with the GENERALSX_GPUSKIN mode cut) but the slot must stay bound: the shipped
+	// was removed with the GENERALS42_GPUSKIN mode cut) but the slot must stay bound: the shipped
 	// ff_skinned.vert module still declares the binding-10 UBO, so every descriptor set writes this
 	// buffer there and the dynamic-offset order (bindings 0, 9, 10) keeps its third entry.
 	VkDeviceSize   m_boneRingSize = 0;
@@ -3637,14 +3637,14 @@ private:
 	VkBuffer       m_userVBRing[kFramesInFlight] = {};
 	VmaAllocation  m_userVBRingAlloc[kFramesInFlight] = {};
 	void*          m_userVBRingMapped[kFramesInFlight] = {};
-	uint64_t       m_ringVBWanted = 0, m_ringIBWanted = 0, m_ringOverflowDraws = 0;   // DIAG (GENERALSX_RINGLOG): per-frame dynamic-geometry demand
+	uint64_t       m_ringVBWanted = 0, m_ringIBWanted = 0, m_ringOverflowDraws = 0;   // DIAG (GENERALS42_RINGLOG): per-frame dynamic-geometry demand
 	uint64_t       m_wrapUboEv = 0, m_wrapUcEv = 0, m_wrapPartEv = 0, m_wrapUserPrimEv = 0;   // ALWAYS-ON: per-frame ring wrap events (each = clobbered draws)
 	uint64_t       m_renameEv = 0;         // per-frame rename-on-write events (static buffer rewritten after a recorded draw)
 	uint64_t       m_renameOutOfFrameEv = 0;   // subset of m_renameEv: cross-frame renames done OUTSIDE the render frame (terrain updateCenter)
 	uint64_t       m_renameBytes = 0;          // per-frame total bytes copied by RenameForWrite (memcpy volume)
 	uint64_t       m_renameNs = 0;             // per-frame wall-ns spent in RenameForWrite (alloc+copy), only when m_ringLogTiming
-	bool           m_ringLogTiming = false;    // GENERALSX_RINGLOG=2: also time the rename path
-	// GENERALSX_RENAMELOG=<path|1>: session-aggregate rename/hazard telemetry written to a file (see
+	bool           m_ringLogTiming = false;    // GENERALS42_RINGLOG=2: also time the rename path
+	// GENERALS42_RENAMELOG=<path|1>: session-aggregate rename/hazard telemetry written to a file (see
 	// RenameLogEndFrame / WriteRenameLog). Built for LIVE play sessions, where per-frame RINGLOG output
 	// is unusable and self-perturbing. m_rlUnguarded is the headline number: in-flight writes left
 	// unprotected — must be 0 in the default mode.
@@ -3712,11 +3712,11 @@ private:
 	uint64_t     m_beginCount = 0, m_rtCount = 0;
 	std::vector<Trash> m_trash;   // deferred resource deletion
 
-	// DIAG (GENERALSX_STATLOG=1): per-frame CPU profile of the draw path, summarized every 30 frames.
+	// DIAG (GENERALS42_STATLOG=1): per-frame CPU profile of the draw path, summarized every 30 frames.
 	// Baseline instrument for the vulkan-opts work: shows where frame CPU goes (record vs GPU-wait),
 	// the per-draw bind cost Stage 1 targets, the snapshot-copy tax Stage 2 removes, and how much
 	// bind redundancy (same pipeline/textures as previous draw) there is to elide.
-	const bool m_statLog = getenv("GENERALSX_STATLOG") != nullptr;
+	const bool m_statLog = getenv("GENERALS42_STATLOG") != nullptr;
 	struct StatWindow {
 		double   frameMs = 0, frameMaxMs = 0, waitMs = 0, bindMs = 0, snapMs = 0;
 		double   scanMs = 0, copyMs = 0;                 // DIAG: split of snapMs (scan-span vs memcpy)

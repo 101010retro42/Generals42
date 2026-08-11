@@ -40,7 +40,7 @@
 // ---------------------------------------------------------------------------------------------------
 Bool Stance::isEnabled()
 {
-	static const Bool s_on = !(getenv("GENERALSX_NOSTANCES") != NULL && atoi(getenv("GENERALSX_NOSTANCES")) != 0);
+	static const Bool s_on = !(getenv("GENERALS42_NOSTANCES") != NULL && atoi(getenv("GENERALS42_NOSTANCES")) != 0);
 	if (!s_on)
 		return FALSE;
 
@@ -126,9 +126,9 @@ UnitStance Stance::stanceOf( const Object* obj )
 	// even return fire, and orderOverridesStance did not rescue them either: it recognises an attack
 	// order only from CMD_FROM_PLAYER, while every scripted attack is CMD_FROM_SCRIPT and every AI
 	// one is CMD_FROM_AI. Human-owned units got the override; the identical AI unit never did.
-	// GENERALSX_STANCE_AIUNITS=1 puts AI-owned units back under the stance (for A/B only).
-	static const Bool s_aiUnits = (getenv("GENERALSX_STANCE_AIUNITS") != NULL
-																 && atoi(getenv("GENERALSX_STANCE_AIUNITS")) != 0);
+	// GENERALS42_STANCE_AIUNITS=1 puts AI-owned units back under the stance (for A/B only).
+	static const Bool s_aiUnits = (getenv("GENERALS42_STANCE_AIUNITS") != NULL
+																 && atoi(getenv("GENERALS42_STANCE_AIUNITS")) != 0);
 	if (!s_aiUnits)
 	{
 		const Player* owner = obj->getControllingPlayer();
@@ -179,7 +179,7 @@ UnitStance Stance::defaultStanceFor( const Object* obj )
 
 	// Test hook: start EVERY object on one rung (0/1/2). No UI needed, so a headless scenario can
 	// answer "what does an army of stand-ground tanks actually do?" before the control exists.
-	static const char* s_forceAll = getenv("GENERALSX_STANCE_ALL");
+	static const char* s_forceAll = getenv("GENERALS42_STANCE_ALL");
 	if (s_forceAll != NULL)
 	{
 		const Int f = atoi(s_forceAll);

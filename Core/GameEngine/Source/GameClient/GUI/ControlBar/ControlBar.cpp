@@ -1158,13 +1158,13 @@ void ControlBar::init()
 				m_commandWindows[ i ]->winSetStatus( WIN_STATUS_USE_OVERLAY_STATES );
 
 				//
-				// Retro42 repeat-production (GENERALSX_NOREPEAT=1 disables): let command
+				// Retro42 repeat-production (GENERALS42_NOREPEAT=1 disables): let command
 				// buttons emit GBM_SELECTED_RIGHT so right-click on a unit-build button can
 				// queue a repeating entry.  processCommandUI swallows right-clicks on every
 				// other command type.  The pushbutton input func tests the INSTANCE-data
 				// status, so the bit must be set on the window status AND the instance data.
 				//
-				static const Bool s_noRepeat = (getenv("GENERALSX_NOREPEAT") != nullptr);
+				static const Bool s_noRepeat = (getenv("GENERALS42_NOREPEAT") != nullptr);
 				if (!s_noRepeat)
 				{
 					m_commandWindows[ i ]->winSetStatus( WIN_STATUS_RIGHT_CLICK );
@@ -1820,7 +1820,7 @@ void ControlBar::onPlayerSciencePurchasePointsChanged(const Player *p)
 //-------------------------------------------------------------------------------------------------
 static Drawable *getHomogeneousCommandRepresentative( const DrawableList *selected )
 {
-	static const Bool s_buildingMultiSelect = (getenv("GENERALSX_NOMULTIBUILDING") == nullptr);
+	static const Bool s_buildingMultiSelect = (getenv("GENERALS42_NOMULTIBUILDING") == nullptr);
 	if( !s_buildingMultiSelect )
 		return nullptr;
 	if( selected == nullptr || selected->size() < 2 )

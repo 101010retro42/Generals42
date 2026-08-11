@@ -6427,7 +6427,7 @@ Int Pathfinder::examineNeighboringCells(PathfindCell *parentCell, PathfindCell *
 				newCostSoFar += COST_ORTHOGONAL;
 			}
 
-			// GENERALSX_PATHCLEAR: soft clearance gradient for the PER-UNIT path (findPath only;
+			// GENERALS42_PATHCLEAR: soft clearance gradient for the PER-UNIT path (findPath only;
 			// findGroundPath has its own). Retail's 1-cell "pinched" cost barely holds a path off
 			// an edge, so an individual unit hugs the inside corner and a crowd funnels. Probe the
 			// local clear diameter (findGroundPath's clearCellForDiameter) and charge for each cell
@@ -6437,9 +6437,9 @@ Int Pathfinder::examineNeighboringCells(PathfindCell *parentCell, PathfindCell *
 			// PATHCLEAR = desired clear diameter in cells (0 = off = retail); PATHCLEARK = strength
 			// as a percent of COST_ORTHOGONAL per missing cell (default 50).
 			{
-				static const Int s_pathClear = getenv("GENERALSX_PATHCLEAR") ? atoi(getenv("GENERALSX_PATHCLEAR")) : 0;
+				static const Int s_pathClear = getenv("GENERALS42_PATHCLEAR") ? atoi(getenv("GENERALS42_PATHCLEAR")) : 0;
 				if (s_pathClear > 0 && newCell->getType() == PathfindCell::CELL_CLEAR) {
-					static const Int s_pathClearK = getenv("GENERALSX_PATHCLEARK") ? atoi(getenv("GENERALSX_PATHCLEARK")) : 50;
+					static const Int s_pathClearK = getenv("GENERALS42_PATHCLEARK") ? atoi(getenv("GENERALS42_PATHCLEARK")) : 50;
 					Int clearDia = clearCellForDiameter(isCrusher, newCellCoord.x, newCellCoord.y, newCell->getLayer(), s_pathClear);
 					if (clearDia < s_pathClear) {
 						newCostSoFar += ((s_pathClear - clearDia) * COST_ORTHOGONAL * s_pathClearK) / 100;
@@ -10809,10 +10809,10 @@ Path *Pathfinder::findAttackPath( const Object *obj, const LocomotorSet& locomot
 	Bool centerInCell;
 	getRadiusAndCenter(obj, radius, centerInCell);
 
-	// Retro42 standoff bench (GENERALSX_STANDOFFLOG=1): count every entry, so "the quick check
+	// Retro42 standoff bench (GENERALS42_STANDOFFLOG=1): count every entry, so "the quick check
 	// answered" can be told apart from "findAttackPath was never called at all" -- the first probe
 	// run could not distinguish them.
-	static const Bool s_standoffLog = (getenv("GENERALSX_STANDOFFLOG") != nullptr);
+	static const Bool s_standoffLog = (getenv("GENERALS42_STANDOFFLOG") != nullptr);
 	if (s_standoffLog)
 	{
 		Coord3D gp = victim ? *victim->getPosition() : *victimPos;
@@ -10860,7 +10860,7 @@ Path *Pathfinder::findAttackPath( const Object *obj, const LocomotorSet& locomot
 			if (isAttackViewBlockedByObstacle(obj, testPos, victim, *victimPos))
 				continue;
 
-			// Retro42 standoff bench (GENERALSX_STANDOFFLOG=1): the quick check is the suspected
+			// Retro42 standoff bench (GENERALS42_STANDOFFLOG=1): the quick check is the suspected
 			// creep source -- it only ever looks OUTWARD from i=1, so the shortest answer it can
 			// give is "half a cell closer". Log what it hands back and how much ground that costs.
 			if (s_standoffLog)

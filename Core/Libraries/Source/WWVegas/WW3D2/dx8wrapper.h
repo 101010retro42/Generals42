@@ -410,7 +410,7 @@ public:
 		unsigned short min_vertex_index,
 		unsigned short vertex_count);
 	// Immediate-mode draw from a user vertex pointer (no bound vertex buffer) — the shape of D3D8
-	// DrawPrimitiveUP, always routed through the RHI (the old GENERALSX_RHI gate and the direct
+	// DrawPrimitiveUP, always routed through the RHI (the old GENERALS42_RHI gate and the direct
 	// device path are both gone). For small one-off draws (e.g. the occluded player-color stencil
 	// overlay) where building a vertex buffer isn't worth it. The caller sets render state
 	// beforehand.
@@ -526,7 +526,7 @@ public:
 	static void Set_RHI_Soft_Alpha(bool on);   // soft alpha particles (sorted translucents; Vulkan)
 	// Retro42 Vulkan: TRUE when flat water renders the retail dest-alpha soft edge (shoreline
 	// ramp tiles + SRCBLEND=DESTALPHA water — proven live on DXVK by kill-switch probes). Default
-	// on Vulkan; GENERALSX_WATER_SOFTEDGE=1 opts into the enhanced water-mesh per-pixel ramp.
+	// on Vulkan; GENERALS42_WATER_SOFTEDGE=1 opts into the enhanced water-mesh per-pixel ramp.
 	static bool Is_Vulkan_Retail_Water();
 	// Scoped raw-state route for the water draw's dest-alpha blend (mode 1 = INVDESTALPHA dst,
 	// mode 2 = additive/ONE dst, 0 = off). No-op on the RHI/D3D8.
@@ -547,7 +547,7 @@ public:
 	// (lerp(base@uv0, blend@uv1, vertexAlpha) x diffuse x cloud x lightmap), replacing the 4-pass
 	// FF decomposition whose pass split broke diagonal blend cells. Enable for the following
 	// terrain-tile draws with the two camera-space noise matrices + cloud/lightmap textures
-	// (either may be null); nullptr cloudMat disables. GENERALSX_NOTERRAINPS reverts to multipass.
+	// (either may be null); nullptr cloudMat disables. GENERALS42_NOTERRAINPS reverts to multipass.
 	static void Set_RHI_Terrain_Unified(const float* cloudScaleOffset, const float* lightScaleOffset,
 	                                    TextureClass* cloudTex, TextureClass* lightTex,
 	                                    bool blendTile = false);

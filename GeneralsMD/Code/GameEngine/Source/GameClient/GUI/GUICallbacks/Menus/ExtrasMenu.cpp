@@ -240,7 +240,7 @@ static void saveExtras()
 	if (checkPitchDrag) {
 		Bool pitchDragEnabled = GadgetCheckBoxIsChecked(checkPitchDrag);
 		{
-			static const bool s_uilog = getenv("GENERALSX_UILOG") != nullptr;
+			static const bool s_uilog = getenv("GENERALS42_UILOG") != nullptr;
 			if (s_uilog)
 				fprintf(stderr, "UILOG: saveExtras pitchDrag checked=%d\n", (int)pitchDragEnabled);
 		}
@@ -314,7 +314,7 @@ WindowMsgHandledType ExtrasMenuSystem(GameWindow *window, UnsignedInt msg,
 			Int controlID = control->winGetWindowId();
 
 			{
-				static const bool s_uilog = getenv("GENERALSX_UILOG") != nullptr;
+				static const bool s_uilog = getenv("GENERALS42_UILOG") != nullptr;
 				if (s_uilog)
 					fprintf(stderr, "UILOG: ExtrasMenuSystem GBM_SELECTED id=%d (back=%d defaults=%d accept=%d)\n",
 						controlID, (int)buttonBack, (int)buttonDefaults, (int)buttonAccept);
@@ -355,7 +355,7 @@ WindowMsgHandledType ExtrasMenuInput(GameWindow *window, UnsignedInt msg,
 		case GWM_LEFT_DOWN:
 		case GWM_LEFT_UP:
 		{
-			static const bool s_uilog = getenv("GENERALSX_UILOG") != nullptr;
+			static const bool s_uilog = getenv("GENERALS42_UILOG") != nullptr;
 			if (s_uilog)
 				fprintf(stderr, "UILOG: ExtrasMenuInput swallow msg=%x pos=%d,%d\n", msg,
 					(int)(mData1 & 0xffff), (int)((mData1 >> 16) & 0xffff));

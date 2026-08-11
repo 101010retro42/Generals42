@@ -1354,10 +1354,10 @@ void TextureLoadTaskClass::Finish_Load()
 
 void TextureLoadTaskClass::Apply_Missing_Texture()
 {
-	// Retro42 diagnostic (GENERALSX_TEXLOG=1): report every texture that falls back to the
+	// Retro42 diagnostic (GENERALS42_TEXLOG=1): report every texture that falls back to the
 	// missing-texture dummy — on the RHI backends these draw INVISIBLE (transparent dummy),
 	// so a silently-missing texture = a silently-missing effect.
-	static const bool s_texLog = getenv("GENERALSX_TEXLOG") != nullptr;
+	static const bool s_texLog = getenv("GENERALS42_TEXLOG") != nullptr;
 	if (s_texLog && Texture)
 		fprintf(stderr, "TEXLOG: MISSING texture '%s'\n", Texture->Get_Full_Path().str());
 

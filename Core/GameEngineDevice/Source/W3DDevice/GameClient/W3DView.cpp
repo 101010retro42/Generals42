@@ -1705,11 +1705,11 @@ void W3DView::update()
 	TheTerrainVisual->updateSeismicSimulations();
 #endif
 
-	// Retro42 diag (GENERALSX_CAMLOG=1): dump the final tactical-camera state each frame. Used to pin
+	// Retro42 diag (GENERALS42_CAMLOG=1): dump the final tactical-camera state each frame. Used to pin
 	// down the Generals'-Challenge intro->gameplay handoff, where the camera shows a wrong angle/side for
 	// a split second before settling. Frames where the scripted/user-control state changes are marked '*'.
 	{
-		static const Bool s_camLog = (getenv("GENERALSX_CAMLOG") != nullptr);
+		static const Bool s_camLog = (getenv("GENERALS42_CAMLOG") != nullptr);
 		if (s_camLog)
 		{
 			static ScriptedState s_prevScripted = 0xffffffffu;
@@ -2215,8 +2215,8 @@ void W3DView::forceRedraw()
 void W3DView::setAngle( Real radians )
 {
 	{
-		// Retro42 diag (GENERALSX_CAMLOG=1)
-		static const Bool s_camLog = (getenv("GENERALSX_CAMLOG") != nullptr);
+		// Retro42 diag (GENERALS42_CAMLOG=1)
+		static const Bool s_camLog = (getenv("GENERALS42_CAMLOG") != nullptr);
 		if (s_camLog)
 			fprintf(stderr, "[CAMLOG] >>setAngle f%d ang=%.1f (was %.1f)\n",
 				TheGameLogic ? (Int)TheGameLogic->getFrame() : -1, radians * 57.29578f, m_angle * 57.29578f), fflush(stderr);
@@ -2679,8 +2679,8 @@ Bool W3DView::screenToTerrain( const ICoord2D *screen, Coord3D *world )
 void W3DView::lookAt( const Coord3D *o )
 {
 	{
-		// Retro42 diag (GENERALSX_CAMLOG=1)
-		static const Bool s_camLog = (getenv("GENERALSX_CAMLOG") != nullptr);
+		// Retro42 diag (GENERALS42_CAMLOG=1)
+		static const Bool s_camLog = (getenv("GENERALS42_CAMLOG") != nullptr);
 		if (s_camLog)
 			fprintf(stderr, "[CAMLOG] >>lookAt  f%d target(%.1f,%.1f) fromPos(%.1f,%.1f) ang=%.1f\n",
 				TheGameLogic ? (Int)TheGameLogic->getFrame() : -1, o->x, o->y, m_pos.x, m_pos.y, m_angle * 57.29578f), fflush(stderr);
@@ -2741,10 +2741,10 @@ void W3DView::lookAt( const Coord3D *o )
 	// second. Snap the yaw to default HERE, on the same frame as the reposition, so the correct gameplay
 	// view appears immediately. Scoped tight: only in a challenge game (armed in GameLogic::startNewGame),
 	// only after the intro cinematic actually ran (state 2), only while the player isn't in control, and
-	// only once. GENERALSX_NOCAMHANDOFF disables it for A/B.
+	// only once. GENERALS42_NOCAMHANDOFF disables it for A/B.
 	if (m_introHandoffState == 2 && !m_isUserControlled)
 	{
-		static const Bool s_noHandoff = (getenv("GENERALSX_NOCAMHANDOFF") != nullptr);
+		static const Bool s_noHandoff = (getenv("GENERALS42_NOCAMHANDOFF") != nullptr);
 		if (!s_noHandoff)
 			setAngleToDefault();
 		m_introHandoffState = 0;
@@ -3869,8 +3869,8 @@ bool W3DView::getDesiredTerrainDrawSize(ICoord2D &dimensions) const
 // and delayed shrink.
 Int W3DView::calcTerrainWindowCells(Real terrainScale)
 {
-	static const Bool s_camWinLog = (getenv("GENERALSX_CAMWINLOG") != nullptr);
-	static const Int s_capOverride = getenv("GENERALSX_CAMWINCAP") ? atoi(getenv("GENERALSX_CAMWINCAP")) : 0;
+	static const Bool s_camWinLog = (getenv("GENERALS42_CAMWINLOG") != nullptr);
+	static const Int s_capOverride = getenv("GENERALS42_CAMWINCAP") ? atoi(getenv("GENERALS42_CAMWINCAP")) : 0;
 	const Int MARGIN_CELLS = 8;					// covers centering slop in updateCenter's two algorithms
 	const Int STEP_CELLS = VERTEX_BUFFER_TILE_LENGTH;	// resize granularity, aligned to VB tiles
 	const Int SHRINK_DELAY_FRAMES = 60;			// requirement must hold this long before the window shrinks
@@ -3985,7 +3985,7 @@ void W3DView::updateTerrain()
 
 	const Vector3 cameraPivot(m_pos.x, m_pos.y, m_pos.z);
 	static const Bool s_footprintWindow =
-		!(getenv("GENERALSX_CAMWIN") && atoi(getenv("GENERALSX_CAMWIN")) == 0);
+		!(getenv("GENERALS42_CAMWIN") && atoi(getenv("GENERALS42_CAMWIN")) == 0);
 	const Real terrainScale = TheGlobalData->m_terrainDrawDistanceScale;
 	Int drawWidth;
 	Int drawHeight;
@@ -4017,7 +4017,7 @@ void W3DView::updateTerrain()
 	}
 	else
 	{
-		// Legacy sizing (GENERALSX_CAMWIN=0): binary pitch threshold, ignores camera height/FOV.
+		// Legacy sizing (GENERALS42_CAMWIN=0): binary pitch threshold, ignores camera height/FOV.
 		const Real cameraPitch = asin(fabs(m_3DCamera->Get_Forward_Dir().Z));
 		if (cameraPitch > ViewDefaultLowPitchRadians)
 		{

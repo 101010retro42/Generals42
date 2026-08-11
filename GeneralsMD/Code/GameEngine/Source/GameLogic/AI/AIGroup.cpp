@@ -552,7 +552,7 @@ void AIGroup::computeIndividualDestination( Coord3D *dest, const Coord3D *groupD
 
 static const Int PATH_DIAMETER_IN_CELLS = 6;
 
-// GENERALSX_GROUPDIA (clearance-centered corridor): the clearance diameter, in
+// GENERALS42_GROUPDIA (clearance-centered corridor): the clearance diameter, in
 // pathfind cells, for the shared GROUP corridor traced by findGroundPath. findGroundPath
 // charges a soft cost (+0.6*(diameter-clearance) per cell) for stretches narrower than
 // this, so a LARGER value pushes the spine to hold distance from pits/walls and sit
@@ -563,31 +563,31 @@ static const Int PATH_DIAMETER_IN_CELLS = 6;
 static Int getGroupPathDiameter()
 {
 	// Default 10 (a centred corridor that holds distance from pits/walls). Validated a net win
-	// across pinch AND open-terrain scenarios. GENERALSX_GROUPDIA overrides. 6 = retail width.
-	static const Int s_dia = getenv("GENERALSX_GROUPDIA") ? atoi(getenv("GENERALSX_GROUPDIA")) : 10;
+	// across pinch AND open-terrain scenarios. GENERALS42_GROUPDIA overrides. 6 = retail width.
+	static const Int s_dia = getenv("GENERALS42_GROUPDIA") ? atoi(getenv("GENERALS42_GROUPDIA")) : 10;
 	return s_dia;
 }
 
-// GENERALSX_NOCORRIDOR: skip the shared-corridor column movers on a group move. Their
+// GENERALS42_NOCORRIDOR: skip the shared-corridor column movers on a group move. Their
 // AI_FOLLOW_PATH follower discipline makes each unit fight to rejoin its assigned lane and
 // permanently freezes dense convoys (benched 6/30 frozen on the user's own plain maneuver).
 // With this on, every unit paths individually instead (retail destination selection is
-// unchanged). NOTE: this bypasses friend_computeGroundPath, so GENERALSX_GROUPDIA has no
+// unchanged). NOTE: this bypasses friend_computeGroundPath, so GENERALS42_GROUPDIA has no
 // effect while NOCORRIDOR is set — the two are mutually exclusive.
 static Bool groupNoCorridor()
 {
-	static const Bool s_nc = (getenv("GENERALSX_NOCORRIDOR") != nullptr);
+	static const Bool s_nc = (getenv("GENERALS42_NOCORRIDOR") != nullptr);
 	return s_nc;
 }
 
-// GENERALSX_FANWIDE: widen the corridor column fan into a group-scaled band. Retail fans
+// GENERALS42_FANWIDE: widen the corridor column fan into a group-scaled band. Retail fans
 // vehicles into 2-3 columns at ~+/-15wu; this spreads them across many lanes sized to the
 // group (lanes ~= sqrt(N), capped at FANWIDE), so 30 tanks travel as a wide motorway instead
 // of a 3-lane queue. Each lane offset is CLAMPED to the local clear width (clearCellForDiameter)
 // at every corridor node, so the band fans out in open ground and smoothly CONVERGES to
 // single/double file at a bridge or wall-gap (converge, not stick) then re-fans after.
 // FANWIDE = the max lane count (0 = off = retail 2-3 columns).
-// GENERALSX_ARRIVE: group units settle into a filled blob and lock in place (SETTLED, no moveAllies
+// GENERALS42_ARRIVE: group units settle into a filled blob and lock in place (SETTLED, no moveAllies
 // shoving) instead of a 1D line with a destination scrum. REDESIGNED (far-fill): each unit aims at
 // the FAR EDGE of the zone in its lane and stacks behind whoever arrives first, so the blob fills
 // far-to-near with no cross-formation jockeying; a generous acceptance zone lets stalled units park
@@ -595,17 +595,17 @@ static Bool groupNoCorridor()
 // settle, 1.3-1.8x wander). =0 falls back to the 1D fan spread + retail arrival.
 static Bool getGroupArrival()
 {
-	// Default ON (play-test approved): the far-fill blob arrival. GENERALSX_ARRIVE=0 reverts to the
+	// Default ON (play-test approved): the far-fill blob arrival. GENERALS42_ARRIVE=0 reverts to the
 	// 1D fan spread + retail arrival.
-	static const Bool s_on = !getenv("GENERALSX_ARRIVE") || atoi(getenv("GENERALSX_ARRIVE")) != 0;
+	static const Bool s_on = !getenv("GENERALS42_ARRIVE") || atoi(getenv("GENERALS42_ARRIVE")) != 0;
 	return s_on;
 }
 
 static Int getFanWideLanes(Int numUnits)
 {
-	static const Bool s_hasEnv = (getenv("GENERALSX_FANWIDE") != nullptr);
-	static const Int  s_forced = s_hasEnv ? atoi(getenv("GENERALSX_FANWIDE")) : 0;
-	if (s_hasEnv) return s_forced;   // GENERALSX_FANWIDE: 0 = off (retail 3-column), N = forced lanes
+	static const Bool s_hasEnv = (getenv("GENERALS42_FANWIDE") != nullptr);
+	static const Int  s_forced = s_hasEnv ? atoi(getenv("GENERALS42_FANWIDE")) : 0;
+	if (s_hasEnv) return s_forced;   // GENERALS42_FANWIDE: 0 = off (retail 3-column), N = forced lanes
 	// Auto (default): lane count scales with the group — ~5 units/lane — so 30 tanks make ~6 lanes,
 	// 40 make ~8, a handful stay tight. Capped at 12 (terrain rarely holds a wider band anyway).
 	Int lanes = (Int)((numUnits / 5.0f) + 0.5f);
@@ -1495,7 +1495,7 @@ Bool AIGroup::friend_moveVehicleToPos( const Coord3D *pos, CommandSourceType cmd
 
 
 
-	// GENERALSX_FANWIDE: size the band from the group and (re)store each vehicle's lateral lane
+	// GENERALS42_FANWIDE: size the band from the group and (re)store each vehicle's lateral lane
 	// offset in tmpValue, keyed by its cross-normal rank (iter is sorted along the band normal),
 	// AFTER retail's column balancing above. Continuous fraction -> a filled band rather than a
 	// few discrete columns; the clamp to local clear width happens per node in the loop below.
@@ -1515,7 +1515,7 @@ Bool AIGroup::friend_moveVehicleToPos( const Coord3D *pos, CommandSourceType cmd
 	// FANRAMP: distance (wu) over which the band widens from the group's current width to full,
 	// so a tightly-staged pack spreads GRADUALLY as it rolls forward instead of every unit
 	// lunging sideways to its lane at once (which makes them cross + block while unpacking).
-	static const Real fanRampDist = getenv("GENERALSX_FANRAMP") ? (Real)atoi(getenv("GENERALSX_FANRAMP")) : 150.0f;
+	static const Real fanRampDist = getenv("GENERALS42_FANRAMP") ? (Real)atoi(getenv("GENERALS42_FANRAMP")) : 150.0f;
 	if (fanLanes > 0) {
 		// FANWIDE is the requested lane count directly (capped at the unit count). Previously it
 		// was min(sqrt(N), FANWIDE), which forced a SQUARE formation — a 200-unit group got only
@@ -1544,11 +1544,11 @@ Bool AIGroup::friend_moveVehicleToPos( const Coord3D *pos, CommandSourceType cmd
 		// Far-fill zone geometry: depth pushes the per-lane aim point forward to the FAR edge so the
 		// blob seeds there and fills back toward the near edge (centred on the click); radius is the
 		// generous acceptance zone (a stalled unit anywhere inside it parks "good enough"). Scales
-		// with the group: deeper/wider for bigger groups. Tunable: GENERALSX_ARRDEPTH / ARRZONE.
+		// with the group: deeper/wider for bigger groups. Tunable: GENERALS42_ARRDEPTH / ARRZONE.
 		if (getGroupArrival()) {
 			const Real slotSpacing = 24.0f;
-			static const Real depthMul = getenv("GENERALSX_ARRDEPTH") ? (Real)atof(getenv("GENERALSX_ARRDEPTH")) : 1.0f;
-			static const Real zoneMul  = getenv("GENERALSX_ARRZONE")  ? (Real)atof(getenv("GENERALSX_ARRZONE"))  : 1.0f;
+			static const Real depthMul = getenv("GENERALS42_ARRDEPTH") ? (Real)atof(getenv("GENERALS42_ARRDEPTH")) : 1.0f;
+			static const Real zoneMul  = getenv("GENERALS42_ARRZONE")  ? (Real)atof(getenv("GENERALS42_ARRZONE"))  : 1.0f;
 			// Push the far anchor forward by ~one blob RADIUS (slotSpacing*sqrt(N/pi)), so the blob —
 			// which grows BACKWARD from the far anchor — ends up CENTRED on the click rather than
 			// settling short of it. Self-centres for any group size / lane count.

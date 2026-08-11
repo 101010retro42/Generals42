@@ -272,7 +272,7 @@ WindowMsgHandledType ControlBar::stanceBadgeInput( GameWindow* win, UnsignedInt 
 		GameMessage* m = TheMessageStream->appendMessage( GameMessage::MSG_SET_UNIT_STANCE );
 		m->appendIntegerArgument( i );
 
-		static const Bool s_log = (getenv("GENERALSX_STANCELOG") != nullptr);
+		static const Bool s_log = (getenv("GENERALS42_STANCELOG") != nullptr);
 		if (s_log)
 			fprintf(stderr, "[STANCE] badge click -> %s\n", Stance::name( (UnitStance)i ));
 
@@ -311,7 +311,7 @@ void ControlBar::attachStanceBadges( GameWindow* cameoWin )
 			DEBUG_LOG(("stance badges: MappedImage '%s' is MISSING -- is "
 								 "Data/INI/MappedImages/HandCreated/zz_generalsx_stance.ini deployed, with "
 								 "Art/Textures/gx_stance.tga alongside it?", kNames[i]));
-		if (getenv("GENERALSX_STANCELOG") != nullptr)
+		if (getenv("GENERALS42_STANCELOG") != nullptr)
 			fprintf(stderr, "[STANCE] image %-22s %s\n", kNames[i], found ? "ok" : "MISSING");
 	}
 }

@@ -22,8 +22,8 @@ trap 'rm -rf "$OUTDIR"' EXIT
 g++ -std=c++17 -O0 -o "$BIN" "$COMMON/ffshader_dump.cpp"
 
 # Scrub every env the generator reads so the output is deterministic.
-OUT="$(env -u GENERALSX_NOWATERTINT -u GENERALSX_WATERTINT_K -u GENERALSX_WATERTINT_MAX \
-           -u GENERALSX_WATERDEPTHVIZ -u GENERALSX_SHOWTEX -u GENERALSX_SHOWDIFFUSE -u GENERALSX_SHOWUV \
+OUT="$(env -u GENERALS42_NOWATERTINT -u GENERALS42_WATERTINT_K -u GENERALS42_WATERTINT_MAX \
+           -u GENERALS42_WATERDEPTHVIZ -u GENERALS42_SHOWTEX -u GENERALS42_SHOWDIFFUSE -u GENERALS42_SHOWUV \
            "$BIN")"
 
 if [ "${1:-}" = "--regen" ]; then

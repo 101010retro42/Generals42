@@ -3087,7 +3087,7 @@ void WaterRenderObjClass::drawTrapezoidWater(Vector3 points[4])
 	// against the per-pixel depth ramp the terrain's shoreline tiles wrote into dest alpha (proven
 	// live on DXVK back then by the DBG_NOSHORELINE / DBG_NODESTBLEND kill-switch probes: disabling
 	// either turned DXVK's translucent shallows opaque). The
-	// enhanced water-mesh per-pixel ramp stays available via GENERALSX_WATER_SOFTEDGE=1; note it
+	// enhanced water-mesh per-pixel ramp stays available via GENERALS42_WATER_SOFTEDGE=1; note it
 	// approximates depth by interpolating heightmap samples taken at water-mesh vertices, which
 	// pushes the zero-crossing away from the true waterline wherever a vertex lands on terrain
 	// high above the water (why it never quite matched the reference).
@@ -3223,8 +3223,8 @@ void WaterRenderObjClass::drawTrapezoidWater(Vector3 points[4])
 	// getRiverVertexDiffuse approximation above is coarse (40-unit cells, linear interp) and renders
 	// fogged water at ~50% brightness — clearly visible against near-black fogged terrain, and it
 	// cannot reproduce the black border clamp outside the playable area (the "bright water in the
-	// shroud" bug, save 00000001). GENERALSX_WATERSHROUD=0 reverts to the per-vertex path (A/B).
-	static const char* s_wsEnv = getenv("GENERALSX_WATERSHROUD");
+	// shroud" bug, save 00000001). GENERALS42_WATERSHROUD=0 reverts to the per-vertex path (A/B).
+	static const char* s_wsEnv = getenv("GENERALS42_WATERSHROUD");
 	const Bool perPixelShroud = !(s_wsEnv && s_wsEnv[0] == '0') && glesShroud != nullptr;
 	if (perPixelShroud)
 		glesShroud = nullptr;	//vertex diffuse stays unshrouded; the shroud is applied per-pixel at the draw
@@ -3435,9 +3435,9 @@ void WaterRenderObjClass::drawTrapezoidWater(Vector3 points[4])
 	setupFlatWaterShader();// lorenzen sez use the alpha shader
 
 	//If video card supports it and it's enabled, feather the water edge using destination alpha
-	// DIAG (GENERALSX_DBG_NODESTBLEND=1): skip the DESTALPHA blend pokes — it probed whether
+	// DIAG (GENERALS42_DBG_NODESTBLEND=1): skip the DESTALPHA blend pokes — it probed whether
 	// they survived ShaderClass::Apply's state diffing and drove the DXVK reference's water look.
-	static const Bool s_dbgNoDestBlend = getenv("GENERALSX_DBG_NODESTBLEND") != nullptr;
+	static const Bool s_dbgNoDestBlend = getenv("GENERALS42_DBG_NODESTBLEND") != nullptr;
 	if (!s_dbgNoDestBlend && DX8Wrapper::getBackBufferFormat() == WW3D_FORMAT_A8R8G8B8 && TheGlobalData->m_showSoftWaterEdge && TheWaterTransparency->m_transparentWaterDepth !=0)
 	{		DX8Wrapper::Set_DX8_Render_State(D3DRS_SRCBLEND, D3DBLEND_DESTALPHA );
 			if (!TheWaterTransparency->m_additiveBlend)
@@ -3474,7 +3474,7 @@ void WaterRenderObjClass::drawTrapezoidWater(Vector3 points[4])
 //		}
 //#endif // FEATHER_WATER
 //#endif //WAVY_WATER
-		// (The opt-in GENERALSX_SPARKLE experiment was removed 2026-08 — see dx8wrapper.cpp.)
+		// (The opt-in GENERALS42_SPARKLE experiment was removed 2026-08 — see dx8wrapper.cpp.)
 		// Retro42 Vulkan: per-pixel water shroud (see perPixelShroud above) — bind the shroud
 		// window texture + its camera-space texgen matrix at stage 1 (setShroudTex, the same
 		// mechanism the tree buffer uses) and force the modulate stage into the pipeline
@@ -3489,9 +3489,9 @@ void WaterRenderObjClass::drawTrapezoidWater(Vector3 points[4])
 			DX8Wrapper::Set_DX8_Texture_Stage_State(1, D3DTSS_ADDRESSV, D3DTADDRESS_CLAMP);
 			DX8Wrapper::Set_Water_Shroud(true);
 		}
-		// DIAG (GENERALSX_DBG_NOWATER=1): skip the water surface draw so ALPHAVIZ shows the raw
+		// DIAG (GENERALS42_DBG_NOWATER=1): skip the water surface draw so ALPHAVIZ shows the raw
 		// shoreline-tile dest-alpha ramp.
-		static const Bool s_dbgNoWater = getenv("GENERALSX_DBG_NOWATER") != nullptr;
+		static const Bool s_dbgNoWater = getenv("GENERALS42_DBG_NOWATER") != nullptr;
 		if (!s_dbgNoWater)
 			DX8Wrapper::Draw_Triangles(	0,rectangleCount*2, 0,	(rectangleCount+1)*2);//lorenzen thinks this is where to itereate the soft shoreline effect
 		if (shroudStage)

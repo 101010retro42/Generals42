@@ -500,7 +500,7 @@ void ControlBar::populateSubSelectIcons()
 		}
 	}
 
-	static const bool s_uilog = getenv("GENERALSX_UILOG") != nullptr;
+	static const bool s_uilog = getenv("GENERALS42_UILOG") != nullptr;
 	if( s_uilog )
 	{
 		Int totalUnits = 0;
@@ -635,7 +635,7 @@ Bool ControlBar::processSubSelectIconClick( GameWindow *button, GadgetGameMessag
 			matches.push_back( draw );
 	}
 
-	static const bool s_uilog = getenv("GENERALSX_UILOG") != nullptr;
+	static const bool s_uilog = getenv("GENERALS42_UILOG") != nullptr;
 	if( s_uilog )
 		fprintf( stderr, "UILOG: subselect click slot=%d right=%d matches=%d selected=%d\n",
 						 slot, (int)( gadgetMessage == GBM_SELECTED_RIGHT ), (int)matches.size(), selectedCount );

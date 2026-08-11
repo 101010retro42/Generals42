@@ -688,11 +688,11 @@ void GameEngine::init()
 #endif
 
 		initSubsystem(TheUpgradeCenter,"TheUpgradeCenter", MSGNEW("GameEngineSubsystem") UpgradeCenter, &xferCRC, "Data\\INI\\Default\\Upgrade", "Data\\INI\\Upgrade");
-		// skipping the shell map + intro movie via GENERALSX_NO_SHELLMAP=1 — useful for capturing
+		// skipping the shell map + intro movie via GENERALS42_NO_SHELLMAP=1 — useful for capturing
 		// clean menu reference shots.
 		{
-			const bool noShell = getenv("GENERALSX_NO_SHELLMAP") != nullptr;
-			const bool noIntro = getenv("GENERALSX_NO_INTRO") != nullptr;
+			const bool noShell = getenv("GENERALS42_NO_SHELLMAP") != nullptr;
+			const bool noIntro = getenv("GENERALS42_NO_INTRO") != nullptr;
 			if (noShell)
 			{
 				TheWritableGlobalData->m_playSizzle = FALSE;
@@ -706,7 +706,7 @@ void GameEngine::init()
 				// Retro42: upstream's Intro class plays the sizzle reel independently of
 				// m_playIntro, so a true skip must clear both.
 				TheWritableGlobalData->m_playSizzle = FALSE;
-				// GENERALSX_NO_INTRO: skip the intro movie (shell map stays ON) for faster iteration and
+				// GENERALS42_NO_INTRO: skip the intro movie (shell map stays ON) for faster iteration and
 				// so the shell-map beach is reached at the same early frame across runs, for consistent
 				// capture comparison.
 				TheWritableGlobalData->m_playIntro  = FALSE;
@@ -788,7 +788,7 @@ void GameEngine::init()
 		// the frame rate (FramesPerSecondLimit = 30) to get the authored game speed. The FramePacer's
 		// logic time scale now holds the simulation at that rate independently, so the retail value
 		// seeds the logic rate and rendering runs uncapped (vsync-paced on the RHI backends).
-		// GENERALSX_MAXFPS=<n> restores an explicit render cap.
+		// GENERALS42_MAXFPS=<n> restores an explicit render cap.
 		{
 			// The authored simulation rate is 30 (LOGICFRAMES_PER_SECOND). Upstream's fps rework
 			// changed m_framesPerSecondLimit's default to 60 and feeds it from the render-fps
@@ -799,7 +799,7 @@ void GameEngine::init()
 
 			Int renderFps = RenderFpsPreset::UncappedFpsValue;
 			Bool useFpsLimit = FALSE;
-			const char* maxFpsEnv = getenv("GENERALSX_MAXFPS");
+			const char* maxFpsEnv = getenv("GENERALS42_MAXFPS");
 			if (maxFpsEnv != nullptr && atoi(maxFpsEnv) > 0)
 			{
 				renderFps = atoi(maxFpsEnv);
@@ -849,10 +849,10 @@ void GameEngine::init()
 			m_quitting = TRUE;
 		}
 
-		// Retro42: when auto-loading a save for testing (GENERALSX_LOADSAVE), skip the menu, the intro
+		// Retro42: when auto-loading a save for testing (GENERALS42_LOADSAVE), skip the menu, the intro
 		// movie and the 3D shell map entirely so NOTHING renders before the game — we drop straight into
 		// gameplay. The execute() loop performs the actual loadGame a few frames later.
-		const bool autoLoadSave = (getenv("GENERALSX_LOADSAVE") != nullptr);
+		const bool autoLoadSave = (getenv("GENERALS42_LOADSAVE") != nullptr);
 
 		// load the initial shell screen
 		if (!autoLoadSave)
@@ -1095,7 +1095,7 @@ extern bool DX8Wrapper_IsWindowed;
 extern HWND ApplicationHWnd;
 
 // Retro42: aibench entry — launches a reproducible AI-vs-AI skirmish for benchmarking. Constructs
-// TheSkirmishGameInfo from a GENERALSX_AIMATCH spec and posts MSG_NEW_GAME(GAME_SKIRMISH),
+// TheSkirmishGameInfo from a GENERALS42_AIMATCH spec and posts MSG_NEW_GAME(GAME_SKIRMISH),
 // mirroring the skirmish menu (SkirmishGameOptionsMenu.cpp init ~:1272, launch ~:432).
 // Spec: "map=<Maps/.../x.map>;seed=<n>[;speed=<logicFps>];ai1=<e|m|b>,<templateIdx>,<startPos>[,<color>];ai2=..."
 // Slot 0 = inert local observer; slots 1..N = the AIs. Faction/pos/color are EXPLICIT because the
@@ -1148,10 +1148,10 @@ static void startAiMatchFromEnv(const char* spec)
 
 	// a PLAYABLE local slot + one AI is a valid 2-player skirmish (the sandbox launcher);
 	// without a playable human, an AI match needs at least two AIs.
-	size_t minAis = getenv("GENERALSX_AIMATCH_PLAYABLE") != nullptr ? 1 : 2;
+	size_t minAis = getenv("GENERALS42_AIMATCH_PLAYABLE") != nullptr ? 1 : 2;
 	if (map.isEmpty() || ais.size() < minAis)
 	{
-		fprintf(stderr, "GENERALSX_AIMATCH: need map=... and at least %d ai slots\n", (Int)minAis);
+		fprintf(stderr, "GENERALS42_AIMATCH: need map=... and at least %d ai slots\n", (Int)minAis);
 		return;
 	}
 
@@ -1169,19 +1169,19 @@ static void startAiMatchFromEnv(const char* spec)
 	TheSkirmishGameInfo->enterGame();
 
 	// slot 0: local player. Normally an inert observer (maps to FactionObserver in
-	// GameLogic::startNewGame). GENERALSX_AIMATCH_PLAYABLE=<templateIdx> makes it a real playable
+	// GameLogic::startNewGame). GENERALS42_AIMATCH_PLAYABLE=<templateIdx> makes it a real playable
 	// faction instead — exercises the real-player render path (base, command bar, shroud) that the
 	// observer POV never touches, for reproducing player-only crashes headlessly.
 	GameSlot localSlot;
 	localSlot.setState(SLOT_PLAYER, UnicodeString(L"aibench"));
-	const char* playableEnv = getenv("GENERALSX_AIMATCH_PLAYABLE");
+	const char* playableEnv = getenv("GENERALS42_AIMATCH_PLAYABLE");
 	if (playableEnv != nullptr)
 	{
 		localSlot.setPlayerTemplate(atoi(playableEnv));
 		localSlot.setStartPos(0);
 		localSlot.setColor(0);
 		localSlot.setTeamNumber(-1);
-		fprintf(stderr, "GENERALSX_AIMATCH: slot 0 PLAYABLE template=%d\n", atoi(playableEnv));
+		fprintf(stderr, "GENERALS42_AIMATCH: slot 0 PLAYABLE template=%d\n", atoi(playableEnv));
 	}
 	else
 	{
@@ -1198,7 +1198,7 @@ static void startAiMatchFromEnv(const char* spec)
 		s.setColor(ais[i].color);
 		s.setTeamNumber(-1);
 		TheSkirmishGameInfo->setSlot((Int)i + 1, s);
-		fprintf(stderr, "GENERALSX_AIMATCH: slot %d state=%d template=%d startPos=%d color=%d\n",
+		fprintf(stderr, "GENERALS42_AIMATCH: slot %d state=%d template=%d startPos=%d color=%d\n",
 			(Int)i + 1, (Int)ais[i].state, ais[i].tmpl, ais[i].startPos, ais[i].color);
 	}
 
@@ -1208,7 +1208,7 @@ static void startAiMatchFromEnv(const char* spec)
 	{
 		// starting with an unloadable map leaves a half-initialized skirmish that crashes later;
 		// bail out to the shell instead.
-		fprintf(stderr, "GENERALSX_AIMATCH: map '%s' not found in map cache, aborting\n", map.str());
+		fprintf(stderr, "GENERALS42_AIMATCH: map '%s' not found in map cache, aborting\n", map.str());
 		delete TheSkirmishGameInfo;
 		TheSkirmishGameInfo = nullptr;
 		return;
@@ -1217,7 +1217,7 @@ static void startAiMatchFromEnv(const char* spec)
 	TheSkirmishGameInfo->setMapCRC(md->m_CRC);
 	TheSkirmishGameInfo->setMapSize(md->m_filesize);
 
-	fprintf(stderr, "GENERALSX_AIMATCH: starting '%s' seed=%d speed=%d ais=%d\n",
+	fprintf(stderr, "GENERALS42_AIMATCH: starting '%s' seed=%d speed=%d ais=%d\n",
 		map.str(), seed, speed, (Int)ais.size());
 
 	TheWritableGlobalData->m_mapName = TheSkirmishGameInfo->getMap();
@@ -1243,29 +1243,29 @@ void GameEngine::execute()
 #endif
 
 	// Retro42: optional auto-load of a save game straight into gameplay, skipping the menu — set
-	// GENERALSX_LOADSAVE=<leaf.sav> (a file in the user Save/ dir, e.g. 00000000.sav). Invaluable for
+	// GENERALS42_LOADSAVE=<leaf.sav> (a file in the user Save/ dir, e.g. 00000000.sav). Invaluable for
 	// testing in-match rendering (fog-of-war/shroud, etc.) that the shell map can't exercise. Fires once,
 	// after ~60 frames so the shell map has finished loading first. No effect if the env var is unset.
-	const char* autoLoadName = getenv("GENERALSX_LOADSAVE");
+	const char* autoLoadName = getenv("GENERALS42_LOADSAVE");
 	int         autoLoadCountdown = autoLoadName ? 60 : -1;
 
 	// Retro42: optional headless in-game restart, mirroring the pause-menu "Restart" button
 	// (QuitMenu.cpp restartMissionMenu) — reproduces map-reload-while-renderer-live bugs without
-	// input. GENERALSX_RESTART_AT=<n> fires once, n frames after the auto-loaded save is in-game.
-	const char* restartAtEnv = getenv("GENERALSX_RESTART_AT");
+	// input. GENERALS42_RESTART_AT=<n> fires once, n frames after the auto-loaded save is in-game.
+	const char* restartAtEnv = getenv("GENERALS42_RESTART_AT");
 	int         restartCountdown = restartAtEnv ? atoi(restartAtEnv) : -1;
-	// GENERALSX_RESTART_COUNT=<k> (default 1): re-arm the countdown after each restart completes,
+	// GENERALS42_RESTART_COUNT=<k> (default 1): re-arm the countdown after each restart completes,
 	// for stress-testing repeated map reloads.
-	const char* restartCountEnv = getenv("GENERALSX_RESTART_COUNT");
+	const char* restartCountEnv = getenv("GENERALS42_RESTART_COUNT");
 	int         restartsLeft = restartCountEnv ? atoi(restartCountEnv) : 1;
-	// GENERALSX_STARTMAP=<Maps\...\x.map>: start a fresh single-player game on that map from the
+	// GENERALS42_STARTMAP=<Maps\...\x.map>: start a fresh single-player game on that map from the
 	// shell (the same MSG_NEW_GAME the menus send) — mirrors "start challenge from menu" headlessly,
-	// unlike GENERALSX_LOADSAVE which goes through the save-game path. Fires once, ~120 frames in.
-	const char* startMapEnv = getenv("GENERALSX_STARTMAP");
+	// unlike GENERALS42_LOADSAVE which goes through the save-game path. Fires once, ~120 frames in.
+	const char* startMapEnv = getenv("GENERALS42_STARTMAP");
 	int         startMapCountdown = startMapEnv ? 120 : -1;
-	// GENERALSX_AIMATCH: headless AI-vs-AI skirmish for the aibench harness (see startAiMatchFromEnv
+	// GENERALS42_AIMATCH: headless AI-vs-AI skirmish for the aibench harness (see startAiMatchFromEnv
 	// above). Fires once, ~120 frames in, like STARTMAP.
-	const char* aiMatchEnv = getenv("GENERALSX_AIMATCH");
+	const char* aiMatchEnv = getenv("GENERALS42_AIMATCH");
 	int         aiMatchCountdown = aiMatchEnv ? 120 : -1;
 
 	// pretty basic for now
@@ -1281,7 +1281,7 @@ void GameEngine::execute()
 				AsciiString fname(autoLoadName);
 				if (TheGameState && TheGameState->doesSaveGameExist(fname))
 				{
-					fprintf(stderr, "GENERALSX_LOADSAVE: auto-loading save game '%s'\n", autoLoadName);
+					fprintf(stderr, "GENERALS42_LOADSAVE: auto-loading save game '%s'\n", autoLoadName);
 					AvailableGameInfo info;
 					info.filename = fname;
 					info.next = info.prev = nullptr;
@@ -1290,7 +1290,7 @@ void GameEngine::execute()
 					// itself only needs the leaf in info.filename (it builds the path internally).
 					TheGameState->getSaveGameInfoFromFile(TheGameState->getFilePathInSaveDirectory(fname), &info.saveGameInfo);
 					SaveCode rc = TheGameState->loadGame(info);
-					fprintf(stderr, "GENERALSX_LOADSAVE: loadGame('%s') returned %d, isInGame=%d\n",
+					fprintf(stderr, "GENERALS42_LOADSAVE: loadGame('%s') returned %d, isInGame=%d\n",
 						autoLoadName, (int)rc, (TheGameLogic && TheGameLogic->isInGame()) ? 1 : 0);
 					if (rc == SC_OK)
 					{
@@ -1299,7 +1299,7 @@ void GameEngine::execute()
 						if (TheShell)
 						{
 							TheShell->hideShell();
-							fprintf(stderr, "GENERALSX_LOADSAVE: hideShell() called, isShellActive=%d\n",
+							fprintf(stderr, "GENERALS42_LOADSAVE: hideShell() called, isShellActive=%d\n",
 								TheShell->isShellActive() ? 1 : 0);
 						}
 					}
@@ -1313,12 +1313,12 @@ void GameEngine::execute()
 				}
 				else
 				{
-					fprintf(stderr, "GENERALSX_LOADSAVE: save game '%s' not found in Save dir\n", autoLoadName);
+					fprintf(stderr, "GENERALS42_LOADSAVE: save game '%s' not found in Save dir\n", autoLoadName);
 				}
 			}
 			catch (...)
 			{
-				fprintf(stderr, "GENERALSX_LOADSAVE: exception while loading '%s'\n", autoLoadName);
+				fprintf(stderr, "GENERALS42_LOADSAVE: exception while loading '%s'\n", autoLoadName);
 			}
 		}
 
@@ -1334,7 +1334,7 @@ void GameEngine::execute()
 			}
 			catch (...)
 			{
-				fprintf(stderr, "GENERALSX_AIMATCH: exception during start\n");
+				fprintf(stderr, "GENERALS42_AIMATCH: exception during start\n");
 			}
 		}
 
@@ -1368,7 +1368,7 @@ void GameEngine::execute()
 		{
 			try
 			{
-				fprintf(stderr, "GENERALSX_STARTMAP: starting map '%s'\n", startMapEnv);
+				fprintf(stderr, "GENERALS42_STARTMAP: starting map '%s'\n", startMapEnv);
 				TheWritableGlobalData->m_pendingFile = AsciiString(startMapEnv);
 				GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_NEW_GAME );
 				msg->appendIntegerArgument(GAME_SINGLE_PLAYER);
@@ -1381,7 +1381,7 @@ void GameEngine::execute()
 			}
 			catch (...)
 			{
-				fprintf(stderr, "GENERALSX_STARTMAP: exception during start\n");
+				fprintf(stderr, "GENERALS42_STARTMAP: exception during start\n");
 			}
 		}
 
@@ -1399,7 +1399,7 @@ void GameEngine::execute()
 				GameDifficulty diff = TheScriptEngine->getGlobalDifficulty();
 				// the 4th MSG_NEW_GAME argument is the game speed (logic rate), not the render fps cap
 				Int fps = TheFramePacer->isLogicTimeScaleEnabled() ? TheFramePacer->getLogicTimeScaleFps() : 1000;
-				fprintf(stderr, "GENERALSX_RESTART_AT: restarting map '%s' (mode %d)\n", mapName.str(), gameMode);
+				fprintf(stderr, "GENERALS42_RESTART_AT: restarting map '%s' (mode %d)\n", mapName.str(), gameMode);
 				TheGameLogic->clearGameData(FALSE);
 				TheGameEngine->setQuitting(FALSE);
 				TheWritableGlobalData->m_pendingFile = mapName;
@@ -1415,7 +1415,7 @@ void GameEngine::execute()
 			}
 			catch (...)
 			{
-				fprintf(stderr, "GENERALSX_RESTART_AT: exception during restart\n");
+				fprintf(stderr, "GENERALS42_RESTART_AT: exception during restart\n");
 			}
 		}
 
@@ -1492,7 +1492,7 @@ void GameEngine::execute()
 			// GameClient::update() dispatches TheDisplay->DRAW() each frame.
 			// Do NOT add an extra draw() call here - it would double-present per frame.
 			// (Automated capture harness lives in DX8Wrapper::End_Scene — it must run before
-			//  Present, while the back buffer is still valid. See GENERALSX_CAPTURE.)
+			//  Present, while the back buffer is still valid. See GENERALS42_CAPTURE.)
 		}
 
 #ifdef PERF_TIMERS

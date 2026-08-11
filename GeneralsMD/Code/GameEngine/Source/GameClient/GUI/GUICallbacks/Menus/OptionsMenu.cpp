@@ -1269,11 +1269,11 @@ void OptionsMenuInit( WindowLayout *layout, void *userData )
 
 	GadgetComboBoxSetSelectedPos( comboBoxResolution, selectedResIndex );
 
-	// Retro42: on the native RHI backends (GENERALSX_RHI_BACKEND=vulkan/gles3) the
+	// Retro42: on the native RHI backends (GENERALS42_RHI_BACKEND=vulkan/gles3) the
 	// swapchain is always sized to the display's native pixels (SDL3Main) and nothing
 	// reads the resolution preference — the combo would be a silent no-op. Show the
 	// active resolution but grey it out. (env check: GUI layer can't see dx8wrapper.)
-	if (getenv("GENERALSX_RHI_BACKEND") != nullptr)
+	if (getenv("GENERALS42_RHI_BACKEND") != nullptr)
 		comboBoxResolution->winEnable(FALSE);
 
 	// set the display detail

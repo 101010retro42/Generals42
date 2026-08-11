@@ -606,7 +606,7 @@ void GameEngine::init()
 		// the frame rate (FramesPerSecondLimit = 30) to get the authored game speed. The FramePacer's
 		// logic time scale now holds the simulation at that rate independently, so the retail value
 		// seeds the logic rate and rendering runs uncapped (vsync-paced on the RHI backends).
-		// GENERALSX_MAXFPS=<n> restores an explicit render cap.
+		// GENERALS42_MAXFPS=<n> restores an explicit render cap.
 		{
 			Int logicFps = TheGlobalData->m_framesPerSecondLimit;
 			if (logicFps <= 0)
@@ -615,7 +615,7 @@ void GameEngine::init()
 
 			Int renderFps = RenderFpsPreset::UncappedFpsValue;
 			Bool useFpsLimit = FALSE;
-			const char* maxFpsEnv = getenv("GENERALSX_MAXFPS");
+			const char* maxFpsEnv = getenv("GENERALS42_MAXFPS");
 			if (maxFpsEnv != nullptr && atoi(maxFpsEnv) > 0)
 			{
 				renderFps = atoi(maxFpsEnv);

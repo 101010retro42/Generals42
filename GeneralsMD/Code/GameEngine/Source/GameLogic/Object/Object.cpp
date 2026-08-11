@@ -3147,9 +3147,9 @@ Bool Object::isMassSelectable() const
 		return true;
 	// Retro42: structures become mass-selectable (shift-click / double-click / 'E' select-matching)
 	// when the building-multiselect feature is on. Drag-box still excludes them — that is a separate
-	// guard in CanSelectDrawable (dragSelecting && KINDOF_STRUCTURE). GENERALSX_NOMULTIBUILDING
+	// guard in CanSelectDrawable (dragSelecting && KINDOF_STRUCTURE). GENERALS42_NOMULTIBUILDING
 	// restores stock behavior (structures are never mass-selectable).
-	static const Bool s_buildingMultiSelect = (getenv("GENERALSX_NOMULTIBUILDING") == nullptr);
+	static const Bool s_buildingMultiSelect = (getenv("GENERALS42_NOMULTIBUILDING") == nullptr);
 	return s_buildingMultiSelect;
 }
 

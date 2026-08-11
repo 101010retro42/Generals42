@@ -51,7 +51,7 @@
 #endif
 
 #include "dx8wrapper.h"
-#include "rhi/rhi.h"            // Retro42 — RHI integration; always on (the old GENERALSX_RHI gate is gone)
+#include "rhi/rhi.h"            // Retro42 — RHI integration; always on (the old GENERALS42_RHI gate is gone)
 #include "rhi_spv_embedded.h"   // build-time SPIR-V for the hand-written shaders (rhi/shaders/, embedded by cmake/embed_spv.cmake)
 #include <cstdlib>              // getenv, atoi
 #include <cstdio>               // fopen/fwrite (capture harness)
@@ -384,12 +384,12 @@ void DX8Wrapper::Set_RHI_Water_Depth(bool on) { s_rhiWaterDepth = on; }
 // near depth contact instead of hard-clipping through terrain/buildings. Armed around the sorting
 // renderer's flush; the setter verifies the scene-depth snapshot is available THIS frame before
 // arming (CaptureSceneDepth is per-frame cached), and invalidates the ShaderClass CRC so pipeline
-// derivation re-runs on both edges (the fireworks lesson). Opt-in via GENERALSX_SOFTALPHA=1
+// derivation re-runs on both edges (the fireworks lesson). Opt-in via GENERALS42_SOFTALPHA=1
 // (parked 2026-07-07: play-testing judged the visible difference too small for a default).
 static bool s_rhiSoftAlpha = false;
 void DX8Wrapper::Set_RHI_Soft_Alpha(bool on)
 {
-	static const bool s_on = getenv("GENERALSX_SOFTALPHA") != nullptr;
+	static const bool s_on = getenv("GENERALS42_SOFTALPHA") != nullptr;
 	if (!s_on || !s_rhiDevice) { s_rhiSoftAlpha = false; return; }
 	if (on && !s_rhiDevice->CaptureSceneDepth()) { s_rhiSoftAlpha = false; return; }
 	if (s_rhiSoftAlpha != on) { s_rhiSoftAlpha = on; ShaderClass::Invalidate(); }
@@ -405,18 +405,18 @@ void DX8Wrapper::Set_RHI_Soft_Alpha(bool on)
 // state.) On the RHI, blend and colour masks derive from ShaderClass, so the two raw-state
 // routes below carry them: Set_RHI_Dest_Alpha_Blend scopes the water draw's blend, and
 // BuildRhiState honours the raw COLORWRITEENABLE cache while the mode is on.
-// GENERALSX_WATER_SOFTEDGE=1 opts into the enhanced water-mesh per-pixel ramp instead.
+// GENERALS42_WATER_SOFTEDGE=1 opts into the enhanced water-mesh per-pixel ramp instead.
 static int s_rhiDestAlphaBlend = 0; // 0=off, 1=DestAlpha/InvDestAlpha, 2=DestAlpha/One (additive)
 void DX8Wrapper::Set_RHI_Dest_Alpha_Blend(int mode) { s_rhiDestAlphaBlend = mode; }
 static bool s_rhiShorelineAlpha = false;   // TRUE only inside the shoreline ramp pass
 void DX8Wrapper::Set_RHI_Alpha_Only_Write(bool on) { s_rhiShorelineAlpha = on; }
 bool DX8Wrapper::Is_Vulkan_Retail_Water()
 {
-	static const bool s_retail = getenv("GENERALSX_WATER_SOFTEDGE") == nullptr;
+	static const bool s_retail = getenv("GENERALS42_WATER_SOFTEDGE") == nullptr;
 	return s_retail;   // Vulkan-only
 }
 
-// (The opt-in GENERALSX_SPARKLE water experiment was removed 2026-08 with the SPIR-V precompile
+// (The opt-in GENERALS42_SPARKLE water experiment was removed 2026-08 with the SPIR-V precompile
 // port: the procedural-glint approximation of the never-shipped retail sparkle art stayed off by
 // user verdict, and graphics knobs are not kept. History: git log for Set_RHI_Water_Sparkle.)
 
@@ -451,10 +451,10 @@ float* DX8Wrapper::Reserve_RHI_Bone_Palettes_Instanced(int instanceCount, unsign
 // The multipass FF fallback the old port emulated is retail dead code, and its pass split broke the
 // flipped/diagonal blend cells (the hard blend-square artifact — see memory vulkan-terrain-blend-
 // artifact). One draw instead of four also cuts terrain draw count 4x.
-// GENERALSX_NOTERRAINPS=1 reverts to the old multipass emulation.
+// GENERALS42_NOTERRAINPS=1 reverts to the old multipass emulation.
 bool DX8Wrapper::Is_Vulkan_Terrain_Unified()
 {
-	static const bool s_on = getenv("GENERALSX_NOTERRAINPS") == nullptr;
+	static const bool s_on = getenv("GENERALS42_NOTERRAINPS") == nullptr;
 	return s_on;   // Vulkan-only
 }
 static bool  s_rhiTerrainUnified = false;
@@ -767,10 +767,10 @@ static void BuildRhiState(const RenderStateStruct& rs, Rhi::PipelineDesc& pd, Rh
 			pd.blendEnable = true;
 			pd.srcBlend = Rhi::BlendFactor::DstAlpha;
 			pd.dstBlend = (s_rhiDestAlphaBlend == 2) ? Rhi::BlendFactor::One : Rhi::BlendFactor::InvDstAlpha;
-			// DIAG (GENERALSX_DBG_WATERALPHA=1): drop the dest term so the screen shows
+			// DIAG (GENERALS42_DBG_WATERALPHA=1): drop the dest term so the screen shows
 			// waterColor * destAlpha — visualizes the shoreline ramp's alpha channel through the
 			// water draw itself (brightness steps = dest-alpha steps).
-			static const bool s_dbgWaterAlpha = getenv("GENERALSX_DBG_WATERALPHA") != nullptr;
+			static const bool s_dbgWaterAlpha = getenv("GENERALS42_DBG_WATERALPHA") != nullptr;
 			if (s_dbgWaterAlpha) pd.dstBlend = Rhi::BlendFactor::Zero;
 		}
 	}
@@ -962,10 +962,10 @@ static void BuildRhiState(const RenderStateStruct& rs, Rhi::PipelineDesc& pd, Rh
 			pd.activeStageCount = 3;
 		}
 		// (water shroud injection below is mutually exclusive with the road stages — different draws.)
-		// DIAG (GENERALSX_DBG_ROADNOISEVIS): render the road/3-way tiles' NOISE SAMPLE as raw colour so
-		// alignment with the terrain's noise (GENERALSX_TERRAINPS_DBG=6/7) can be judged by pattern
+		// DIAG (GENERALS42_DBG_ROADNOISEVIS): render the road/3-way tiles' NOISE SAMPLE as raw colour so
+		// alignment with the terrain's noise (GENERALS42_TERRAINPS_DBG=6/7) can be judged by pattern
 		// continuity across tile boundaries. 1 = the stage-1 cloud sample; 2 = the stage-2 lightmap sample.
-		static const int s_dbgRoadNoiseVis = [] { const char* v = getenv("GENERALSX_DBG_ROADNOISEVIS"); return v ? atoi(v) : 0; }();
+		static const int s_dbgRoadNoiseVis = [] { const char* v = getenv("GENERALS42_DBG_ROADNOISEVIS"); return v ? atoi(v) : 0; }();
 		if (s_dbgRoadNoiseVis == 1) {
 			pd.stages[1].colorOp = O::SelectArg1;                      // cloud sample only
 			pd.stages[2].colorOp = O::Disable; pd.stages[2].alphaOp = O::Disable;
@@ -1070,7 +1070,7 @@ static void BuildRhiState(const RenderStateStruct& rs, Rhi::PipelineDesc& pd, Rh
 		// into later multi-texgen draws.
 		dc.texGenDelta[0] = s_roadLight ? s_roadLightDelta[0] : 0.0f;
 		dc.texGenDelta[1] = s_roadLight ? s_roadLightDelta[1] : 0.0f;
-		if (getenv("GENERALSX_DBG_NOISEMAT") && (pd.stages[0].texGenCameraSpace || pd.stages[1].texGenCameraSpace)) {
+		if (getenv("GENERALS42_DBG_NOISEMAT") && (pd.stages[0].texGenCameraSpace || pd.stages[1].texGenCameraSpace)) {
 			static int s_nmn = 0;
 			if (s_nmn++ < 2) fprintf(stderr, "[NOISEMAT ff] %.5f %.5f %.5f %.5f | %.5f %.5f %.5f %.5f | %.5f %.5f %.5f %.5f | %.5f %.5f %.5f %.5f\n",
 				dc.texMatrix[0],dc.texMatrix[1],dc.texMatrix[2],dc.texMatrix[3],dc.texMatrix[4],dc.texMatrix[5],dc.texMatrix[6],dc.texMatrix[7],
@@ -1143,11 +1143,11 @@ static void DrawViaRhi(const RenderStateStruct& rs, unsigned primitive_type,
 	                   : (primitive_type == D3DPT_LINELIST)      ? Rhi::Topology::LineList
 	                                                             : Rhi::Topology::TriangleList;
 	s_rhiPipe.topology = topo;
-	// GENERALSX_SHADOWLOG=1: dump the resolved state of every unique stencil-enabled draw (the shadow-volume
+	// GENERALS42_SHADOWLOG=1: dump the resolved state of every unique stencil-enabled draw (the shadow-volume
 	// fill pass should have colorWriteMask=0 or a ZERO/ONE blend so it's invisible; a visible black volume =
 	// that state not reaching the pipeline). Deduped by state key.
 	{
-		static const bool s_shadowLog = getenv("GENERALSX_SHADOWLOG") != nullptr;
+		static const bool s_shadowLog = getenv("GENERALS42_SHADOWLOG") != nullptr;
 		if (s_shadowLog && (s_rhiPipe.stencilEnable || DX8Wrapper::Get_DX8_Render_State(D3DRS_STENCILENABLE))) {
 			static std::set<uint64_t> seen;
 			uint64_t k = ((uint64_t)s_rhiPipe.colorWriteMask) ^ ((uint64_t)s_rhiPipe.blendEnable<<8)
@@ -1191,9 +1191,9 @@ static void DrawViaRhi(const RenderStateStruct& rs, unsigned primitive_type,
 	// Textures: RHI-owned — bind the stored handle directly every draw (the engine's D3D sampler/filter
 	// state is baked into the pipeline; the backend sets sane default params).
 	{
-		// DIAG (GENERALSX_DRAWLOG=1): one line per unique stage-0 texture name + FVF, deduped, so we can
+		// DIAG (GENERALS42_DRAWLOG=1): one line per unique stage-0 texture name + FVF, deduped, so we can
 		// see WHICH textures the 2D UI path is drawing without per-frame spam.
-		static const bool s_drawLog = getenv("GENERALSX_DRAWLOG") != nullptr;
+		static const bool s_drawLog = getenv("GENERALS42_DRAWLOG") != nullptr;
 		if (s_drawLog) {
 			static std::set<unsigned> seen;
 			unsigned h0 = rs.Textures[0] ? rs.Textures[0]->Get_RHI_Handle() : 0;
@@ -1245,7 +1245,7 @@ static void DrawViaRhi(const RenderStateStruct& rs, unsigned primitive_type,
 // terrain/buildings. Hand-written programmable pair: the vertex stage is the fixed-function
 // generator's particle expansion (see the golden dump) plus a view-space-depth varying; the fragment
 // stage linearizes the scene depth via the projection terms (D3D _33/_43) and scales the additive
-// colour by the depth gap. GENERALSX_NOSOFTPART reverts; GENERALSX_SOFTPART_DIST = fade distance in
+// colour by the depth gap. GENERALS42_NOSOFTPART reverts; GENERALS42_SOFTPART_DIST = fade distance in
 // world units (default 4).
 static Rhi::ShaderHandle s_softPartVS{}, s_softPartPS{};
 static bool EnsureSoftParticleShaders()
@@ -1254,7 +1254,7 @@ static bool EnsureSoftParticleShaders()
 	static bool failed = false;
 	if (failed || !DX8Wrapper::Peek_RHI_Device()) return false;
 	// rhi/shaders/softpart.{vert,frag} (embedded SPIR-V). The fade distance is the fixed
-	// kSoftDist = 4.0 in the FS (the GENERALSX_SOFTPART_DIST/_DBG knobs were removed).
+	// kSoftDist = 4.0 in the FS (the GENERALS42_SOFTPART_DIST/_DBG knobs were removed).
 	Rhi::IDevice* dev = DX8Wrapper::Peek_RHI_Device();
 	s_softPartVS = dev->CreateShader(Rhi::ShaderStage::Vertex, RhiSpv::softpart_vert, RhiSpv::softpart_vert_words * 4);
 	s_softPartPS = dev->CreateShader(Rhi::ShaderStage::Pixel, RhiSpv::softpart_frag, RhiSpv::softpart_frag_words * 4);
@@ -1274,7 +1274,7 @@ void DX8Wrapper::Draw_Particles_Instanced(const void* instanceData, unsigned ins
 
 	// Soft particles: snapshot the scene depth (once per frame) and swap onto the depth-fading
 	// programmable pair. Falls back to the generator's hard-edged particle shader if unavailable.
-	static const bool s_noSoft = getenv("GENERALSX_NOSOFTPART") != nullptr;
+	static const bool s_noSoft = getenv("GENERALS42_NOSOFTPART") != nullptr;
 	const bool soft = !s_noSoft && s_rhiDevice->CaptureSceneDepth() && EnsureSoftParticleShaders();
 
 	Rhi::PipelineDesc pd = s_rhiPipe;

@@ -29,7 +29,7 @@
 // until every index has been processed. Not re-entrant — calling Parallel_For from inside a job runs
 // the nested loop serially on that worker instead.
 //
-// Worker count = min(hardware_concurrency - 1, 15), overridable with GENERALSX_JOBTHREADS
+// Worker count = min(hardware_concurrency - 1, 15), overridable with GENERALS42_JOBTHREADS
 // (0 = no workers; every Parallel_For runs serially on the caller).
 class JobSystemClass
 {

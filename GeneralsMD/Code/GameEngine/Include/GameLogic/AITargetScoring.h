@@ -22,7 +22,7 @@
 **	never-changing part of a target score once per game (role/class bonus, value, and the template's
 **	own weapon threat profile) so the scoring pass costs a table read instead of a virtual call and
 **	a branch chain per candidate. AI::getClosestEnemy consults it when the feature is enabled
-**	(GENERALSX_SMARTTGT, see AISmartBehavior feature table for the default).
+**	(GENERALS42_SMARTTGT, see AISmartBehavior feature table for the default).
 **
 **	⚠️ RANKING ONLY, NEVER LEGALITY. Weapon::estimateWeaponDamage() returns a magic 1.0f for shrubbery,
 **	garrisoned buildings, DISARM, DEPLOY and KILL_PILOT purely to make those targets *legal*. Those
@@ -159,11 +159,11 @@ public:
 	static const AITargetProfile* getProfile( const ThingTemplate* tmpl );
 
 	/**
-		Called at game start. If GENERALSX_TGTTABLE is set, builds the table and writes the CSVs, then
+		Called at game start. If GENERALS42_TGTTABLE is set, builds the table and writes the CSVs, then
 		returns. Does nothing otherwise. This is the ONLY hook into the engine in Step 1.
 
-		GENERALSX_TGTTABLE=dump          -> profiles CSV only
-		GENERALSX_TGTTABLE=<substring>   -> profiles CSV + a matchup matrix for every attacker template
+		GENERALS42_TGTTABLE=dump          -> profiles CSV only
+		GENERALS42_TGTTABLE=<substring>   -> profiles CSV + a matchup matrix for every attacker template
 		                                    whose name contains <substring> (case-insensitive)
 	*/
 	static void maybeDumpAtStartup();
@@ -186,16 +186,16 @@ public:
 	*/
 	static Int scoreTarget( const AITargetScanContext& ctx, Object* cand, Int basePriority, Real& outDistSqr );
 
-	/// True when the smart scorer should run at all (GENERALSX_SMARTTGT / FEATURE_SMART_TARGET).
+	/// True when the smart scorer should run at all (GENERALS42_SMARTTGT / FEATURE_SMART_TARGET).
 	static Bool isEnabled();
 
 	/**
 		Per-shooter gate, for HEAD-TO-HEAD benching.
 
 		With a single global flag both armies change at once, so a bench can only show that the fight
-		CHANGED -- not that the new targeting is better. `GENERALSX_SMARTTGT_PLAYER=<index>` restricts
+		CHANGED -- not that the new targeting is better. `GENERALS42_SMARTTGT_PLAYER=<index>` restricts
 		the scorer to one player so smart can be played directly against retail, in both directions.
-		Unset = every player uses whatever GENERALSX_SMARTTGT says.
+		Unset = every player uses whatever GENERALS42_SMARTTGT says.
 	*/
 	static Bool isEnabledFor( const Object* shooter );
 

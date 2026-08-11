@@ -267,7 +267,7 @@ public:
 		const AttackPriorityInfo *info=nullptr, PartitionFilter *optionalFilter=nullptr);
 
 	/**
-		Retro42 RESEARCH PROBE (GENERALSX_ACQLOG=1) for the parked acquisition-range question:
+		Retro42 RESEARCH PROBE (GENERALS42_ACQLOG=1) for the parked acquisition-range question:
 		"Would a wider acquisition radius actually find the AI anything?"
 
 		Counts enemies this unit could attack in the (narrowRange, wideRange] BAND — i.e. exactly what

@@ -32,7 +32,7 @@ layout(std140, set=0, binding=0) uniform Constants {
 };
 layout(set=0, binding=1) uniform sampler2D uTex0;      // particle texture (slot 0)
 layout(set=0, binding=8) uniform sampler2D uDepthTex;  // scene depth snapshot (slot 7)
-const float kSoftDist = 4.0;   // fade distance, world units (was GENERALSX_SOFTPART_DIST)
+const float kSoftDist = 4.0;   // fade distance, world units (was GENERALS42_SOFTPART_DIST)
 void main() {
     float d = texelFetch(uDepthTex, ivec2(gl_FragCoord.xy), 0).r;
     float a = uProj[2][2], b = uProj[3][2];            // D3D _33 / _43 (row-major in the UBO)

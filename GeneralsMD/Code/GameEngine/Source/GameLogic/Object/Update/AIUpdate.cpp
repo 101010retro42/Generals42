@@ -1024,7 +1024,7 @@ UpdateSleepTime AIUpdateInterface::update()
 	m_isInUpdate = TRUE;
 
 	// GENERALSX crush-evade: a crushable infantry sidesteps an enemy crusher bearing down on
-	// it (opt-in, GENERALSX_CRUSHDODGE / menu; cooldown-gated so a persistent tank still catches it).
+	// it (opt-in, GENERALS42_CRUSHDODGE / menu; cooldown-gated so a persistent tank still catches it).
 	// Cheap early-out when disabled / not crushable infantry.
 	SmartAI::updateCrushEvade( getObject(), m_smartEvadeReadyFrame );
 
@@ -2273,13 +2273,13 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 						{
 							blocked = FALSE;
 							if (m_bumpSpeedLimit<FAST_AS_POSSIBLE) {
-								// GENERALSX_BUMPFIX: retail shrinks m_bumpSpeedLimit x0.95 per blocked
+								// GENERALS42_BUMPFIX: retail shrinks m_bumpSpeedLimit x0.95 per blocked
 								// frame but recovers only x1.05 from a 0.2x floor — under intermittent
 								// contact rounding a corner (~50% blocked duty) the ratchet never climbs
 								// back and the whole queue crawls at half speed long after contact clears.
 								// Raise the floor + recovery so it outruns ~74% blocked duty.
-								// Default ON. GENERALSX_BUMPFIX=0 disables (retail 0.2 floor / x1.05 recovery).
-								static const Bool s_bumpFix = !getenv("GENERALSX_BUMPFIX") || atoi(getenv("GENERALSX_BUMPFIX")) != 0;
+								// Default ON. GENERALS42_BUMPFIX=0 disables (retail 0.2 floor / x1.05 recovery).
+								static const Bool s_bumpFix = !getenv("GENERALS42_BUMPFIX") || atoi(getenv("GENERALS42_BUMPFIX")) != 0;
 								const Real bumpFloor    = s_bumpFix ? 0.35f : 0.2f;
 								const Real bumpRecovery = s_bumpFix ? 1.15f : 1.05f;
 								if (m_bumpSpeedLimit<speed*bumpFloor) {
@@ -4710,12 +4710,12 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 		// cleanly. Any future gate on "is this a long-range unit" has the same trap waiting.
 		// Cost is bounded to those few units while they are actually moving, and the presence-grid
 		// measurement (6ec93c680) established these scans are not a meaningful sim cost anyway.
-		// GENERALSX_NOAMOVESTANDOFF=1 reverts; GENERALSX_AMOVESCANRATE=<frames> tunes.
-		static const Bool s_amoveStandoff = (getenv("GENERALSX_NOAMOVESTANDOFF") == nullptr);
-		static const Int  s_amoveRate = getenv("GENERALSX_AMOVESCANRATE")
-			? atoi(getenv("GENERALSX_AMOVESCANRATE")) : 6;
-		static const Real s_amoveMinRange = getenv("GENERALSX_STANDOFF_MINRANGE")
-			? (Real)atof(getenv("GENERALSX_STANDOFF_MINRANGE")) : 250.0f;
+		// GENERALS42_NOAMOVESTANDOFF=1 reverts; GENERALS42_AMOVESCANRATE=<frames> tunes.
+		static const Bool s_amoveStandoff = (getenv("GENERALS42_NOAMOVESTANDOFF") == nullptr);
+		static const Int  s_amoveRate = getenv("GENERALS42_AMOVESCANRATE")
+			? atoi(getenv("GENERALS42_AMOVESCANRATE")) : 6;
+		static const Real s_amoveMinRange = getenv("GENERALS42_STANDOFF_MINRANGE")
+			? (Real)atof(getenv("GENERALS42_STANDOFF_MINRANGE")) : 250.0f;
 		if (s_amoveStandoff && !calledDuringIdle && checkRate > s_amoveRate && s_amoveRate > 0
 				&& SmartAI::behaviourChangesApply()
 				&& isMoving()
@@ -4787,12 +4787,12 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 	// Retro42: retail applies this clamp ONLY to human players, so a human army and an AI army
 	// fight under different rules -- yours can only engage what it can already shoot, theirs scans at
 	// vision range and comes to you. That asymmetry makes a targeting play-test impossible to judge:
-	// you cannot tell a bad decision from a rule difference. GENERALSX_TGT_CLAMPALL=1 applies the
+	// you cannot tell a bad decision from a rule difference. GENERALS42_TGT_CLAMPALL=1 applies the
 	// clamp to EVERY player so both armies play by the player's rules (=0 removes it from everyone).
 	// Unset = retail. Testing aid, and possibly a fairness fix in its own right.
 	if (calledByAI)
 	{
-		static const char* s_clampAll = getenv("GENERALSX_TGT_CLAMPALL");
+		static const char* s_clampAll = getenv("GENERALS42_TGT_CLAMPALL");
 		const Bool isHuman = (obj->getControllingPlayer()->getPlayerType() == PLAYER_HUMAN);
 		const Bool clamp   = (s_clampAll != nullptr) ? (atoi(s_clampAll) != 0) : isHuman;
 		if (clamp)
@@ -4849,7 +4849,7 @@ DEBUG_LOG(("GNMT frame %d: %s %08lx (con %s %08lx) uses range %f, flags %08lx, %
 ));
 */
 
-	// Retro42: adaptive idle-scan backoff — SUPERSEDED, now default OFF (GENERALSX_IDLEBACKOFF=1
+	// Retro42: adaptive idle-scan backoff — SUPERSEDED, now default OFF (GENERALS42_IDLEBACKOFF=1
 	// re-enables it, for A/B only).
 	//
 	// It stretched the next idle scan 2x then 4x whenever a scan found nothing, to cut the partition
@@ -4875,8 +4875,8 @@ DEBUG_LOG(("GNMT frame %d: %s %08lx (con %s %08lx) uses range %f, flags %08lx, %
 	// re-testable with a scripted idle-workload benchmark if anyone doubts it.
 	//
 	// So the backoff is simply off: it traded up to 8 seconds of reaction time for nothing.
-	static const Bool s_idleBackoff = (getenv("GENERALSX_IDLEBACKOFF") != nullptr
-																		 && atoi(getenv("GENERALSX_IDLEBACKOFF")) != 0);
+	static const Bool s_idleBackoff = (getenv("GENERALS42_IDLEBACKOFF") != nullptr
+																		 && atoi(getenv("GENERALS42_IDLEBACKOFF")) != 0);
 	if (s_idleBackoff && calledByAI && calledDuringIdle)
 	{
 		if (newVictim == nullptr)
@@ -4891,7 +4891,7 @@ DEBUG_LOG(("GNMT frame %d: %s %08lx (con %s %08lx) uses range %f, flags %08lx, %
 		}
 	}
 
-	// Retro42 research probe for the counter-battery / AI-range question (GENERALSX_ACQLOG=1).
+	// Retro42 research probe for the counter-battery / AI-range question (GENERALS42_ACQLOG=1).
 	// THIS is the scan the vision x GuardOuterModifier radius actually limits -- hunt, attack-area and
 	// squad attack all search at 9999 and are not constrained by it at all. So the census has to
 	// record not just "a mood scan happened" but how much a wider radius WOULD have added, otherwise
@@ -5335,7 +5335,7 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 	// build. It does NOT change behaviour -- xfer() is pure serialization, so every bench baseline
 	// (which measures frames and positions, not CRC values) is unaffected. Older saves still load:
 	// the reads below are version-gated and 4/5 are still accepted.
-	// ⚠️ Replays recorded before this bump will fail CRC verification (GENERALSX_REPLAY_IGNORE_CRC).
+	// ⚠️ Replays recorded before this bump will fail CRC verification (GENERALS42_REPLAY_IGNORE_CRC).
 	// Interoperability with retail was already gone: our default-ON behaviour changes (harvester and
 	// dozer flee, auto-crush, crush-dodge, arrival, guard settle-facing, idle-scan backoff) desync a
 	// retail client within seconds regardless. See the retail-compatible-macros review note.

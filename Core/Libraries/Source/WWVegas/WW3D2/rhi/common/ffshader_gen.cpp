@@ -118,7 +118,7 @@ void BuildFragSpec(const Rhi::PipelineDesc& d, SpecValues& s)
 // VARIANT KEY
 // ==========================================
 // Mirrors, field for field, what the mapping above reads. When a new desc field starts driving the
-// shaders, add it here too — the census (GENERALSX_SHADERLOG) and the golden fixtures key on this.
+// shaders, add it here too — the census (GENERALS42_SHADERLOG) and the golden fixtures key on this.
 // Fields at their default are left out; the reader treats "absent" as "default".
 std::string DescribeVariant(const Rhi::PipelineDesc& desc) {
     auto hex = [](uint32_t v) {

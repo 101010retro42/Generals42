@@ -2907,10 +2907,10 @@ void W3DModelDraw::setModelState(const ModelConditionInfo* newState)
 {
 	DEBUG_ASSERTCRASH(newState, ("invalid state in W3DModelDraw::setModelState"));
 
-	// Retro42 diag (GENERALSX_MODELLOG=<templateSubstr>): trace model-state changes for matching
+	// Retro42 diag (GENERALS42_MODELLOG=<templateSubstr>): trace model-state changes for matching
 	// drawables — which condition state was picked and what model it maps to. Zero cost when unset.
 	{
-		static const char* s_modelLog = getenv("GENERALSX_MODELLOG");
+		static const char* s_modelLog = getenv("GENERALS42_MODELLOG");
 		if (s_modelLog != nullptr && getDrawable() != nullptr &&
 				strstr(getDrawable()->getTemplate()->getName().str(), s_modelLog) != nullptr)
 		{

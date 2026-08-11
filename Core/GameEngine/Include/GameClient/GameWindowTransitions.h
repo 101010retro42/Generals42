@@ -638,7 +638,7 @@ public:
 
 	void skip ();
 	AsciiString getName() { return m_name; }
-	Int getCurrentFrame() { return (Int)m_currentFrame; } ///< Retro42: for GENERALSX_MENULOG diagnostics
+	Int getCurrentFrame() { return (Int)m_currentFrame; } ///< Retro42: for GENERALS42_MENULOG diagnostics
 	void setName( AsciiString name){ m_name = name;	}
 	void addWindow( TransitionWindow *transWin );
 	Bool isReversed();

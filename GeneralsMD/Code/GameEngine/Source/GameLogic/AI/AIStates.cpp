@@ -1189,7 +1189,7 @@ Bool wantToSquishTarget( State *thisState, void* userData )
 				}
 			}
 			// GENERALSX AUTOCRUSH (crush-pursuit for human players): extend the same crush-attack to HUMAN players (opt-in,
-			// GENERALSX_AUTOCRUSH / menu). Player tanks drive over crushable infantry instead of
+			// GENERALS42_AUTOCRUSH / menu). Player tanks drive over crushable infantry instead of
 			// plinking. Same crushable/allowed guards; does not require the AI-crush INI flag.
 			if (SmartAI::shouldAutoCrush(obj, victim)) {
 				return true;
@@ -2743,13 +2743,13 @@ StateReturnType AIAttackApproachTargetState::updateInternal()
 		}
 		ai->setCurrentVictim(victim);
 
-		// Retro42 standoff bench (GENERALSX_STANDOFFLOG=1): one line per approach frame per unit.
+		// Retro42 standoff bench (GENERALS42_STANDOFFLOG=1): one line per approach frame per unit.
 		// The creep question is "did this frame's decision move me closer than my weapon needed", so
 		// log BOTH range predicates -- isWithinAttackRange uses the full range, while the pathfinder
 		// judges candidate goal cells with isGoalPosWithinAttackRange, which undersizes it by a
 		// quarter cell -- together with the two flags that gate the in-range early-out below.
 		// Zero cost when unset.
-		static const Bool s_standoffLog = (getenv("GENERALSX_STANDOFFLOG") != nullptr);
+		static const Bool s_standoffLog = (getenv("GENERALS42_STANDOFFLOG") != nullptr);
 		if (s_standoffLog && weapon)
 		{
 			const Coord3D* sp = source->getPosition();
@@ -2796,11 +2796,11 @@ StateReturnType AIAttackApproachTargetState::updateInternal()
 		// the tanks sit at 150-175, so 250 splits them with room on both sides.
 		// Aircraft are excluded -- they share this state with jet attack runs and landing, the
 		// same reason they are exempt from the arrival fixes.
-		// GENERALSX_NOSTANDOFF=1 restores the retail behaviour; GENERALSX_STANDOFF_MINRANGE=<wu>
+		// GENERALS42_NOSTANDOFF=1 restores the retail behaviour; GENERALS42_STANDOFF_MINRANGE=<wu>
 		// moves the cut (0 = every unit, which is what the first measured pass did).
-		static const Bool s_standoff = (getenv("GENERALSX_NOSTANDOFF") == nullptr);
-		static const Real s_standoffMinRange = getenv("GENERALSX_STANDOFF_MINRANGE")
-			? (Real)atof(getenv("GENERALSX_STANDOFF_MINRANGE")) : 250.0f;
+		static const Bool s_standoff = (getenv("GENERALS42_NOSTANDOFF") == nullptr);
+		static const Real s_standoffMinRange = getenv("GENERALS42_STANDOFF_MINRANGE")
+			? (Real)atof(getenv("GENERALS42_STANDOFF_MINRANGE")) : 250.0f;
 		//
 		// Stop on the MARGINED predicate, not the bare one. isWithinAttackRange has zero margin, so
 		// stopping on it parks the unit exactly on the rim of its own range with no hysteresis --
@@ -3547,7 +3547,7 @@ StateReturnType AIFollowPathState::update()
 		}
 	}
 
-	// GENERALSX_CORRIDORFIX: forward-progress for corridor lane-followers. Retail treats each
+	// GENERALS42_CORRIDORFIX: forward-progress for corridor lane-followers. Retail treats each
 	// lane node as a hard in-order gate, so a tank bumped PAST an intermediate node drives
 	// backward to touch it (the turn-around into oncoming), and a tank jammed on a node a
 	// stopped ally sits on retries it forever — freezing the whole convoy behind it. If the
@@ -3555,8 +3555,8 @@ StateReturnType AIFollowPathState::update()
 	// NEXT lane node as this node is) or has been blocked on it too long, treat it as reached so
 	// the advance logic below moves on to the next node instead of reversing/freezing. Never
 	// applied to the FINAL node (nextPos == null), so the unit still arrives + parks properly.
-	// Default ON (a pure correctness fix for the corridor follower). GENERALSX_CORRIDORFIX=0 disables.
-	static const Bool s_corridorFix = !getenv("GENERALSX_CORRIDORFIX") || atoi(getenv("GENERALSX_CORRIDORFIX")) != 0;
+	// Default ON (a pure correctness fix for the corridor follower). GENERALS42_CORRIDORFIX=0 disables.
+	static const Bool s_corridorFix = !getenv("GENERALS42_CORRIDORFIX") || atoi(getenv("GENERALS42_CORRIDORFIX")) != 0;
 	// AIRCRAFT are exempt from CFIX like from arrival: the jet LANDING path reuses this state, and
 	// the 2D "passed" test skipped the runwayEnd glide-slope node whenever the return approach came
 	// in from the touchdown side — the jet then flew level straight to the touchdown point and
@@ -3600,7 +3600,7 @@ StateReturnType AIFollowPathState::update()
 			if (sqr(dx) + sqr(dy) < sqr(PATHFIND_CELL_SIZE_F)) {
 				tooClose = true;
 			}
-			// GENERALSX_CORRIDORFIX: also skip a node the unit has already PASSED — it is at least
+			// GENERALS42_CORRIDORFIX: also skip a node the unit has already PASSED — it is at least
 			// as close to the NEXT node as this node is. Otherwise, at a sharp corner where the tank
 			// overshoots a lane node, the follower briefly targets that now-behind node (a backward
 			// kink), stalling and confusing it. Skipping it means the goal is always ahead.
@@ -3953,7 +3953,7 @@ StateReturnType AIAttackMoveToState::update()
 //-------------------------------------------------------------------------------------------------
 static Bool patrolLogEnabled()
 {
-	static const Bool s_on = (getenv("GENERALSX_AILOG") != nullptr);
+	static const Bool s_on = (getenv("GENERALS42_AILOG") != nullptr);
 	return s_on;
 }
 AIAttackFollowPathState::AIAttackFollowPathState( StateMachine *machine ) : AIAttackMoveToState(machine)

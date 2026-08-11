@@ -1,4 +1,4 @@
-//  Compute-path self-test kernel (GENERALSX_COMPUTETEST=1 — RunComputeSelfTest, rhi_vulkan.cpp).
+//  Compute-path self-test kernel (GENERALS42_COMPUTETEST=1 — RunComputeSelfTest, rhi_vulkan.cpp).
 //  Part of Generals42, a GPL source port of Command & Conquer: Generals — Zero Hour.
 //  Copyright 2026 Retro42
 //

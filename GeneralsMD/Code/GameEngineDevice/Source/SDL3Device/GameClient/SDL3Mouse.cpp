@@ -500,10 +500,10 @@ void SDL3Mouse::setCursor(MouseCursor cursor)
 	// extend
 	Mouse::setCursor( cursor );
 
-	// DIAG (GENERALSX_CURSORLOG=1): who asks for which cursor, and how often per frame. The
+	// DIAG (GENERALS42_CURSORLOG=1): who asks for which cursor, and how often per frame. The
 	// return address names the writer -- resolve it with addr2line against the binary.
 	{
-		static const bool s_log = getenv("GENERALSX_CURSORLOG") != nullptr;
+		static const bool s_log = getenv("GENERALS42_CURSORLOG") != nullptr;
 		if (s_log)
 		{
 			static Int s_frame = -1;
@@ -571,7 +571,7 @@ void SDL3Mouse::applyCursor(void)
 	}
 
 	{
-		static const bool s_log = getenv("GENERALSX_CURSORLOG") != nullptr;
+		static const bool s_log = getenv("GENERALS42_CURSORLOG") != nullptr;
 		if (s_log)
 			fprintf(stderr, "[CURSORLOG] f=%d APPLY cursor=%d (was %d)\n",
 			        s_mouseDrawTick, (int)cursor, (int)m_appliedCursor);
@@ -784,9 +784,9 @@ void SDL3Mouse::translateButtonEvent(const SDL_MouseButtonEvent& event, MouseIO 
 
 	MouseButtonState state = event.down ? MBS_Down : MBS_Up;
 
-	// Retro42 diagnostic (GENERALSX_UILOG=1): trace synthetic/real button events
+	// Retro42 diagnostic (GENERALS42_UILOG=1): trace synthetic/real button events
 	{
-		static const bool s_uilog = getenv("GENERALSX_UILOG") != nullptr;
+		static const bool s_uilog = getenv("GENERALS42_UILOG") != nullptr;
 		if (s_uilog)
 			fprintf(stderr, "UILOG: SDL3Mouse button=%d %s pos=(%d,%d)\n",
 				event.button, event.down ? "DOWN" : "UP", (Int)event.x, (Int)event.y);

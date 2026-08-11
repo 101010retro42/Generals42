@@ -68,18 +68,18 @@ DeployStyleAIUpdate::~DeployStyleAIUpdate()
 // Retro42: a static siege emplacement -- deploys to fire, has a real minimum range, outranges its
 // own eyes. Gated on REACH rather than on the module, because this same module also drives the
 // Sentry Drone, which is a scout and must not be turned into a bunker. Today the test selects the
-// Nuke Cannon variants and nothing else. GENERALSX_NOSIEGE=1 restores retail handling entirely.
+// Nuke Cannon variants and nothing else. GENERALS42_NOSIEGE=1 restores retail handling entirely.
 //-------------------------------------------------------------------------------------------------
 Bool DeployStyleAIUpdate::isStaticSiege() const
 {
-	static const Bool s_off = (getenv("GENERALSX_NOSIEGE") != nullptr && atoi(getenv("GENERALSX_NOSIEGE")) != 0);
+	static const Bool s_off = (getenv("GENERALS42_NOSIEGE") != nullptr && atoi(getenv("GENERALS42_NOSIEGE")) != 0);
 	if (s_off)
 		return FALSE;
 	const Object* self = getObject();
 	if (self == nullptr || self->isKindOf( KINDOF_AIRCRAFT ))
 		return FALSE;
-	static const Real s_minReach = getenv("GENERALSX_SIEGE_MINRANGE")
-		? (Real)atof(getenv("GENERALSX_SIEGE_MINRANGE")) : 250.0f;
+	static const Real s_minReach = getenv("GENERALS42_SIEGE_MINRANGE")
+		? (Real)atof(getenv("GENERALS42_SIEGE_MINRANGE")) : 250.0f;
 	return self->getLargestWeaponRange() >= s_minReach;
 }
 
@@ -243,7 +243,7 @@ UpdateSleepTime DeployStyleAIUpdate::update()
 				// (the DEPLOY case below) stays instant, so a move order still gets an immediate
 				// response; only a unit that is already deployed and useful holds its ground briefly.
 				// Bounded, so it can never deadlock the way retail's own commented-out guards could.
-				// GENERALSX_DEPLOYHOLD=<frames> tunes it, 0 restores the retail flap.
+				// GENERALS42_DEPLOYHOLD=<frames> tunes it, 0 restores the retail flap.
 				// ⭐ A static siege unit under a DEFEND order never folds at all. It was sent to that
 				// spot to hold it; packing up because the guard machine fancied a walk is the whole
 				// complaint. Only a direct order gets it moving again -- and a direct order arrives
@@ -263,10 +263,10 @@ UpdateSleepTime DeployStyleAIUpdate::update()
 				//
 				// Deliberately NOT applied to a plain move: "if the user orders it to move, fold and
 				// move" (user's words), so an ordinary move order still folds on the next frame.
-				static const UnsignedInt s_dwell = getenv("GENERALSX_SIEGE_DWELL")
-					? (UnsignedInt)atoi(getenv("GENERALSX_SIEGE_DWELL")) : 150;  // ~5s at 30 logic fps
-				static const UnsignedInt s_hold = getenv("GENERALSX_DEPLOYHOLD")
-					? (UnsignedInt)atoi(getenv("GENERALSX_DEPLOYHOLD")) : 30;   // ~1s at 30 logic fps
+				static const UnsignedInt s_dwell = getenv("GENERALS42_SIEGE_DWELL")
+					? (UnsignedInt)atoi(getenv("GENERALS42_SIEGE_DWELL")) : 150;  // ~5s at 30 logic fps
+				static const UnsignedInt s_hold = getenv("GENERALS42_DEPLOYHOLD")
+					? (UnsignedInt)atoi(getenv("GENERALS42_DEPLOYHOLD")) : 30;   // ~1s at 30 logic fps
 				const UnsignedInt wait = (isStaticSiege() && onFightingTravel) ? s_dwell : s_hold;
 				if( m_undeployWantedSince != 0 && now - m_undeployWantedSince < wait )
 					break;   // not yet -- give the lap (or the next target) a chance to turn up
@@ -347,7 +347,7 @@ UpdateSleepTime DeployStyleAIUpdate::update()
 			//
 			// Safe because this runs BEFORE AIUpdateInterface::update() below, so a real move decision
 			// taken this frame still overrides it; only the stale goal dies.
-			// GENERALSX_NODEPLOYSTOP=1 restores the retail behaviour.
+			// GENERALS42_NODEPLOYSTOP=1 restores the retail behaviour.
 			//
 			// The STALE PATH has to go with it, and that is the bigger half. isTryingToMove above is
 			// `isWaitingForPath() || getPath()` -- the mere existence of a Path object, not any actual
@@ -358,7 +358,7 @@ UpdateSleepTime DeployStyleAIUpdate::update()
 			// 2 frames of readiness, which is the "folds between every shot" in the play-test.
 			// Once we are deployed and ready, where we used to be going is no longer information.
 			{
-				static const Bool s_deployStop = (getenv("GENERALSX_NODEPLOYSTOP") == nullptr);
+				static const Bool s_deployStop = (getenv("GENERALS42_NODEPLOYSTOP") == nullptr);
 				if (s_deployStop)
 					setLocomotorGoalNone();
 				// ⚠️⚠️ DO NOT destroyPath() here. An earlier cut did, to stop a stale path from making
@@ -417,10 +417,10 @@ void DeployStyleAIUpdate::setMyState( DeployStateTypes stateID, Bool reverseDepl
 	Object *self = getObject();
 	UnsignedInt now = TheGameLogic->getFrame();
 
-	// Retro42 (GENERALSX_DEPLOYLOG=1): every pack/unpack transition. A deploying unit that flaps
+	// Retro42 (GENERALS42_DEPLOYLOG=1): every pack/unpack transition. A deploying unit that flaps
 	// costs 3.3s each way on a Nuke Cannon, so "how many times did it fold" is the measurement --
 	// counting transitions is the only honest way to tell a fix from an impression. Zero cost unset.
-	static const Bool s_deployLog = (getenv("GENERALSX_DEPLOYLOG") != nullptr);
+	static const Bool s_deployLog = (getenv("GENERALS42_DEPLOYLOG") != nullptr);
 	if (s_deployLog && stateID != m_state)
 	{
 		// Order MUST match enum DeployStateTypes in DeployStyleAIUpdate.h exactly. The first cut had

@@ -116,8 +116,8 @@ Bool LookAtTranslator::canScrollAtScreenEdge() const
 {
 	// Retro42 DIAG: pin the camera for deterministic capture. In a headless/captured run the cursor sits
 	// at a screen corner and edge-scrolls the map every frame, so a frame-N screenshot lands on a different
-	// view each run. GENERALSX_NO_EDGESCROLL=1 disables edge scrolling so the camera stays at the saved spot.
-	static const bool s_noEdgeScroll = getenv("GENERALSX_NO_EDGESCROLL") != nullptr;
+	// view each run. GENERALS42_NO_EDGESCROLL=1 disables edge scrolling so the camera stays at the saved spot.
+	static const bool s_noEdgeScroll = getenv("GENERALS42_NO_EDGESCROLL") != nullptr;
 	if (s_noEdgeScroll)
 		return false;
 
@@ -160,9 +160,9 @@ LookAtTranslator::LookAtTranslator() :
 	m_screenEdgeScrollMode = prefs.getScreenEdgeScrollMode();
 
 	// Retro42: MMB drag pitches as well as rotates (modern-RTS orbit). Persisted via the
-	// Camera Settings menu (Options.ini MiddleMousePitchDrag, default on); GENERALSX_MMBPITCH=0/1
+	// Camera Settings menu (Options.ini MiddleMousePitchDrag, default on); GENERALS42_MMBPITCH=0/1
 	// overrides the saved setting for A/B feel testing.
-	if (const char* env = getenv("GENERALSX_MMBPITCH"))
+	if (const char* env = getenv("GENERALS42_MMBPITCH"))
 		m_mmbPitchDragEnabled = (atoi(env) != 0);
 	else
 		m_mmbPitchDragEnabled = prefs.getMiddleMousePitchDrag();
@@ -404,10 +404,10 @@ GameMessageDisposition LookAtTranslator::translateGameMessage(const GameMessage 
 			// backtracked past the clamp point; incremental re-anchoring reverses instantly.
 			if (m_isPitching)
 			{
-				static const Real s_pitchScale = getenv("GENERALSX_MMBPITCH_SCALE")
-					? (Real)atof(getenv("GENERALSX_MMBPITCH_SCALE")) : 0.01f;
+				static const Real s_pitchScale = getenv("GENERALS42_MMBPITCH_SCALE")
+					? (Real)atof(getenv("GENERALS42_MMBPITCH_SCALE")) : 0.01f;
 				static const Real s_pitchSign =
-					(getenv("GENERALSX_MMBPITCH_INVERT") && atoi(getenv("GENERALSX_MMBPITCH_INVERT")) != 0) ? -1.0f : 1.0f;
+					(getenv("GENERALS42_MMBPITCH_INVERT") && atoi(getenv("GENERALS42_MMBPITCH_INVERT")) != 0) ? -1.0f : 1.0f;
 				const Real angle = s_pitchSign * s_pitchScale * (m_currentPos.y - m_anchor.y);
 				TheTacticalView->userSetPitch( TheTacticalView->getPitch() - angle );
 				m_anchor = msg->getArgument( 0 )->pixel;

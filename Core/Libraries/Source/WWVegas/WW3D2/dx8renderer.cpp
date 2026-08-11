@@ -67,8 +67,8 @@
 #include <vector>
 
 // ============================================================================
-// GPU vertex skinning (Retro42) — GENERALSX_GPUSKIN
-// Two states. GENERALSX_GPUSKIN=0 selects CPU skinning (the retail path: per-frame CPU deform into
+// GPU vertex skinning (Retro42) — GENERALS42_GPUSKIN
+// Two states. GENERALS42_GPUSKIN=0 selects CPU skinning (the retail path: per-frame CPU deform into
 // the shared dynamic VB). On (any nonzero value; the default) selects INSTANCED GPU skinning: per
 // skinned MeshModelClass a STATIC rest-pose VB (stream 0, dynamic_fvf_type) + a bone-index VB
 // (stream 1, one float/vertex), built once and cached; all visible instances of a model draw in ONE
@@ -1367,9 +1367,9 @@ void DX8SkinFVFCategoryContainer::Render()
 	}
 	AnythingToRender=false;
 
-	// Retro42: GPU vertex skinning (instanced), default ON. GENERALSX_GPUSKIN=0 reverts to the CPU
+	// Retro42: GPU vertex skinning (instanced), default ON. GENERALS42_GPUSKIN=0 reverts to the CPU
 	// skinning retail path below; any nonzero value (default 2) selects the instanced GPU path.
-	static const int s_gpuSkin = getenv("GENERALSX_GPUSKIN") ? atoi(getenv("GENERALSX_GPUSKIN")) : 2;
+	static const int s_gpuSkin = getenv("GENERALS42_GPUSKIN") ? atoi(getenv("GENERALS42_GPUSKIN")) : 2;
 	if (s_gpuSkin && !sorting) { Render_GPU_Skinned(); return; }
 
 	DX8Wrapper::Set_Vertex_Buffer(nullptr);	// Free up the reference to the current vertex buffer

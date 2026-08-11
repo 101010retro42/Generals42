@@ -134,10 +134,10 @@ UpdateSleepTime MobMemberSlavedUpdate::update()
 		return UPDATE_SLEEP_NONE;
 	}
 
-	// GENERALSX_AILOG: the two kill sites below are the only engine-initiated mob-member deaths.
+	// GENERALS42_AILOG: the two kill sites below are the only engine-initiated mob-member deaths.
 	// Logging them separates "leash failsafe fired" from damage deaths when diagnosing members
 	// that seem to die randomly.
-	static const bool s_aiLog = getenv("GENERALSX_AILOG") != nullptr;
+	static const bool s_aiLog = getenv("GENERALS42_AILOG") != nullptr;
 
 	Object *master = TheGameLogic->findObjectByID( m_slaver );
 	if( master == nullptr )

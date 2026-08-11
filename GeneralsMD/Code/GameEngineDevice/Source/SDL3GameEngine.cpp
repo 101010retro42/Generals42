@@ -255,7 +255,7 @@ void SDL3GameEngine::setIsActive(Bool isActive)
 }
 
 // RHI presented-frame mirror (written by the Vulkan backend at present time); the click
-// injector below uses it so GENERALSX_CLICK frame numbers match GENERALSX_CAPTURE's clock.
+// injector below uses it so GENERALS42_CLICK frame numbers match GENERALS42_CAPTURE's clock.
 volatile long long g_rhiPresentedFrames = 0;
 
 /**
@@ -270,12 +270,12 @@ void SDL3GameEngine::pollSDL3Events(void)
 
 	updateTextInputState();
 
-	// Retro42 diagnostic (GENERALSX_CLICK="frame:x,y[;frame:x,y...]"): inject synthetic left
+	// Retro42 diagnostic (GENERALS42_CLICK="frame:x,y[;frame:x,y...]"): inject synthetic left
 	// clicks through the real SDL path — headless UI testing (menus can't be reached without a
 	// pointer in offscreen captures). Frame numbers are RHI PRESENTED frames, the same clock
-	// GENERALSX_CAPTURE uses. Motion at N (hover), down at N+2, up at N+4.
+	// GENERALS42_CAPTURE uses. Motion at N (hover), down at N+2, up at N+4.
 	{
-		static const char* s_clicks = getenv("GENERALSX_CLICK");
+		static const char* s_clicks = getenv("GENERALS42_CLICK");
 		extern volatile long long g_rhiPresentedFrames;
 		const unsigned s_frame = (unsigned)g_rhiPresentedFrames;
 		static unsigned s_lastFrame = (unsigned)-1;
@@ -355,13 +355,13 @@ void SDL3GameEngine::pollSDL3Events(void)
 		}
 	}
 
-	// Retro42 diagnostic (GENERALSX_KEY="frame:key[:d|u][;...]"): inject synthetic key events
-	// through the real SDL path — pairs with GENERALSX_CLICK for headless UI testing that needs
+	// Retro42 diagnostic (GENERALS42_KEY="frame:key[:d|u][;...]"): inject synthetic key events
+	// through the real SDL path — pairs with GENERALS42_CLICK for headless UI testing that needs
 	// hotkeys or held modifiers (e.g. guard 'g', Alt for the patrol gesture). Same RHI-presented
 	// frame clock as CLICK. Without :d/:u the key taps (down@f, up@f+2); :d holds it down, :u
 	// releases. key = single character (a-z, 0-9) or "alt"/"ctrl"/"shift"/"semicolon".
 	{
-		static const char* s_keys = getenv("GENERALSX_KEY");
+		static const char* s_keys = getenv("GENERALS42_KEY");
 		extern volatile long long g_rhiPresentedFrames;
 		const unsigned s_frame = (unsigned)g_rhiPresentedFrames;
 		static unsigned s_lastKeyFrame = (unsigned)-1;
@@ -456,15 +456,15 @@ void SDL3GameEngine::pollSDL3Events(void)
 
 			case SDL_EVENT_KEY_DOWN:
 			case SDL_EVENT_KEY_UP:
-				// Retro42 diagnostic hotkeys, active only with GENERALSX_DBG_HOTKEYS=1 so a normal
+				// Retro42 diagnostic hotkeys, active only with GENERALS42_DBG_HOTKEYS=1 so a normal
 				// player can never trip them:
 				//   F9  = live frame dump (RHI writes livecap_<frame>.bmp to the game dir and, with
-				//         GENERALSX_DRAWDUMP=1, logs that frame's draw fingerprints — for catching
+				//         GENERALS42_DRAWDUMP=1, logs that frame's draw fingerprints — for catching
 				//         transient corruption the moment the user sees it).
 				//   F10 = cycle hiding a render-object class (0=off, 1=terrain chunks, 2=trees,
 				//         3=props) — live attribution of transient draw corruption.
 				{
-					static const bool s_dbgHotkeys = getenv("GENERALSX_DBG_HOTKEYS") != nullptr;
+					static const bool s_dbgHotkeys = getenv("GENERALS42_DBG_HOTKEYS") != nullptr;
 					if (s_dbgHotkeys && event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) {
 						if (event.key.key == SDLK_F9) {
 							extern volatile int g_rhiLiveCapture;

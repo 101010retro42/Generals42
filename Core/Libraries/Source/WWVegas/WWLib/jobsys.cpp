@@ -68,7 +68,7 @@ JobSystemClass::JobSystemClass()
 	unsigned int hw = std::thread::hardware_concurrency();
 	int workers = (hw > 1) ? (int)hw - 1 : 0;
 	if (workers > 15) workers = 15;
-	if (const char * env = getenv("GENERALSX_JOBTHREADS")) {
+	if (const char * env = getenv("GENERALS42_JOBTHREADS")) {
 		workers = atoi(env);
 		if (workers < 0) workers = 0;
 		if (workers > 64) workers = 64;

@@ -1529,11 +1529,11 @@ void BaseHeightMapRenderObjClass::recordShoreLineSortInfos()
 	//Clear the sort infos
 	memset(m_shoreLineSortInfos,0,sizeof(shoreLineTileSortInfo)*m_shoreLineSortInfosSize);
 
-	// DIAG (GENERALSX_SHORELOG=1): count adjacent tile pairs violating (major, minor) sort order.
+	// DIAG (GENERALS42_SHORELOG=1): count adjacent tile pairs violating (major, minor) sort order.
 	// PARTIAL updateShorelineTiles calls remove tiles mid-array and APPEND replacements at the end,
 	// breaking the sorted-order assumption this function's run-scan (and the static-chunk window
 	// narrowing) relies on — the retail comment above warns partial updates are incompatible.
-	{	static const Bool s_log = getenv("GENERALSX_SHORELOG") != nullptr;
+	{	static const Bool s_log = getenv("GENERALS42_SHORELOG") != nullptr;
 		if (s_log && m_numShoreLineTiles > 1)
 		{	Int bad = 0;
 			for (Int i2=1; i2<m_numShoreLineTiles; i2++)
@@ -1545,9 +1545,9 @@ void BaseHeightMapRenderObjClass::recordShoreLineSortInfos()
 				if (majB < majA || (majB == majA && minB < minA)) bad++;
 			}
 			fprintf(stderr, "[SHORELOG] record n=%d outOfOrderPairs=%d\n", m_numShoreLineTiles, bad);
-			// DIAG (GENERALSX_SHOREDUMP=1): full array dump (index -> packed xy) for offline
+			// DIAG (GENERALS42_SHOREDUMP=1): full array dump (index -> packed xy) for offline
 			// replication of the cull/draw logic (used to prove static-vs-streaming tile-set parity).
-			static const Bool s_dump = getenv("GENERALSX_SHOREDUMP") != nullptr;
+			static const Bool s_dump = getenv("GENERALS42_SHOREDUMP") != nullptr;
 			if (s_dump)
 				for (Int i2=0; i2<m_numShoreLineTiles; i2++)
 				{	if ((i2 & 15) == 0) fprintf(stderr, "[SHOREDUMP] %d:", i2);
@@ -1631,7 +1631,7 @@ void BaseHeightMapRenderObjClass::recordShoreLineSortInfos()
 // (map load / terrain deformation), so it is baked ONCE into chunked static VB/IBs there,
 // and renderShoreLinesSorted() draws index ranges from them instead of restreaming every
 // tile through the shared dynamic ring each frame (~30MB/frame on big water maps).
-// GENERALSX_SHORESTATIC=1 opts IN (default OFF — parked; see rebuildShoreLineStaticBuffers).
+// GENERALS42_SHORESTATIC=1 opts IN (default OFF — parked; see rebuildShoreLineStaticBuffers).
 //=============================================================================
 void BaseHeightMapRenderObjClass::releaseShoreLineStaticBuffers()
 {
@@ -1648,16 +1648,16 @@ void BaseHeightMapRenderObjClass::rebuildShoreLineStaticBuffers()
 {
 	releaseShoreLineStaticBuffers();
 
-	// PARKED (2026-07-25, opt-in via GENERALSX_SHORESTATIC=1): the static-chunk path renders a few
+	// PARKED (2026-07-25, opt-in via GENERALS42_SHORESTATIC=1): the static-chunk path renders a few
 	// scattered tiles with a FAILING LEQUAL depth tie that the streaming path (identical tile data,
 	// same window, same triangulation flip bits — verified by offline simulation of both cull paths
 	// on a dumped tile array) renders fine — hard opaque squares in translucent shallows (island
-	// maps, sand-vs-water). GENERALSX_SHORENODEPTH=1 removes the squares, proving the depth tie is
+	// maps, sand-vs-water). GENERALS42_SHORENODEPTH=1 removes the squares, proving the depth tie is
 	// what fails; root cause in the static draw's depth path not yet found. The original reason for
 	// this path (the ~30MB/frame snapshot-ring amplification of streamed shore tiles) is gone since
 	// the Session-B dynamic-geometry arena (streamed tiles now write once into the transient ring),
 	// so streaming is cheap again and retail-exact. Default to streaming.
-	static const Bool s_enabled = getenv("GENERALSX_SHORESTATIC") != nullptr;
+	static const Bool s_enabled = getenv("GENERALS42_SHORESTATIC") != nullptr;
 	if (!s_enabled || TheGlobalData->m_isWorldBuilder || !m_shoreLineTilePositions || m_numShoreLineTiles == 0 || !m_map)
 		return;
 
@@ -1715,9 +1715,9 @@ void BaseHeightMapRenderObjClass::rebuildShoreLineStaticBuffers()
 			ib += 6;
 		}
 
-		// DIAG (GENERALSX_SHORELOG=1): sanity-scan the freshly baked source data — any vert far outside
+		// DIAG (GENERALS42_SHORELOG=1): sanity-scan the freshly baked source data — any vert far outside
 		// the map, or a wild LUT coordinate, is bake-input garbage and gets logged with its tile index.
-		static const Bool s_log = getenv("GENERALSX_SHORELOG") != nullptr;
+		static const Bool s_log = getenv("GENERALS42_SHORELOG") != nullptr;
 		if (s_log)
 		{
 			const Real xyMax = (Real)(m_map->getXExtent() > m_map->getYExtent() ? m_map->getXExtent() : m_map->getYExtent()) * MAP_XY_FACTOR + 500.0f;
@@ -1738,9 +1738,9 @@ void BaseHeightMapRenderObjClass::rebuildShoreLineStaticBuffers()
 						si->verts[0], si->verts[1], si->verts[2], tt[0], tt[1], tt[2], tt[3]);
 			}
 			fprintf(stderr, "[SHORELOG] BAKE chunk first=%d n=%d badTiles=%d\n", chunk->firstTile, chunk->numTiles, bad);
-			// Full dump of the tiles inside the bisect window (GENERALSX_SHOREMIN/SHOREMAX).
-			static const Int s_dmin = getenv("GENERALSX_SHOREMIN") ? atoi(getenv("GENERALSX_SHOREMIN")) : -1;
-			static const Int s_dmax = getenv("GENERALSX_SHOREMAX") ? atoi(getenv("GENERALSX_SHOREMAX")) : -1;
+			// Full dump of the tiles inside the bisect window (GENERALS42_SHOREMIN/SHOREMAX).
+			static const Int s_dmin = getenv("GENERALS42_SHOREMIN") ? atoi(getenv("GENERALS42_SHOREMIN")) : -1;
+			static const Int s_dmax = getenv("GENERALS42_SHOREMAX") ? atoi(getenv("GENERALS42_SHOREMAX")) : -1;
 			if (s_dmin >= 0 && s_dmax > s_dmin)
 			{	for (Int t3=0; t3<chunk->numTiles; t3++)
 				{	const Int g = chunk->firstTile + t3;
@@ -1762,14 +1762,14 @@ void BaseHeightMapRenderObjClass::rebuildShoreLineStaticBuffers()
 
 void BaseHeightMapRenderObjClass::drawShoreLineRun(Int firstTile, Int numTiles)
 {
-	// DIAG (GENERALSX_SHORETILE=1): one draw per tile instead of merged index ranges — isolates
+	// DIAG (GENERALS42_SHORETILE=1): one draw per tile instead of merged index ranges — isolates
 	// merged-run draw mechanics from per-tile bake content when hunting ramp artifacts.
-	// DIAG (GENERALSX_SHOREMIN/SHOREMAX=<n>): only draw global tile indices in [min,max) — bisect
+	// DIAG (GENERALS42_SHOREMIN/SHOREMAX=<n>): only draw global tile indices in [min,max) — bisect
 	// which tiles paint an artifact.
-	static const Bool s_perTile = getenv("GENERALSX_SHORETILE") != nullptr;
-	static const Bool s_log = getenv("GENERALSX_SHORELOG") != nullptr;
-	static const Int s_min = getenv("GENERALSX_SHOREMIN") ? atoi(getenv("GENERALSX_SHOREMIN")) : -1;
-	static const Int s_max = getenv("GENERALSX_SHOREMAX") ? atoi(getenv("GENERALSX_SHOREMAX")) : -1;
+	static const Bool s_perTile = getenv("GENERALS42_SHORETILE") != nullptr;
+	static const Bool s_log = getenv("GENERALS42_SHORELOG") != nullptr;
+	static const Int s_min = getenv("GENERALS42_SHOREMIN") ? atoi(getenv("GENERALS42_SHOREMIN")) : -1;
+	static const Int s_max = getenv("GENERALS42_SHOREMAX") ? atoi(getenv("GENERALS42_SHOREMAX")) : -1;
 	if (s_min >= 0 && firstTile < s_min)
 	{	Int cut = s_min - firstTile;
 		if (cut >= numTiles) return;
@@ -2734,9 +2734,9 @@ void BaseHeightMapRenderObjClass::renderShoreLines(CameraClass *pCamera)
 
 	ShaderClass unlitShader=ShaderClass::_PresetOpaque2DShader;
 	unlitShader.Set_Depth_Compare(ShaderClass::PASS_LEQUAL);
-	// DIAG (GENERALSX_SHORENODEPTH=1): ramp with depth test ALWAYS — separates depth-test dropouts
+	// DIAG (GENERALS42_SHORENODEPTH=1): ramp with depth test ALWAYS — separates depth-test dropouts
 	// (dashes vanish) from geometry/coverage dropouts (dashes stay).
-	{	static const Bool s_noDepth = getenv("GENERALSX_SHORENODEPTH") != nullptr;
+	{	static const Bool s_noDepth = getenv("GENERALS42_SHORENODEPTH") != nullptr;
 		if (s_noDepth)
 			unlitShader.Set_Depth_Compare(ShaderClass::PASS_ALWAYS);
 	}
@@ -2939,9 +2939,9 @@ void BaseHeightMapRenderObjClass::renderShoreLinesSorted(CameraClass *pCamera)
 
 	ShaderClass unlitShader=ShaderClass::_PresetOpaque2DShader;
 	unlitShader.Set_Depth_Compare(ShaderClass::PASS_LEQUAL);
-	// DIAG (GENERALSX_SHORENODEPTH=1): ramp with depth test ALWAYS — separates depth-test dropouts
+	// DIAG (GENERALS42_SHORENODEPTH=1): ramp with depth test ALWAYS — separates depth-test dropouts
 	// (dashes vanish) from geometry/coverage dropouts (dashes stay).
-	{	static const Bool s_noDepth = getenv("GENERALSX_SHORENODEPTH") != nullptr;
+	{	static const Bool s_noDepth = getenv("GENERALS42_SHORENODEPTH") != nullptr;
 		if (s_noDepth)
 			unlitShader.Set_Depth_Compare(ShaderClass::PASS_ALWAYS);
 	}
@@ -3018,7 +3018,7 @@ void BaseHeightMapRenderObjClass::renderShoreLinesSorted(CameraClass *pCamera)
 		if (runEnd > runStart && runStart >= 0)
 			drawShoreLineRun(runStart, runEnd-runStart);
 
-		{	static const Bool s_log = getenv("GENERALSX_SHORELOG") != nullptr;
+		{	static const Bool s_log = getenv("GENERALS42_SHORELOG") != nullptr;
 			if (s_log)
 				fprintf(stderr, "[SHORELOG] STATIC frame total=%d window x[%d,%d) y[%d,%d)\n",
 					m_numVisibleShoreLineTiles, drawStartX, drawEdgeX, drawStartY, drawEdgeY);
@@ -3309,7 +3309,7 @@ flushVertexBuffer1:
 		indexCount=0;
 	}
 
-	{	static const Bool s_log = getenv("GENERALSX_SHORELOG") != nullptr;
+	{	static const Bool s_log = getenv("GENERALS42_SHORELOG") != nullptr;
 		if (s_log)
 			fprintf(stderr, "[SHORELOG] STREAM frame total=%d window x[%d,%d) y[%d,%d)\n",
 				m_numVisibleShoreLineTiles, drawStartX, drawEdgeX, drawStartY, drawEdgeY);
@@ -3385,9 +3385,9 @@ void BaseHeightMapRenderObjClass::loadPostProcess()
 //=============================================================================
 Bool BaseHeightMapRenderObjClass::useCloud()
 {
-	// DIAG (GENERALSX_DBG_NOCLOUD=1): kill the moving cloud-shadow layer so terrain-shading artifacts
+	// DIAG (GENERALS42_DBG_NOCLOUD=1): kill the moving cloud-shadow layer so terrain-shading artifacts
 	// can be attributed/compared without the cloud phase confounding captures.
-	static const Bool s_dbgNoCloud = getenv("GENERALSX_DBG_NOCLOUD") != nullptr;
+	static const Bool s_dbgNoCloud = getenv("GENERALS42_DBG_NOCLOUD") != nullptr;
 	if (s_dbgNoCloud)
 		return false;
 	return TheGlobalData->m_useCloudMap && TheGlobalData->m_timeOfDay != TIME_OF_DAY_NIGHT;
