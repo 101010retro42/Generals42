@@ -426,6 +426,9 @@ public:
 	virtual void setLocomotorGoalPositionExplicit(const Coord3D& newPos);
 	virtual void setLocomotorGoalOrientation(Real angle);
 	virtual void setLocomotorGoalNone();
+	// Retro42: lets guardSettleFacing clear ONLY a leftover facing goal (isMoving() reports TRUE for
+	// any non-NONE goal, so a stale ANGLE goal makes an idle guard read as "moving" forever).
+	Bool isLocomotorGoalAngle() const { return m_locomotorGoalType == ANGLE; }
 	virtual Bool isDoingGroundMovement() const;  ///< True if moving along ground.
 
 	Bool isValidLocomotorPosition(const Coord3D* pos) const;

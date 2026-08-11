@@ -438,7 +438,16 @@ static void guardSettleFacing( Object* owner, AIGuardMachine* machine )
 		return;
 	Real relAngle = ThePartitionManager->getRelativeAngle2D( owner, threat );
 	if (fabs(relAngle) < 0.035f)	// aligned (~2 degrees, AIFaceState's threshold)
+	{
+		// Retro42 @bugfix: the turn is done — release the ANGLE goal we set below on an earlier
+		// tick. Nothing else clears it in guard idle (the aim state's onExit does the equivalent
+		// with setLocomotorGoalNone), so it stayed set forever and isMoving() reported TRUE for a
+		// unit standing at its post: walk-in-place animation, and everything keyed off isMoving()
+		// (pathfinding around the unit, guard cadence) treated it as in motion.
+		if (ai->isLocomotorGoalAngle())
+			ai->setLocomotorGoalNone();
 		return;
+	}
 	static const Bool s_log = (getenv("GENERALSX_AILOG") != nullptr);
 	if (s_log)
 		fprintf(stderr, "[AILOG] guardface f%d id=%d turn %.2frad toward (%.0f,%.0f)\n",
@@ -900,7 +909,10 @@ void AIGuardOuterState::xfer( Xfer *xfer )
 /** Load post process */
 // ------------------------------------------------------------------------------------------------
 void AIGuardOuterState::loadPostProcess()
-{						 AIGuardOuterState
+{
+	// Retro42 @bugfix: a stray "AIGuardOuterState" token here made this line parse as a local
+	// function DECLARATION (`AIGuardOuterState onEnter();`), so onEnter() was never called after
+	// loading a save — a game saved mid-outer-chase skipped state re-entry.
 	onEnter();
 }
 
@@ -1368,7 +1380,15 @@ StateReturnType AIGuardAttackAggressorState::onEnter()
 			(distFromPost > responseRadius) ? "DISCARDED-OUTSIDE-GUARD-RADIUS" : cbVerdict);
 	}
 
-	m_attackState = newInstance(AIAttackState)(getMachine(), true, true, false, &m_exitConditions);
+	// Retro42 @bugfix: follow=false, matching AIGuardInnerState/OuterState and all three
+	// GuardRetaliate sites. Retail's follow=true here deadlocks the approach state: the follow
+	// override coerces every finished move back to CONTINUE while the victim lives, so the machine
+	// never advances to AIM — the guard walks in place at weapon range for the whole chase timer and
+	// never fires (diagnosed frame-by-frame on a replay: 300 frames in range, zero shots). Retail
+	// rarely entered this state; counter-battery routes guards through it constantly, so the broken
+	// arm defeated the feature. With follow=false the AIM state's own out-of-range condition still
+	// re-chases a fleeing target, the way every other guard attack state does it.
+	m_attackState = newInstance(AIAttackState)(getMachine(), false, true, false, &m_exitConditions);
 	m_attackState->getMachine()->setGoalObject(nemesis);
 
 	StateReturnType returnVal = m_attackState->onEnter();
