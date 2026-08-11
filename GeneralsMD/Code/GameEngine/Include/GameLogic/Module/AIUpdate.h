@@ -349,7 +349,7 @@ public:
 	// every "how far will it come to you" number in the AI is meaningless for it and the guard band
 	// collapses to "what can I shoot from where I am planted". False for everything by default;
 	// DeployStyleAIUpdate answers it, and gates on reach so the Sentry Drone (same module, a scout)
-	// is not turned into a bunker. See docs/units-ai-standoff.md.
+	// is not turned into a bunker.
 	virtual Bool isStaticSiege() const { return false; }
 
 	virtual Bool isIdle() const;
@@ -850,7 +850,7 @@ private:
 	Real				m_arrivalRadius;						///< Retro42 arrival: generous acceptance radius; a stalled member inside it settles good-enough.
 	Coord2D			m_arrivalFwd;								///< Retro42 arrival: approach heading; the blob fills from the far edge back toward this.
 	UnsignedInt	m_arrivalStallFrames;				///< Retro42 arrival: consecutive at-rest frames inside the zone (settle when sustained).
-	UnsignedInt	m_smartEvadeReadyFrame;			///< Retro42 crush-evade (Phase 2b): frame this infantry may next dodge a crusher (cooldown).
+	UnsignedInt	m_smartEvadeReadyFrame;			///< Retro42 crush-evade: frame this infantry may next dodge a crusher (cooldown).
 	Bool				m_attackFollowPathLoop;			///< Retro42 patrol: transient command→state handoff (see friend_getAttackFollowPathLoop).
 	Bool				m_allowedToChase;						///< Allowed to pursue targets.
 	Bool				m_isInUpdate;								///< If true, we are inside our update method.

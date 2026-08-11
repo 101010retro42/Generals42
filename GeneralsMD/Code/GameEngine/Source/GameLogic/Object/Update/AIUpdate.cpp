@@ -1023,7 +1023,7 @@ UpdateSleepTime AIUpdateInterface::update()
 
 	m_isInUpdate = TRUE;
 
-	// GENERALSX Phase 2b: crush-evade. A crushable infantry sidesteps an enemy crusher bearing down on
+	// GENERALSX crush-evade: a crushable infantry sidesteps an enemy crusher bearing down on
 	// it (opt-in, GENERALSX_CRUSHDODGE / menu; cooldown-gated so a persistent tank still catches it).
 	// Cheap early-out when disabled / not crushable infantry.
 	SmartAI::updateCrushEvade( getObject(), m_smartEvadeReadyFrame );
@@ -4815,7 +4815,7 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 		flags |= AI::UNFOGGED;
 	}
 
-	// GENERALSX Phase 4a: self-harm avoidance. For a splash-weapon unit AUTO-acquiring, drop targets
+	// GENERALSX self-harm avoidance: for a splash-weapon unit AUTO-acquiring, drop targets
 	// whose blast would hit our own structures/units, so it won't autonomously nuke near allies. It
 	// then picks the nearest SAFE enemy (holds only if all are unsafe). Inactive (NULL) for non-splash
 	// units or when the feature is off -> no change. Explicit force-fire uses a different path -> the
@@ -4872,7 +4872,7 @@ DEBUG_LOG(("GNMT frame %d: %s %08lx (con %s %08lx) uses range %f, flags %08lx, %
 	// and 83->82s; idle-1000: 18600 vs 18610 frames/30s with a 1.5% intra-arm spread; 60 base
 	// defenses + 240 fast-scanning units: identical to the frame, three reps). Halving the scans
 	// changes nothing because the scans were never the cost. That grid was therefore NOT kept —
-	// see harness/idlebench.sh, which is the instrument for re-testing this if anyone doubts it.
+	// re-testable with a scripted idle-workload benchmark if anyone doubts it.
 	//
 	// So the backoff is simply off: it traded up to 8 seconds of reaction time for nothing.
 	static const Bool s_idleBackoff = (getenv("GENERALSX_IDLEBACKOFF") != nullptr
@@ -4891,7 +4891,7 @@ DEBUG_LOG(("GNMT frame %d: %s %08lx (con %s %08lx) uses range %f, flags %08lx, %
 		}
 	}
 
-	// Retro42 Part-2 research probe (GENERALSX_ACQLOG=1, docs/counter-battery-and-ai-range-plan.md).
+	// Retro42 research probe for the counter-battery / AI-range question (GENERALSX_ACQLOG=1).
 	// THIS is the scan the vision x GuardOuterModifier radius actually limits -- hunt, attack-area and
 	// squad attack all search at 9999 and are not constrained by it at all. So the census has to
 	// record not just "a mood scan happened" but how much a wider radius WOULD have added, otherwise

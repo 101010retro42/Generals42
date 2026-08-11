@@ -90,7 +90,7 @@ static Real cbDist2D( const Coord3D* a, const Coord3D* b )
 // an AI owner, 1.8 for the player's), and long-range units were never given sight to match their
 // reach. Of 226 armed buildable templates, 96 carry a weapon that outranges their AI guard radius
 // and 51 of those by 50wu or more: a Tomahawk, Scud or Nuke Cannon sees 180, guards to 198, and
-// shoots 348. Measured (harness/cbbench.sh): three guarding Tomahawks shelled from 265wu never
+// shoots 348. Measured with a scripted guard-response benchmark: three guarding Tomahawks shelled from 265wu never
 // fired once and killed nothing, while the identical three shelled from 160wu wiped out all three
 // attackers. Same units, same weapon, same reach -- only which side of the guard radius the shooter
 // stood on.

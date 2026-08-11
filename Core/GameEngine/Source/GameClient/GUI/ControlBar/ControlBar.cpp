@@ -1162,7 +1162,7 @@ void ControlBar::init()
 				// buttons emit GBM_SELECTED_RIGHT so right-click on a unit-build button can
 				// queue a repeating entry.  processCommandUI swallows right-clicks on every
 				// other command type.  The pushbutton input func tests the INSTANCE-data
-				// status, so the bit must be set on both (see docs/unit-selection-ui.md).
+				// status, so the bit must be set on the window status AND the instance data.
 				//
 				static const Bool s_noRepeat = (getenv("GENERALSX_NOREPEAT") != nullptr);
 				if (!s_noRepeat)
@@ -1505,7 +1505,8 @@ void ControlBar::update()
 	// production queues). Their inputs only change when the sim ticks, so recompute at logic rate —
 	// not per render frame (~120Hz = 4x the work for identical results). Profiled at ~8% of the
 	// main-thread frame in a dense battle. Event-driven populate calls elsewhere stay immediate.
-	// (docs/frame-pacing.md hasUpdated pattern; while logic is paused the bar is correctly frozen.)
+	// (hasUpdated() is true only on render frames where a logic tick actually ran, so this also means
+	// that while logic is paused the bar is correctly frozen.)
 	// The buttons' cooldown/progress shade is a ONE-SHOT the draw consumes each render frame, so on
 	// the frames in between we re-arm the last-known overlays — without rescanning anything.
 	if( TheGameLogic->hasUpdated() )

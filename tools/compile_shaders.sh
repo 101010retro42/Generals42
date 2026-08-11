@@ -1,7 +1,7 @@
 #!/bin/bash
 # compile_shaders.sh — GLSL -> SPIR-V for the checked-in shader artifacts.
 #
-# Developer-only tool (docs/spirv-precompile-plan.md §6.4): the ordinary build never runs this.
+# Developer-only tool: the ordinary build never runs this.
 # It compiles every rhi/shaders/*.{vert,frag,comp} to rhi/shaders/spv/<name>.spv, which are
 # COMMITTED — the game build embeds them (cmake/embed_spv.cmake) and needs no shader toolchain.
 # Run this after editing any GLSL, eyeball the git diff of the .spv, commit both.
@@ -54,9 +54,9 @@ for src in "$SHADER_DIR"/*.vert "$SHADER_DIR"/*.frag "$SHADER_DIR"/*.comp; do
     [ -e "$src" ] || continue
     base="$(basename "$src")"
     if [ "$base" = ff.frag ]; then
-        # Fixed-function fragment family: one module per stage count (docs/spirv-precompile-plan.md
-        # §11.1 check 3 — a single 8-stage module costs cold pipeline time proportional to ALL its
-        # dead code; per-count modules beat the old runtime-shaderc path instead).
+        # Fixed-function fragment family: one module per stage count. Measured before the port
+        # (tools/spv_crosscheck.cpp check 3): a single 8-stage module costs cold pipeline time
+        # proportional to ALL its dead code; per-count modules beat the old runtime-shaderc path.
         for v in 0 1 2 3 4 5 6 7 8; do
             compile_one "$src" "$SPV_DIR/ff_s$v.frag.spv" "-DMAX_STAGES=$v"
             n=$((n + 1))

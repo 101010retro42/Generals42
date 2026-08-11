@@ -456,20 +456,27 @@ void SDL3GameEngine::pollSDL3Events(void)
 
 			case SDL_EVENT_KEY_DOWN:
 			case SDL_EVENT_KEY_UP:
-				// Retro42 diagnostic: F9 = live frame dump (RHI writes livecap_<frame>.bmp to the
-				// game dir and, with GENERALSX_DRAWDUMP=1, logs that frame's draw fingerprints —
-				// for catching transient corruption the moment the user sees it).
-				if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F9 && !event.key.repeat) {
-					extern volatile int g_rhiLiveCapture;
-					g_rhiLiveCapture = 1;
-				}
-				// F10 = cycle hiding a render-object class (0=off, 1=terrain chunks, 2=trees,
-				// 3=props) — live attribution of transient draw corruption.
-				if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F10 && !event.key.repeat) {
-					extern volatile int g_dbgHideClass;
-					g_dbgHideClass = (g_dbgHideClass + 1) & 3;
-					static const char* const kHideNames[4] = { "off", "TERRAIN CHUNKS", "TREES", "PROPS" };
-					fprintf(stderr, "DBGHIDE: now hiding %s\n", kHideNames[g_dbgHideClass]);
+				// Retro42 diagnostic hotkeys, active only with GENERALSX_DBG_HOTKEYS=1 so a normal
+				// player can never trip them:
+				//   F9  = live frame dump (RHI writes livecap_<frame>.bmp to the game dir and, with
+				//         GENERALSX_DRAWDUMP=1, logs that frame's draw fingerprints — for catching
+				//         transient corruption the moment the user sees it).
+				//   F10 = cycle hiding a render-object class (0=off, 1=terrain chunks, 2=trees,
+				//         3=props) — live attribution of transient draw corruption.
+				{
+					static const bool s_dbgHotkeys = getenv("GENERALSX_DBG_HOTKEYS") != nullptr;
+					if (s_dbgHotkeys && event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) {
+						if (event.key.key == SDLK_F9) {
+							extern volatile int g_rhiLiveCapture;
+							g_rhiLiveCapture = 1;
+						}
+						else if (event.key.key == SDLK_F10) {
+							extern volatile int g_dbgHideClass;
+							g_dbgHideClass = (g_dbgHideClass + 1) & 3;
+							static const char* const kHideNames[4] = { "off", "TERRAIN CHUNKS", "TREES", "PROPS" };
+							fprintf(stderr, "DBGHIDE: now hiding %s\n", kHideNames[g_dbgHideClass]);
+						}
+					}
 				}
 				// Fighter19 pattern: direct addSDLEvent() call
 				// GeneralsX @refactor felipebraz 16/02/2026 Simplified event routing

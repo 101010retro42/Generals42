@@ -1,14 +1,31 @@
-// ffshader_dump — golden-test driver for the fixed-function desc -> shader MAPPING.
-//
+/*
+**  ffshader_dump — golden-test driver for the fixed-function desc -> shader mapping.
+**  Part of Generals42, a GPL source port of Command & Conquer: Generals — Zero Hour.
+**  Copyright 2026 Retro42
+**
+**  This program is free software: you can redistribute it and/or modify
+**  it under the terms of the GNU General Public License as published by
+**  the Free Software Foundation, either version 3 of the License, or
+**  (at your option) any later version.
+**
+**  This program is distributed in the hope that it will be useful,
+**  but WITHOUT ANY WARRANTY; without even the implied warranty of
+**  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**  GNU General Public License for more details.
+**
+**  You should have received a copy of the GNU General Public License
+**  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
 // Standalone single-TU tool (NOT part of the game build): it #includes ffshader_gen.cpp directly
 // and prints, for a fixed matrix of representative PipelineDescs, everything the runtime derives
 // from a desc: the variant key, the vertex family + fragment module choice, and the
-// specialization-constant values. harness/ffshader_golden.sh diffs this against the checked-in
-// reference rhi/common/golden/ffshader_golden.txt — "pin the mapping, not the bytes"
-// (docs/spirv-precompile-plan.md §9): the guard is desc->behaviour, decoupled from any compiler.
+// specialization-constant values. scripts/tests/ffshader_golden.sh diffs this against the checked-in
+// reference rhi/common/golden/ffshader_golden.txt — "pin the mapping, not the bytes":
+// the guard is desc->behaviour, decoupled from any compiler.
 //
 // If a mapping edit changes this output INTENTIONALLY, regenerate with
-//   harness/ffshader_golden.sh --regen
+//   scripts/tests/ffshader_golden.sh --regen
 // and review the golden diff in the commit.
 
 #include "ffshader_gen.cpp"
@@ -142,13 +159,6 @@ std::vector<Case> BuildCases()
         d.blendEnable = true; d.srcBlend = BlendFactor::One; d.dstBlend = BlendFactor::One;
         d.depthWrite = false;
         cases.push_back({ "particle_instanced", d });
-    }
-    { // GPU compute-skinned unit, vertex pull (GENERALSX_GPUSKIN=3): lit, one modulated texture stage.
-        PipelineDesc d = base3D(FVF_XYZ | FVF_NORMAL | FVF_DIFFUSE | FVF_TEX1);
-        stageModulate(d, 0);
-        d.lightingEnable = true; d.lightCount = 1;
-        d.skinningVertexPull = true;
-        cases.push_back({ "skin_vertex_pull", d });
     }
     return cases;
 }

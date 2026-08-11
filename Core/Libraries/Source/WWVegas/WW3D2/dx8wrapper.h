@@ -424,7 +424,7 @@ public:
 	// self-managed effect renderers that stream into their own dynamic buffer (e.g. snow point
 	// sprites). The caller sets render state beforehand. vertex_count is the vertex count
 	// (== point/line/tri-strip element count as appropriate). Now an explicit no-op: no native
-	// buffer-draw path exists — see the definition and docs/vulkan-only-migration.md.
+	// buffer-draw path exists — see the definition, which records this as a known rendering gap.
 	static void Draw_Buffer_Primitives(
 		D3DPRIMITIVETYPE primitive_type,
 		IDirect3DVertexBuffer8* vertex_buffer,
@@ -534,23 +534,15 @@ public:
 	// Scoped alpha-only colour mask for the shoreline ramp pass (dest-alpha water mode). In that
 	// mode all OTHER pipelines are forced to RGB-only so the ramp can't be polluted.
 	static void Set_RHI_Alpha_Only_Write(bool on);
-	// GPU vertex skinning (Retro42). Before a skinned object's draws: SetBonePalette uploads its bone
-	// matrices (matrixCount 4x4, row-major like world); Set_RHI_GPU_Skin(boneVB) binds the per-vertex
-	// bone-index stream + selects the skinning shader variant; Clear_RHI_GPU_Skin restores the FF path.
-	static void Set_RHI_Bone_Palette(const float* mats, int matrixCount);
-	static void Set_RHI_GPU_Skin(unsigned boneVBHandle);
+	// GPU vertex skinning (Retro42), always instanced: upload all instances' bone palettes at once
+	// (returns base row) then draw the whole batch of `instanceCount` instances in one call selecting
+	// the instanced skinning shader variant. Clear_RHI_GPU_Skin restores the fixed-function path.
 	static void Clear_RHI_GPU_Skin();
-	// Phase 2 (instanced): upload all instances' palettes at once (returns base row) then draw the whole
-	// batch of `instanceCount` instances in one call selecting the skinning-instanced shader variant.
 	static unsigned Set_RHI_Bone_Palettes_Instanced(const float* mats, int instanceCount);
 	// Zero-copy: reserve instanceCount palette slots in the bone SSBO and return a write pointer (slot stride
 	// = 64*16 floats) so the caller builds palettes straight into GPU memory. Sets baseRow; nullptr if full.
 	static float* Reserve_RHI_Bone_Palettes_Instanced(int instanceCount, unsigned& baseRow);
 	static void Set_RHI_GPU_Skin_Instanced(unsigned boneVBHandle, unsigned instanceCount);
-	// Phase 3 (GPU COMPUTE skinning): deform the model's rest SSBO by the just-uploaded instanced palettes
-	// (baseRow) in a compute pre-pass and select the vertex-pull shader for the following instanced draw.
-	// Returns false when the deform didn't fit this frame — the caller then skips the draw.
-	static bool Set_RHI_GPU_Skin_VertexPull(unsigned restSSBO, unsigned vertCount, unsigned instanceCount, unsigned baseRow);
 	// Retro42 Vulkan: UNIFIED TERRAIN — the retail terrain.pso as one programmable draw
 	// (lerp(base@uv0, blend@uv1, vertexAlpha) x diffuse x cloud x lightmap), replacing the 4-pass
 	// FF decomposition whose pass split broke diagonal blend cells. Enable for the following

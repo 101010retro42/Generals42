@@ -2072,10 +2072,9 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
  			static bool s_loggedTerrShader = false;
  			if (!s_loggedTerrShader && getenv("GENERALSX_DRAWLOG")) {
  				s_loggedTerrShader = true;
- 				fprintf(stderr, "[TERRAIN] st=%d devicePasses=%d useLightMap=%d doCloud=%d gles=%d "
+ 				fprintf(stderr, "[TERRAIN] st=%d devicePasses=%d useLightMap=%d doCloud=%d "
  					"(ST_TERRAIN_BASE=%d NOISE1=%d NOISE2=%d NOISE12=%d)\n",
  					(int)st, devicePasses, (int)TheGlobalData->m_useLightMap, (int)doCloud,
- 					1,   // (was Is_GLES_Active()) — always native RHI now
  					(int)W3DShaderManager::ST_TERRAIN_BASE, (int)W3DShaderManager::ST_TERRAIN_BASE_NOISE1,
  					(int)W3DShaderManager::ST_TERRAIN_BASE_NOISE2, (int)W3DShaderManager::ST_TERRAIN_BASE_NOISE12);
  			}
@@ -2143,21 +2142,16 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 		if (pass)	//shader was applied at least once?
  			W3DShaderManager::resetShader(st);
 
-		// TODO(vulkan): roads / 3-way-blend / scorch overlays render through W3DShaderManager's
-		// RoadShader / shoreline shaders, which bind textures via the raw fixed-function path the RHI
-		// doesn't observe -> untextured garbage. Still skipped on Vulkan until those shaders are ported
-		// the way TerrainShader2Stage was. (The dest-alpha shoreline ramp IS ported — see below.)
-		// The variable name below is a leftover from the GLES bring-up; the gate is Vulkan's now.
-		const Bool glesSkipOverlays = true;
-
-		//Draw feathered shorelines
-		// Retro42 Vulkan: the dest-alpha shoreline ramp pass runs on Vulkan (the offscreen image
-		// has a real alpha channel; the alpha-only colour mask routes into the pipeline via the
-		// COLORWRITEENABLE honouring in BuildRhiState). During the port this pass was shown to drive
-		// the translucent shallow water in DXVK, our retail-parity reference renderer, via the
-		// GENERALSX_DBG_NOSHORELINE probe.
+		// Retro42: terrain overlay status on the RHI — roads, 3-way blend tiles and scorch decals
+		// were all ported (they draw through RHI-visible paths; see the notes at each call below)
+		// and render unconditionally. The one remaining conditional overlay is the dest-alpha
+		// shoreline ramp right here: it runs in retail-water mode, where the offscreen image has a
+		// real alpha channel and the alpha-only colour mask routes into the pipeline via the
+		// COLORWRITEENABLE honouring in BuildRhiState. During the port this pass was shown to drive
+		// the translucent shallow water in the (since retired) DXVK retail-parity reference,
+		// probed with GENERALSX_DBG_NOSHORELINE.
 		static const Bool s_dbgNoShoreline = getenv("GENERALSX_DBG_NOSHORELINE") != nullptr;
-		if ((!glesSkipOverlays || DX8Wrapper::Is_Vulkan_Retail_Water()) && !s_dbgNoShoreline)
+		if (DX8Wrapper::Is_Vulkan_Retail_Water() && !s_dbgNoShoreline)
 			renderShoreLines(&rinfo.Camera);
 
 		//Do additional pass over any tiles that have 3 textures blended together.
@@ -2187,8 +2181,7 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 		m_stageTwoTexture->restore();
 
 		ShaderClass::Invalidate();
-		// Retro42: roads ARE ported (RoadShader2Stage has a per-pass RHI branch) so they're no longer part
-		// of glesSkipOverlays — render them. The remaining overlays (shorelines, scorch) stay gated.
+		// Retro42: roads render through RoadShader2Stage's per-pass RHI branch.
 		if (!ShaderClass::Is_Backface_Culling_Inverted()) {
 			DX8Wrapper::Set_Material(m_vertexMaterialClass);
 			if (Scene) {
@@ -2208,11 +2201,10 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 		m_stageTwoTexture->restore();
 
 		ShaderClass::Invalidate();
-		// Retro42: scorch decals draw through the clean RHI-visible path (DX8VertexBufferClass /
-		// DX8IndexBufferClass static buffers, _PresetAlphaShader, Set_Texture, Draw_Triangles) — the same
-		// path the road/3-way-blend ports already use — not the raw fixed-function stage pokes. So they
-		// render correctly on the RHI; un-gate them (no glesSkipOverlays). drawScorches/updateScorches do no
-		// raw stage-state writes, and the FVF (XYZDUV1: pos+diffuse+1 UV) is handled by the ubershader.
+		// Retro42: scorch decals draw through the RHI-visible path (DX8VertexBufferClass /
+		// DX8IndexBufferClass static buffers, _PresetAlphaShader, Set_Texture, Draw_Triangles) — the
+		// same path the road and 3-way-blend ports use, with no raw fixed-function stage writes —
+		// so they render correctly on the RHI. The FVF (pos+diffuse+1 UV) is handled by the ubershader.
 		// DIAG (GENERALSX_DBG_NOSCORCH=1): skip scorch decals to attribute ground artifacts.
 		static const Bool s_dbgNoScorch = getenv("GENERALSX_DBG_NOSCORCH") != nullptr;
 		if (!ShaderClass::Is_Backface_Culling_Inverted() && !s_dbgNoScorch) {
@@ -2358,18 +2350,6 @@ void HeightMapRenderObjClass::renderExtraBlendTiles()
 				y >= drawStartY && y < drawEdgeY &&
 				m_map->getExtraAlphaUVData(x,y,U,V,alpha,&flipState, &cliffState))
 			{	//this tile is inside visible region and has 3rd blend layer.
-
-				// DIAG (GENERALSX_DBG_3WAYLOG=1): dump the uv/alpha data of the first few 3-way
-				// tiles (uv span vs a base atlas cell + the corner blend weights).
-				{	static const Bool s_3wLog = getenv("GENERALSX_DBG_3WAYLOG") != nullptr;
-					static int s_3wn = 0;
-					if (s_3wLog && s_3wn < 12)
-					{	s_3wn++;
-						fprintf(stderr, "[3WAYLOG] xy=(%d,%d) U=(%.4f %.4f %.4f %.4f) V=(%.4f %.4f %.4f %.4f) a=(%d %d %d %d) flip=%d cliff=%d\n",
-							x, y, U[0],U[1],U[2],U[3], V[0],V[1],V[2],V[3],
-							(int)alpha[0],(int)alpha[1],(int)alpha[2],(int)alpha[3], (int)flipState, (int)cliffState);
-					}
-				}
 
 				Int idx = x+y*xExtent;
 

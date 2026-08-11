@@ -68,15 +68,16 @@
 
 // ============================================================================
 // GPU vertex skinning (Retro42) — GENERALSX_GPUSKIN
-// Per skinned MeshModelClass: a STATIC rest-pose VB (stream 0, dynamic_fvf_type) + a bone-index VB
-// (stream 1, one float/vertex), built once and cached. The skinning ubershader deforms them per draw
-// using the object's bone palette (SetBonePalette), replacing the per-frame CPU deform + VB fill.
+// Two states. GENERALSX_GPUSKIN=0 selects CPU skinning (the retail path: per-frame CPU deform into
+// the shared dynamic VB). On (any nonzero value; the default) selects INSTANCED GPU skinning: per
+// skinned MeshModelClass a STATIC rest-pose VB (stream 0, dynamic_fvf_type) + a bone-index VB
+// (stream 1, one float/vertex), built once and cached; all visible instances of a model draw in ONE
+// instanced call, and the skinning vertex shader deforms the rest pose by each instance's bone
+// palette, written per frame into the shared bone SSBO.
 // ============================================================================
 static bool _GPUSkinActive = false;   // set only during DX8SkinFVFCategoryContainer::Render_GPU_Skinned
-static bool _GPUSkinInstanced = false; // Phase 2 (GENERALSX_GPUSKIN=2): batch same-model instances into one draw
-static bool _GPUSkinVertexPull = false; // Phase 3 (GENERALSX_GPUSKIN=3): compute-deform then draw via vertex pull
 
-struct SkinnedModelVBs { DX8VertexBufferClass* restVB = nullptr; unsigned boneVB = 0; unsigned restSSBO = 0; int vcount = 0; };
+struct SkinnedModelVBs { DX8VertexBufferClass* restVB = nullptr; unsigned boneVB = 0; };
 static std::unordered_map<MeshModelClass*, SkinnedModelVBs> _SkinVBCache;
 
 static const SkinnedModelVBs& Get_Skinned_Model_VBs(MeshModelClass* mmc)
@@ -86,7 +87,6 @@ static const SkinnedModelVBs& Get_Skinned_Model_VBs(MeshModelClass* mmc)
 
 	SkinnedModelVBs b;
 	const int n = mmc->Get_Vertex_Count();
-	b.vcount = n;
 	const Vector3*  pos     = mmc->Get_Vertex_Array();
 	const Vector3*  norm    = mmc->Get_Vertex_Normal_Array();
 	const Vector2*  uv0     = mmc->Get_UV_Array_By_Index(0);
@@ -115,42 +115,6 @@ static const SkinnedModelVBs& Get_Skinned_Model_VBs(MeshModelClass* mmc)
 	b.boneVB = DX8Wrapper::Peek_RHI_Device()->CreateBuffer(bd).id;
 
 	return _SkinVBCache.emplace(mmc, b).first->second;
-}
-
-// GPU compute-skinning (GENERALSX_GPUSKIN=3): the per-model REST SSBO consumed by the deform kernel.
-// One flat record per vertex, 12 slots (matches ComputeSkinGLSL in rhi_vulkan.cpp):
-//   [0..2] pos xyz | [3..5] normal xyz | [6] boneIdx (as float) | [7..8] uv0 | [9..10] uv1 | [11] diffuse bits.
-// pos/normal/uv are IEEE floats; boneIdx is a small integer stored as a float; the diffuse slot carries the
-// raw D3DCOLOR bits (the kernel copies slots 6..11 through bit-exact via a uint view, so a NaN-pattern colour
-// survives). Built once per MeshModelClass, lazily — only mode 3 touches it, so modes 1/2 pay nothing.
-static unsigned Get_Skinned_Rest_SSBO(MeshModelClass* mmc)
-{
-	SkinnedModelVBs& b = const_cast<SkinnedModelVBs&>(Get_Skinned_Model_VBs(mmc));
-	if (b.restSSBO) return b.restSSBO;
-
-	const int n = b.vcount;
-	const Vector3*  pos     = mmc->Get_Vertex_Array();
-	const Vector3*  norm    = mmc->Get_Vertex_Normal_Array();
-	const Vector2*  uv0     = mmc->Get_UV_Array_By_Index(0);
-	const Vector2*  uv1     = mmc->Get_UV_Array_By_Index(1);
-	const unsigned* diffuse = mmc->Get_Color_Array(0, false);
-	const uint16*   bones   = mmc->Get_Vertex_Bone_Links();
-
-	auto asu = [](float f) { uint32_t u; memcpy(&u, &f, 4); return u; };
-	std::vector<uint32_t> data((size_t)n * 12, 0u);
-	for (int i = 0; i < n; ++i) {
-		uint32_t* r = &data[(size_t)i * 12];
-		r[0] = asu(pos[i][0]);  r[1] = asu(pos[i][1]);  r[2] = asu(pos[i][2]);
-		r[3] = asu(norm[i][0]); r[4] = asu(norm[i][1]); r[5] = asu(norm[i][2]);
-		r[6] = asu(bones ? (float)bones[i] : 0.0f);
-		r[7] = asu(uv0 ? uv0[i][0] : 0.0f);  r[8]  = asu(uv0 ? uv0[i][1] : 0.0f);
-		r[9] = asu(uv1 ? uv1[i][0] : 0.0f);  r[10] = asu(uv1 ? uv1[i][1] : 0.0f);
-		r[11] = diffuse ? diffuse[i] : 0u;   // raw D3DCOLOR bits (bit-exact passthrough)
-	}
-	Rhi::BufferDesc bd; bd.size = (size_t)n * 12 * sizeof(uint32_t); bd.usage = Rhi::BufferUsage::Storage;
-	bd.dynamic = false; bd.initialData = data.data();
-	b.restSSBO = DX8Wrapper::Peek_RHI_Device()->CreateBuffer(bd).id;
-	return b.restSSBO;
 }
 
 // Bone palette: column-major mat4 per pivot so GLSL `uBone * v` == W3D Matrix3D::Transform(v)
@@ -1403,11 +1367,10 @@ void DX8SkinFVFCategoryContainer::Render()
 	}
 	AnythingToRender=false;
 
-	// Retro42: GPU vertex skinning path (opt-in). 1 = per-object (Phase 1), 2 = instanced (Phase 2).
-	// Default ON = 2 (instanced GPU skinning): the proven, pixel-verified path, same perf as compute mode 3
-	// but fewer moving parts for extended play. Override: GENERALSX_GPUSKIN=0 (CPU), =1 (per-object), =3 (compute).
+	// Retro42: GPU vertex skinning (instanced), default ON. GENERALSX_GPUSKIN=0 reverts to the CPU
+	// skinning retail path below; any nonzero value (default 2) selects the instanced GPU path.
 	static const int s_gpuSkin = getenv("GENERALSX_GPUSKIN") ? atoi(getenv("GENERALSX_GPUSKIN")) : 2;
-	if (s_gpuSkin && !sorting) { _GPUSkinInstanced = (s_gpuSkin >= 2); _GPUSkinVertexPull = (s_gpuSkin == 3); Render_GPU_Skinned(); return; }
+	if (s_gpuSkin && !sorting) { Render_GPU_Skinned(); return; }
 
 	DX8Wrapper::Set_Vertex_Buffer(nullptr);	// Free up the reference to the current vertex buffer
 														// (in case it is the dynamic, which may have to be resized)
@@ -1561,7 +1524,7 @@ void DX8SkinFVFCategoryContainer::Render()
 
 // Retro42: GPU vertex skinning. No CPU deform, no shared-VB fill — each visible skin draws from its
 // model's STATIC rest VB + bone-index VB, deformed in the vertex shader by the object's bone palette.
-// The per-object bind happens in DX8TextureCategoryClass::Render's task loop (gated by _GPUSkinActive).
+// The instanced batching happens in DX8TextureCategoryClass::Render (gated by _GPUSkinActive).
 void DX8SkinFVFCategoryContainer::Render_GPU_Skinned()
 {
 	// No fill happens, so mark every visible skin "valid" (baseVertex is 0 for a per-model rest VB).
@@ -1885,7 +1848,7 @@ void DX8TextureCategoryClass::Render()
 	// topology of a model; its tasks are the visible instances) and draw all instances of it in ONE
 	// call, with every instance's bone palette uploaded to the bone texel buffer. Collapses per-model
 	// draws O(units)->O(models). Texture/material/shader were already set above.
-	if (_GPUSkinActive && _GPUSkinInstanced) {
+	if (_GPUSkinActive) {
 		std::unordered_map<DX8PolygonRendererClass*, std::vector<MeshClass*> > byRenderer;
 		std::vector<DX8PolygonRendererClass*> order;
 		for (PolyRenderTaskClass* t = render_task_head; t; t = t->Get_Next_Visible()) {
@@ -1920,7 +1883,7 @@ void DX8TextureCategoryClass::Render()
 					if (np > 0) memcpy(&palettes[(size_t)i * 64 * 16], tmp, (size_t)np * 16 * sizeof(float));
 				}
 			}
-			// Per-object state the normal task loop applies per mesh (lines ~1967-2029) but this fast-path
+			// Per-object state the normal task loop below applies per mesh but this fast-path
 			// used to skip — the cause of the mis-lit instanced units. Skinned world is IDENTITY (verts are
 			// world-space after the palette deform) and lighting comes from the object's light environment.
 			// All instances of a model in one texture-category batch share these (uniform mob lighting), so
@@ -1933,17 +1896,8 @@ void DX8TextureCategoryClass::Render()
 			// Zero-copy path already reserved + latched baseRow; only the fallback needs to upload the scratch.
 			if (!dst) baseRow = DX8Wrapper::Set_RHI_Bone_Palettes_Instanced(palettes.data(), K);
 			DX8Wrapper::Set_Vertex_Buffer(sk.restVB);   // bound as stream 0: satisfies the draw's VB guard (the VS ignores it)
-			if (_GPUSkinVertexPull) {
-				// Phase 3: deform the rest SSBO by this batch's palettes in a compute pre-pass, then draw the
-				// K instances via vertex pull (the VS reads the deformed output SSBO). Skip on a frame that
-				// couldn't fit the palettes or the deform output (rare; self-heals as the rings grow).
-				unsigned restSSBO = Get_Skinned_Rest_SSBO(mmc);
-				if (DX8Wrapper::Set_RHI_GPU_Skin_VertexPull(restSSBO, (unsigned)sk.vcount, (unsigned)K, baseRow))
-					r->Render(0);   // -> Draw_Triangles -> DrawIndexedInstanced(index_count, K, ...) on the vertex-pull pipeline
-			} else {
-				DX8Wrapper::Set_RHI_GPU_Skin_Instanced(sk.boneVB, (unsigned)K);
-				r->Render(0);   // -> Draw_Triangles -> DrawIndexedInstanced(index_count, K, ...)
-			}
+			DX8Wrapper::Set_RHI_GPU_Skin_Instanced(sk.boneVB, (unsigned)K);
+			r->Render(0);   // -> Draw_Triangles -> DrawIndexedInstanced(index_count, K, ...)
 		}
 		DX8Wrapper::Clear_RHI_GPU_Skin();
 		Clear_Render_List();
@@ -1967,36 +1921,6 @@ void DX8TextureCategoryClass::Render()
 			prt = prt->Get_Next_Visible();
 			renderTasksRemaining = true;
 			continue;
-		}
-
-		// Retro42 GPU skinning: bind this object's static rest VB (stream 0) + bone-index VB (stream 1)
-		// + its bone palette, and select the skinning shader. baseVertex is 0 for the per-model rest VB
-		// (set in Render_GPU_Skinned), so the polygon renderers' Render(0) below address it directly.
-		if (_GPUSkinActive) {
-			MeshModelClass* mmc = mesh->Peek_Model();
-			const SkinnedModelVBs& sk = Get_Skinned_Model_VBs(mmc);
-			float palette[64 * 16];
-			int np = Build_Bone_Palette(mesh->Peek_HTree(), palette);
-			// AUDIT (GENERALSX_GPUSKIN_AUDIT=1): which meshes does the skin container actually hand us,
-			// and can this path represent them? np==0 (no HTree) or null bone links = it cannot.
-			static const bool s_audit = getenv("GENERALSX_GPUSKIN_AUDIT") != nullptr;
-			if (s_audit) {
-				static std::unordered_map<MeshModelClass*, int> s_seen;
-				if (s_seen.find(mmc) == s_seen.end()) {
-					s_seen[mmc] = 1;
-					const uint16* bl = mmc->Get_Vertex_Bone_Links();
-					const int nverts = mmc->Get_Vertex_Count();
-					int maxBone = -1;
-					if (bl) for (int q = 0; q < nverts; ++q) if ((int)bl[q] > maxBone) maxBone = (int)bl[q];
-					fprintf(stderr, "[GPUSKIN-AUDIT] %-28s verts=%-6d htreePivots=%-4d boneLinks=%-3s maxBoneIdx=%-4d %s\n",
-					        mesh->Get_Name() ? mesh->Get_Name() : "?", nverts, np, bl ? "yes" : "NO", maxBone,
-					        (np == 0 || !bl) ? "  <<== CANNOT REPRESENT" : (maxBone >= np ? "  <<== BONE IDX >= PALETTE" : ""));
-					fflush(stderr);
-				}
-			}
-			if (np > 0) DX8Wrapper::Set_RHI_Bone_Palette(palette, np);
-			DX8Wrapper::Set_Vertex_Buffer(sk.restVB);
-			DX8Wrapper::Set_RHI_GPU_Skin(sk.boneVB);
 		}
 
 		SNAPSHOT_SAY(("mesh = %s",mesh->Get_Name()));

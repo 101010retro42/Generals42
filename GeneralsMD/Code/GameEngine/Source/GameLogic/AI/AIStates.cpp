@@ -1188,7 +1188,7 @@ Bool wantToSquishTarget( State *thisState, void* userData )
 					}
 				}
 			}
-			// GENERALSX AUTOCRUSH (Phase 2a): extend the same crush-attack to HUMAN players (opt-in,
+			// GENERALSX AUTOCRUSH (crush-pursuit for human players): extend the same crush-attack to HUMAN players (opt-in,
 			// GENERALSX_AUTOCRUSH / menu). Player tanks drive over crushable infantry instead of
 			// plinking. Same crushable/allowed guards; does not require the AI-crush INI flag.
 			if (SmartAI::shouldAutoCrush(obj, victim)) {
@@ -2396,7 +2396,7 @@ static Bool canPursue(Object *source, Weapon *weapon, Object *victim)
 			return true;	// Always pursue if we can squish.
 		}
 	}
-	// GENERALSX AUTOCRUSH (Phase 2a): human players pursue-to-crush too (opt-in).
+	// GENERALSX AUTOCRUSH: human players pursue-to-crush too (opt-in).
 	if (SmartAI::shouldAutoCrush(source, victim)) {
 		return true;	// pursue to squish
 	}
@@ -2795,7 +2795,7 @@ StateReturnType AIAttackApproachTargetState::updateInternal()
 		// units above are 300-450, while the longest-ranged line unit is Jarmen Kell at 225 and
 		// the tanks sit at 150-175, so 250 splits them with room on both sides.
 		// Aircraft are excluded -- they share this state with jet attack runs and landing, the
-		// same reason they are exempt from the arrival fixes (docs/units-ai.md).
+		// same reason they are exempt from the arrival fixes.
 		// GENERALSX_NOSTANDOFF=1 restores the retail behaviour; GENERALSX_STANDOFF_MINRANGE=<wu>
 		// moves the cut (0 = every unit, which is what the first measured pass did).
 		static const Bool s_standoff = (getenv("GENERALSX_NOSTANDOFF") == nullptr);
@@ -5745,7 +5745,7 @@ StateReturnType AIAttackFireWeaponState::onEnter()
 	}
 	Object *victim = getMachineGoalObject();
 
-	// GENERALSX Phase 4a: self-harm avoidance. Don't AUTO-fire a splash weapon if the blast would hit
+	// GENERALSX self-harm avoidance: don't AUTO-fire a splash weapon if the blast would hit
 	// our own base/units (the nuke-cannon / Aurora "don't blow up your own base" case). This is the
 	// universal fire gate, so it covers artillery/aircraft that bypass normal target acquisition.
 	// Aborting the shot makes the unit hold until the target is clear of allies. EXEMPT: an explicit
@@ -5756,7 +5756,7 @@ StateReturnType AIAttackFireWeaponState::onEnter()
 		return STATE_FAILURE;
 	}
 
-	// GENERALSX Phase 2a follow-up: an allied crusher is mid-crush at/near this aim point — hold
+	// GENERALSX auto-crush follow-up: an allied crusher is mid-crush at/near this aim point — hold
 	// auto-fire so our splash/scatter doesn't land on our own tank (play-test: supporting tanks
 	// shelled their own crusher and they killed each other). Explicit player force-fire still obeyed.
 	if (victim && ai->getLastCommandSource() != CMD_FROM_PLAYER && SmartAI::wouldFireHitFriendlyCrusher(obj, victim))

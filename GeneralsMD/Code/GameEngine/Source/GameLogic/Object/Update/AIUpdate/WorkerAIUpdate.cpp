@@ -251,7 +251,7 @@ UpdateSleepTime WorkerAIUpdate::update()
 	// create all the machines if they don't yet exist
 	createMachines();
 
-	// Retro42 smart-worker scatter-flee (Phase 1): a GLA worker that is NOT building/repairing
+	// Retro42 smart-worker scatter-flee: a GLA worker that is NOT building/repairing
 	// scatters away from a lethal attacker (user's rule). Default OFF (GENERALSX_HARVFLEE / menu).
 	// "Building" = in the dozer state with an active build/repair task -> that's a commitment, never flee.
 	{

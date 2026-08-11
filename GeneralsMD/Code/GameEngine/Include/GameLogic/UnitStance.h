@@ -1,6 +1,23 @@
 /*
-**	Retro42 — Per-unit stances (unit-AI stances chapter).
+**  Per-unit stances (unit-AI stances chapter).
+**  Part of Generals42, a GPL source port of Command & Conquer: Generals — Zero Hour.
+**  Copyright 2026 Retro42
 **
+**  This program is free software: you can redistribute it and/or modify
+**  it under the terms of the GNU General Public License as published by
+**  the Free Software Foundation, either version 3 of the License, or
+**  (at your option) any later version.
+**
+**  This program is distributed in the hope that it will be useful,
+**  but WITHOUT ANY WARRANTY; without even the implied warranty of
+**  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**  GNU General Public License for more details.
+**
+**  You should have received a copy of the GNU General Public License
+**  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+/*
 **	Three player-facing rungs on ONE ladder, ordered by willingness to fight. Every unit has all
 **	three; for some units two rungs are behaviourally identical (a GLA Worker cannot crush, so its
 **	Engage is its retreat behaviour) and that is fine — there is no per-unit rung availability and

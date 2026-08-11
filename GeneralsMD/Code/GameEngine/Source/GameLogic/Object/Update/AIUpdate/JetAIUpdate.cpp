@@ -91,26 +91,6 @@ Bool JetAIUpdate::getFlag( FlagType f ) const
 //-------------------------------------------------------------------------------------------------
 void JetAIUpdate::setFlag( FlagType f, Bool v)
 {
-	// Retro42 diag (GENERALSX_JETLOG=1): trace jet takeoff/landing/taxi flag transitions with
-	// position+altitude — for diagnosing broken landing approaches. Zero cost when unset.
-	{
-		static const char* s_jetLog = getenv("GENERALSX_JETLOG");
-		if (s_jetLog != nullptr && (((m_flags >> f) & 1) != (v ? 1u : 0u)))
-		{
-			static const char* s_names[] = { "PENDING_CMD", "AIR_LOCO", "PRODUCER_LOC", "TAKEOFF",
-				"LANDING", "SPECIAL_RET_LOCO", "CIRCLING", "INTERRUPT_RESUME", "TAXI" };
-			const Object* jet = getObject();
-			const Coord3D* p = jet ? jet->getPosition() : nullptr;
-			fprintf(stderr, "[JETLOG] f%d id=%d %s %s->%s pos=(%.0f,%.0f,%.0f) ground=%.0f\n",
-				TheGameLogic ? (Int)TheGameLogic->getFrame() : -1,
-				jet ? (Int)jet->getID() : -1,
-				jet ? jet->getTemplate()->getName().str() : "?",
-				s_names[f], v ? "ON" : "off",
-				p ? p->x : 0, p ? p->y : 0, p ? p->z : 0,
-				(p && TheTerrainLogic) ? TheTerrainLogic->getGroundHeight(p->x, p->y) : 0);
-		}
-	}
-
 	if (v)
 		m_flags |= (1<<f);
 	else

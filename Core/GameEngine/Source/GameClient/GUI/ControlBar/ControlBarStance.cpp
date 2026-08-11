@@ -1,6 +1,23 @@
 /*
-**	Retro42 — unit-stance badges on the unit cameo (stances chapter, step 5).
+**  Unit-stance badges on the unit cameo (stances chapter).
+**  Part of Generals42, a GPL source port of Command & Conquer: Generals — Zero Hour.
+**  Copyright 2026 Retro42
 **
+**  This program is free software: you can redistribute it and/or modify
+**  it under the terms of the GNU General Public License as published by
+**  the Free Software Foundation, either version 3 of the License, or
+**  (at your option) any later version.
+**
+**  This program is distributed in the hope that it will be useful,
+**  but WITHOUT ANY WARRANTY; without even the implied warranty of
+**  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**  GNU General Public License for more details.
+**
+**  You should have received a copy of the GNU General Public License
+**  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+/*
 **	Three badges along the BOTTOM edge of the 91x69 CameoWindow: the active rung lit, the other two
 **	dimmed. Bottom rather than down the left side, because the cameo is landscape -- a bottom strip
 **	lands on ground and foreground, where a left column cut straight into the vehicle, and three

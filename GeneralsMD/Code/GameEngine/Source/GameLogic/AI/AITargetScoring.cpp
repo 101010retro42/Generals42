@@ -1,6 +1,24 @@
 /*
-**	Retro42 — Smart target picking, Step 1: the static per-template profile table + CSV dump.
-**	See docs/smart-target-picking-design.md and the header for how the scorer is consulted.
+**  Smart target picking, Step 1: the static per-template profile table + CSV dump.
+**  Part of Generals42, a GPL source port of Command & Conquer: Generals — Zero Hour.
+**  Copyright 2026 Retro42
+**
+**  This program is free software: you can redistribute it and/or modify
+**  it under the terms of the GNU General Public License as published by
+**  the Free Software Foundation, either version 3 of the License, or
+**  (at your option) any later version.
+**
+**  This program is distributed in the hope that it will be useful,
+**  but WITHOUT ANY WARRANTY; without even the implied warranty of
+**  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**  GNU General Public License for more details.
+**
+**  You should have received a copy of the GNU General Public License
+**  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+/*
+**	See the header for how the scorer is consulted.
 */
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
@@ -503,7 +521,6 @@ void AITargetScoring::dumpProfilesCsv( const char* path )
 	// is vision x GuardOuterModifier, and BOTH modifiers differ by owner -- the AI's are much smaller
 	// (1.1 / 1.333) than the player's (1.8 / 2.2). Wherever attackRange exceeds guardInner*, the unit
 	// carries a weapon it cannot bring to bear while guarding.
-	// See docs/counter-battery-and-ai-range-plan.md.
 	const TAiData* aid = (TheAI != nullptr) ? TheAI->getAiData() : nullptr;
 
 	fprintf( f, "template,templateID,buildCost,value,classBonus,armed,crusher,"

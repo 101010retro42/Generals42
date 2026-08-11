@@ -233,15 +233,15 @@ set(WW3D2_SRC
     ww3dids.h
     ww3dtrig.h
     # Retro42 RHI (renderer abstraction). Vulkan-only since the
-    # D3D8/DXVK and GLES3 backends were retired (docs/vulkan-only-migration.md).
+    # D3D8/DXVK and GLES3 backends were retired at feature parity.
     rhi/rhi.h
     rhi/rhi_internal.h
     rhi/rhi.cpp
     # Backend-neutral fixed-function -> GLSL generator (GLES + Vulkan dialects). Frozen scope;
-    # guarded by the golden test (harness/ffshader_golden.sh).
+    # guarded by the golden test (scripts/tests/ffshader_golden.sh).
     rhi/common/ffshader_gen.h
     rhi/common/ffshader_gen.cpp
-    # Retro42 RHI native Vulkan backend — Phase 4. Body guarded by SAGE_HAS_VULKAN, so this
+    # Retro42 RHI native Vulkan backend. Body guarded by SAGE_HAS_VULKAN, so this
     # compiles to an empty TU (and links nothing extra) unless SAGE_USE_VULKAN=ON. See below.
     rhi/vulkan/rhi_vulkan.cpp
 )
@@ -301,10 +301,10 @@ if(UNIX)
     target_compile_definitions(corei_ww3d2 INTERFACE SAGE_HAS_LIBPNG)
 endif()
 
-# Retro42 Phase 4 — native Vulkan backend (rhi/vulkan/rhi_vulkan.cpp). Its SAGE_HAS_VULKAN define +
+# Retro42 — native Vulkan backend (rhi/vulkan/rhi_vulkan.cpp). Its SAGE_HAS_VULKAN define +
 # Vulkan::Vulkan link come globally from core_config (cmake/config-build.cmake, gated on SAGE_USE_VULKAN)
 # so the SDL surface thunks in Main/SDL3Main.cpp get them too. When OFF the backend is an empty TU.
-# Build-time SPIR-V (docs/spirv-precompile-plan.md): the checked-in artifacts under
+# Build-time SPIR-V: the checked-in artifacts under
 # rhi/shaders/spv/ are embedded as uint32_t arrays at configure time. No shader toolchain is
 # needed to build the game; tools/compile_shaders.sh regenerates the artifacts after GLSL edits.
 # Unconditional (not gated on SAGE_USE_VULKAN): dx8wrapper.cpp includes the header on every platform.

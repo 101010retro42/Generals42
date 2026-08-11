@@ -1,8 +1,26 @@
 /*
-**	Retro42 — Smart Behavior common layer (unit-AI self-preservation chapter).
-**	See docs/unit-ai-smart-behavior-plan.md. This is the shared "read the situation, act smart"
-**	plumbing (Phase 0). It is INERT on its own — it changes no behavior until a feature (harvester
-**	flee, crush balance, retreat, ...) calls into it. North star: everything here exists to make the
+**  Smart Behavior common layer (unit-AI self-preservation).
+**  Part of Generals42, a GPL source port of Command & Conquer: Generals — Zero Hour.
+**  Copyright 2026 Retro42
+**
+**  This program is free software: you can redistribute it and/or modify
+**  it under the terms of the GNU General Public License as published by
+**  the Free Software Foundation, either version 3 of the License, or
+**  (at your option) any later version.
+**
+**  This program is distributed in the hope that it will be useful,
+**  but WITHOUT ANY WARRANTY; without even the implied warranty of
+**  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**  GNU General Public License for more details.
+**
+**  You should have received a copy of the GNU General Public License
+**  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+/*
+**	The shared "read the situation, act smart"
+**	plumbing. It is INERT on its own — it changes no behavior until a feature (harvester
+**	flee, crush balance, ...) calls into it. Guiding rule: everything here exists to make the
 **	game more FUN; a behavior that doesn't feel fun/natural in play-test gets dropped, not polished.
 */
 #pragma once
@@ -17,19 +35,17 @@ class Object;
 namespace SmartAI
 {
 
-	// --- 0f. Config layer (menu opt-out) --------------------------------------------------------
+	// --- Config layer (menu opt-out) --------------------------------------------------------
 	// Each smart behavior is one togglable feature. Resolved as:
 	//     env override (GENERALSX_*) -> menu user-preference (TODO: wire to options) -> default.
 	// A feature ships default-OFF until a play-test approves it, then its default flips to ON in
 	// the .cpp feature table (several already have).
 	enum SmartFeature
 	{
-		FEATURE_HARVESTER_FLEE = 0,   // Phase 1
-		FEATURE_AUTO_CRUSH,           // Phase 2
-		FEATURE_CRUSH_DODGE,          // Phase 2
-		FEATURE_COMBAT_RETREAT,       // Phase 3
-		FEATURE_SMART_TARGET,         // Phase 4
-		FEATURE_SCATTER,              // Phase 4
+		FEATURE_HARVESTER_FLEE = 0,   // haulers flee lethal attackers
+		FEATURE_AUTO_CRUSH,           // vehicles crush weak infantry on their own
+		FEATURE_CRUSH_DODGE,          // infantry sidestep an incoming crusher
+		FEATURE_SMART_TARGET,         // coordinated target picking (also gates the splash self-harm veto)
 		// Builders are a SEPARATE switch from haulers on purpose: giving dozers self-preservation is a
 		// much more visible change to ordinary play than the harvester one (retail dozers just stand
 		// still and die), so it has to be shippable and menu-togglable on its own. Appended rather than
@@ -54,7 +70,7 @@ namespace SmartAI
 	// isSelfPreservationAllowed, which treats CMD_FROM_SCRIPT as an explicit order.)
 	Bool behaviourChangesApply();
 
-	// --- 0a. Threat assessment ------------------------------------------------------------------
+	// --- Threat assessment ----------------------------------------------------------------------
 	// "How much danger am I in right now?" — the single primitive reused by every self-preservation
 	// feature. Scans enemies near a position that can actually hurt `self`, sums their estimated
 	// incoming DPS (armor-aware), and classifies the situation.
@@ -76,7 +92,7 @@ namespace SmartAI
 	// a hypothetical spot, e.g. "would I be safe over there?").
 	ThreatInfo assessThreat( const Object* self, const Coord3D* atPos, Real scanRange );
 
-	// --- Phase 2. Crush balance -----------------------------------------------------------------
+	// --- Crush balance --------------------------------------------------------------------------
 	// Should `self` auto-crush `victim` (drive over it) instead of shooting? The engine already does
 	// this for AI players (wantToSquishTarget / crush-pursuit); this EXTENDS it to human players when
 	// FEATURE_AUTO_CRUSH is on. Callers have usually already checked turret; this adds the feature
@@ -84,7 +100,7 @@ namespace SmartAI
 	// non-garrisoned targets, and never units flagged DONT_AUTO_CRUSH_INFANTRY.
 	Bool shouldAutoCrush( Object* self, Object* victim );
 
-	// Phase 2a follow-up (play-test 2026-07-18): while an allied crusher is in the final
+	// Follow-up to the auto-crush work (play-test 2026-07-18): while an allied crusher is in the final
 	// approach/contact moment of its crush, don't AUTO-fire at the spot its hull is about to occupy —
 	// tank shells splash (PrimaryDamageRadius) and scatter vs infantry (ScatterRadiusVsInfantry), so
 	// supporting tanks were shelling their own crusher and they killed each other. Vetoes the
@@ -92,7 +108,7 @@ namespace SmartAI
 	// moment. GENERALSX_CRUSHGUARD=0 disables; GENERALSX_CRUSHGUARD_MARGIN tunes the danger ring.
 	Bool wouldFireHitFriendlyCrusher( Object* self, Object* victim );
 
-	// Phase 4a. Self-harm avoidance for SPLASH weapons (the nuke-cannon / Aurora "don't blow up your
+	// Self-harm avoidance for SPLASH weapons (the nuke-cannon / Aurora "don't blow up your
 	// own base" case). Would firing `self`'s current weapon centred at `targetPos` splash friendly
 	// structures/units? "Natural" numbers: any friendly STRUCTURE in the blast vetoes; friendly UNITS
 	// veto only at >= `unitThreshold` (a lone footsoldier shouldn't stop a good shot). Tunable.
@@ -125,20 +141,20 @@ namespace SmartAI
 		Int     m_unitThreshold;
 	};
 
-	// Phase 2b. Crush-evade: a crushable infantry sidesteps an enemy crusher bearing down on it.
+	// Crush-evade: a crushable infantry sidesteps an enemy crusher bearing down on it.
 	// "Not too good" by design: it only reacts to a crusher CLOSING on it, does a short perpendicular
 	// hop (then resumes), and then can't evade again until a cooldown expires (`evadeReadyFrame`),
 	// so a persistent tank catches it. Caller owns `evadeReadyFrame` scratch (init 0). Returns TRUE if
 	// it dodged this frame. Gated by FEATURE_CRUSH_DODGE; only touches crushable infantry.
 	Bool updateCrushEvade( Object* self, UnsignedInt& evadeReadyFrame );
 
-	// --- 0b. Self-preservation authority gate ---------------------------------------------------
+	// --- Self-preservation authority gate -------------------------------------------------------
 	// Guardrail #2: self-preservation may act ONLY when the unit is on its own (idle / auto-acquired
 	// / AI-controlled), NEVER when it is executing an explicit player order (or a Stand-Ground stance,
 	// once stances land). Returns TRUE when self-preservation is permitted for this unit right now.
 	Bool isSelfPreservationAllowed( const Object* self );
 
-	// --- Phase 1. Economy self-preservation (harvester flee) ------------------------------------
+	// --- Economy self-preservation (harvester flee) ---------------------------------------------
 	// Runs one frame of "should this economy unit flee?" for a harvester. Returns TRUE if the unit is
 	// fleeing THIS frame — the caller must then SKIP its normal harvest/dock logic and just run the
 	// base AI update (which carries out the flee move). `fleeing` + `nextCheckFrame` are per-unit
@@ -163,11 +179,11 @@ namespace SmartAI
 	Bool updateWorkerFlee( Object* self, Bool& fleeing, UnsignedInt& nextCheckFrame, Bool isBuilding,
 												 SmartFeature feature = FEATURE_HARVESTER_FLEE );
 
-	// --- 0e. Diagnostics ------------------------------------------------------------------------
+	// --- Diagnostics ----------------------------------------------------------------------------
 	// GENERALSX_AILOG: per-decision trace to stderr (zero cost when unset). Use SMARTAI_LOG(...).
 	Bool logEnabled();
 
-	// GENERALSX_ACQLOG: acquisition-path census (docs/counter-battery-and-ai-range-plan.md, Part 2).
+	// GENERALSX_ACQLOG: acquisition-path census, a research probe for the counter-battery / AI-range work.
 	// Every path that hands a unit a target logs one line, so "which route does AI combat actually
 	// take" is a count rather than a guess. It matters because the vision x GuardOuterModifier radius
 	// limits only the mood/attack-move/guard/turret scans — hunt, attack-area and squad attack all

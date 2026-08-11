@@ -1181,7 +1181,7 @@ void RTS3DScene::Customized_Render( RenderInfoClass &rinfo )
 	// Animation pre-pass (default ON, parallel): evaluate every visible object's skeleton here, before
 	// any Render() call, so the lazy eval inside Render() no-ops. The default (=2) fans it across the
 	// worker pool with anim sounds deferred to this thread — the eval is per-object independent (each
-	// object owns its HTree; see docs/parallel-skeleton-eval-plan.md). GENERALSX_ANIMPREPASS=1 runs it
+	// object owns its HTree, so evaluations touch no shared mutable state). GENERALSX_ANIMPREPASS=1 runs it
 	// serially (A/B/debug), =0 restores the lazy in-Render eval. Also covers the delayed/occluder
 	// objects rendered after this loop: their later lazy eval no-ops too.
 	static const int s_animPrePass = getenv("GENERALSX_ANIMPREPASS") ? atoi(getenv("GENERALSX_ANIMPREPASS")) : 2;

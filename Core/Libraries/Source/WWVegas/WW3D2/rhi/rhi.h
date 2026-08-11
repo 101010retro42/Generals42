@@ -1,10 +1,20 @@
 /*
-**	Command & Conquer Generals Zero Hour(tm) — native Linux/Android port
-**	RHI (Rendering Hardware Interface)
+**  RHI (Rendering Hardware Interface): the engine's explicit GPU-API abstraction.
+**  Part of Generals42, a GPL source port of Command & Conquer: Generals — Zero Hour.
+**  Copyright 2026 Retro42
 **
-**	This program is free software: you can redistribute it and/or modify it under the
-**	terms of the GNU General Public License as published by the Free Software Foundation,
-**	either version 3 of the License, or (at your option) any later version.
+**  This program is free software: you can redistribute it and/or modify
+**  it under the terms of the GNU General Public License as published by
+**  the Free Software Foundation, either version 3 of the License, or
+**  (at your option) any later version.
+**
+**  This program is distributed in the hope that it will be useful,
+**  but WITHOUT ANY WARRANTY; without even the implied warranty of
+**  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**  GNU General Public License for more details.
+**
+**  You should have received a copy of the GNU General Public License
+**  along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 // =============================================================================
@@ -197,24 +207,18 @@ struct PipelineDesc {
     bool        waterDepthMode = false;
     bool        softDepthMode = false;   // fade alpha near depth contact (soft alpha particles)
 
-    // GPU vertex skinning (Retro42). When set, the vertex stage reads a per-vertex bone index
-    // (R16_UINT at location 8) and a per-object bone-matrix palette (dynamic UBO binding 10), and deforms
-    // position+normal by palette[boneIdx] BEFORE the normal transform/lighting/texgen/fog — replacing the
-    // CPU deform (single-bone RIGID skinning: one matrix, no weights). The rest-pose VB (position/normal/
-    // boneIdx/uv/diffuse) is static and uploaded once per model. Fixed-function otherwise unchanged.
+    // GPU vertex skinning (Retro42) — the skinned VERTEX-LAYOUT contract. When set, the vertex stage
+    // reads a per-vertex bone index (float at location 8, stream 1) alongside the static rest-pose VB
+    // (stream 0: position/normal/uv/diffuse, uploaded once per model), and deforms position+normal by
+    // that bone's matrix BEFORE the normal transform/lighting/texgen/fog — replacing the CPU deform
+    // (single-bone RIGID skinning: one matrix, no weights). Fixed-function otherwise unchanged.
     bool        skinningEnabled = false;
-    // GPU skinning Phase 2 — INSTANCED. All same-model visible skins draw in ONE instanced call; each
-    // instance's bone palette lives in a per-frame texel buffer (binding 11), row = baseRow + gl_InstanceIndex
-    // (baseRow is a vertex push constant). The VS texelFetches the palette instead of the UBO (binding 10).
-    // Implies skinningEnabled semantics (rest stream 0 + bone-index stream 1). Collapses per-model draws.
+    // INSTANCED GPU skinning — the path the engine uses for every skinned draw. Builds on
+    // skinningEnabled's vertex-layout semantics (rest stream 0 + bone-index stream 1); all same-model
+    // visible skins draw in ONE instanced call, with each instance's bone palette in a per-frame SSBO
+    // (binding 11), row = baseRow + gl_InstanceIndex (baseRow is a vertex push constant). Collapses
+    // per-model draws O(units) -> O(models).
     bool        skinningInstanced = false;
-    // GPU COMPUTE skinning Phase 3 — VERTEX PULL (GENERALSX_GPUSKIN=3). The deform ran in a compute pre-pass
-    // (ComputeSkinDispatch) that wrote every instance's deformed vertices into a per-frame output SSBO (binding
-    // 12), 12 floats/vertex. This variant has NO vertex-input attributes: the VS reads its vertex straight from
-    // outBuf[uOutBase + gl_InstanceIndex*uVertCount + gl_VertexIndex] (world = identity, verts already in world
-    // space), then runs the normal fixed-function lighting/texgen/fog. One instanced draw per model, like
-    // skinningInstanced, but the palette fetch/deform is gone from the VS.
-    bool        skinningVertexPull = false;
 };
 
 // ---- Dynamic per-draw values (uniforms) supplied as a typed block ------------
@@ -245,10 +249,6 @@ struct ClearParams { bool color = true, depthStencil = true;
                      float rgba[4] = {0, 0, 0, 0}; float depth = 1.0f; uint32_t stencil = 0; };
 
 struct DeviceConfig { void* nativeWindow = nullptr; uint32_t width = 0, height = 0; bool vsync = true;
-                      // Unused hook left from the deleted GLES backend, whose EndFrame had to call
-                      // back into the windowing layer (SDL_GL_SwapWindow) to swap buffers. Vulkan
-                      // presents its own swapchain, so nothing sets this today.
-                      void (*present)(void* user) = nullptr; void* presentUser = nullptr;
                       // The windowing layer (SDL) supplies the required instance extensions + a
                       // surface-creation callback, since the RHI Vulkan TU can't call SDL. Kept opaque (void*/uint64_t) so this header needs no
                       // Vulkan include: `instance` is a VkInstance passed as void*; the callback returns
@@ -267,7 +267,7 @@ public:
     virtual bool    Init(const DeviceConfig&) = 0;
     virtual void    Shutdown() = 0;
     virtual Backend GetBackend() const = 0;
-    virtual void    OnResize(uint32_t w, uint32_t h) = 0;   // swapchain recreate / Android context-loss hook
+    virtual void    OnResize(uint32_t w, uint32_t h) = 0;   // swapchain recreate
 
     // resources
     virtual BufferHandle   CreateBuffer(const BufferDesc&) = 0;
@@ -325,12 +325,8 @@ public:
     virtual void SetTexture(uint32_t slot, TextureHandle, SamplerHandle) = 0;
     virtual void SetConstants(const DrawConstants&) = 0;             // per-draw uniforms
     virtual void SetUserConstants(ShaderStage, const void* data, size_t size) = 0; // programmable effects
-    // GPU skinning (Retro42): upload this object's bone-matrix palette for the next skinned draw(s).
-    // `data` is an array of 4x4 matrices (row-major, same convention as DrawConstants.world), bound as a
-    // dynamic UBO at binding 10 and indexed by the per-vertex bone index. Default no-op (skinning unused).
-    virtual void SetBonePalette(const void* /*data*/, size_t /*bytes*/) {}
-    // GPU skinning Phase 2 (instanced): append `instanceCount` bone palettes (each 64 mat4, row-major)
-    // contiguously into the per-frame bone texel buffer and return the base row; the instanced VS reads
+    // Instanced GPU skinning (Retro42): append `instanceCount` bone palettes (each 64 mat4, row-major)
+    // contiguously into the per-frame bone SSBO and return the base row; the instanced VS reads
     // row = baseRow + gl_InstanceIndex. Returns 0xFFFFFFFF if it doesn't fit this frame. The base row is
     // latched internally and pushed as a vertex constant by DrawIndexedInstanced.
     virtual uint32_t SetBonePalettesInstanced(const void* /*mats*/, uint32_t /*instanceCount*/) { return 0xFFFFFFFFu; }
@@ -343,16 +339,6 @@ public:
     virtual float* ReserveBonePalettesInstanced(uint32_t /*instanceCount*/, uint32_t& baseRow) { baseRow = 0xFFFFFFFFu; return nullptr; }
     // Indexed instanced draw (skinned models): `indexCount` indices, `instanceCount` instances.
     virtual void DrawIndexedInstanced(uint32_t /*indexCount*/, uint32_t /*instanceCount*/, uint32_t /*startIndex*/, int32_t /*baseVertex*/) {}
-    // GPU COMPUTE skinning (Retro42, GENERALSX_GPUSKIN=3). Reserve vertCount*instanceCount deformed
-    // vertices in the backend's per-frame output SSBO and QUEUE a compute dispatch that deforms the model's
-    // rest SSBO (restSSBO, the 12-float/vertex layout from Get_Skinned_Rest_SSBO) by the instanced bone
-    // palettes — already uploaded via SetBonePalettesInstanced, indexed from baseRow — into that region. The
-    // queued dispatches are recorded into a separate compute command buffer submitted BEFORE the frame's
-    // graphics work with a compute->vertex-shader barrier, so the vertex-pull draw reads finished data.
-    // Returns the base vertex offset into the output SSBO (latched for the next vertex-pull
-    // DrawIndexedInstanced) or 0xFFFFFFFF if it doesn't fit this frame (the caller then skips the draw).
-    // The interface default dispatches nothing.
-    virtual uint32_t ComputeSkinDispatch(BufferHandle /*restSSBO*/, uint32_t /*vertCount*/, uint32_t /*instanceCount*/, uint32_t /*baseRow*/) { return 0xFFFFFFFFu; }
 
     // draw (the flush point — equivalent to Apply_Render_State_Changes + DrawIndexedPrimitive)
     // minVertexIndex/vertexCount are the engine's D3D8-era vertex-range hint. Vulkan does not trust

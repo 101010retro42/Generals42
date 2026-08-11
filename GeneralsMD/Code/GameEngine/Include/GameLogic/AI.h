@@ -267,15 +267,15 @@ public:
 		const AttackPriorityInfo *info=nullptr, PartitionFilter *optionalFilter=nullptr);
 
 	/**
-		Retro42 RESEARCH PROBE (GENERALSX_ACQLOG=1) — docs/counter-battery-and-ai-range-plan.md,
-		Part 2. "Would a wider acquisition radius actually find the AI anything?"
+		Retro42 RESEARCH PROBE (GENERALSX_ACQLOG=1) for the parked acquisition-range question:
+		"Would a wider acquisition radius actually find the AI anything?"
 
 		Counts enemies this unit could attack in the (narrowRange, wideRange] BAND — i.e. exactly what
 		widening the radius would newly make visible — and how many of those are also line-of-sight
 		clear, because terrain LOS may already eat the band that the vision arithmetic promises.
 
 		READ-ONLY BY CONSTRUCTION: no scoring, no ledger claim, no RNG, no state written. It must NOT
-		route through findClosestEnemy, which books a target claim in the Phase-C ledger and would
+		route through findClosestEnemy, which books a claim in the smart-targeting ledger and would
 		perturb the very sim it is measuring.
 	*/
 	static void probeAcquireBand( const Object *me, Real narrowRange, Real wideRange,

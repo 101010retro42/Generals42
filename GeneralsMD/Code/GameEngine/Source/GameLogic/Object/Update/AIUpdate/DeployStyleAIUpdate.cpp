@@ -160,7 +160,7 @@ UpdateSleepTime DeployStyleAIUpdate::update()
 	// NOT isInGuardIdleState. Retail deploys idle guarders for a fast response, which is right for a
 	// unit told to hold a spot and fatal for one told to travel: guard-idle never clears, so the
 	// unit deploys at its first waypoint, can no longer move, and the patrol stops dead. Caught by
-	// harness/deploybench.sh MODE=patrol -- retail walked the route, the first cut of this sat at
+	// a scripted patrol benchmark -- retail walked the route, the first cut of this sat at
 	// its spawn point for the entire run. Same deadlock shape as retail's own commented-out deploy
 	// guards, which is exactly what this file is supposed to be avoiding.
 	Bool stayPlanted = isInRange || isInGuardIdleState;

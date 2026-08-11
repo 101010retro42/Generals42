@@ -3347,7 +3347,8 @@ void W3DDisplay::setShroudLevel( Int x, Int y, CellShroudStatus setting )
 
 //=============================================================================
 ///Utility function to dump data into a .BMP file
-// GeneralsX @build BenderAI 13/02/2026 Screenshot is Windows-specific functionality
+// GeneralsX @build BenderAI 13/02/2026 Windows-only BMP helper (GDI). Retro42: the Linux
+// screenshot path does not use this — it encodes PNG in a background thread, further below.
 #ifdef _WIN32
 static void CreateBMPFile(LPTSTR pszFile, char *image, Int width, Int height)
 {
@@ -3531,11 +3532,12 @@ static void pickScreenShotPath(char* leafname, Int leafSize, char* pathname, Int
 	}
 }
 
-// GeneralsX @build BenderAI 13/02/2026 Screenshot is Windows-specific functionality
+// GeneralsX @build BenderAI 13/02/2026 Windows screenshot implementation (GDI/BMP path).
+// Retro42: the Linux implementation (asynchronous PNG, background-encoded) is in the #else below.
 #ifdef _WIN32
 void W3DDisplay::takeScreenShot(ScreenshotFormat format, Int jpegQuality)
 {
-	(void)format; (void)jpegQuality;   // Retro42: PNG always for now (see header)
+	(void)format; (void)jpegQuality;
 	char leafname[256];
 	char pathname[1024];
 

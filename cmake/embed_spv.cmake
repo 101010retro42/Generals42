@@ -1,6 +1,6 @@
 # embed_spv.cmake — turn the checked-in SPIR-V artifacts into a C++ header of uint32_t arrays.
 #
-# Runs at CONFIGURE time (docs/spirv-precompile-plan.md §6.4): the .spv files are committed, so the
+# Runs at CONFIGURE time: the .spv files are committed, so the
 # ordinary build needs no shader toolchain, and embedding (rather than loading from the game dir at
 # startup) makes "missing .spv at runtime" a failure class that cannot exist. Each source file
 # rhi/shaders/X.Y has its artifact rhi/shaders/spv/X.Y.spv and becomes RhiSpv::X_Y / X_Y_words.

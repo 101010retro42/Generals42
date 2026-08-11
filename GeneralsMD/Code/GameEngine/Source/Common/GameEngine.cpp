@@ -1094,7 +1094,7 @@ void GameEngine::update()
 extern bool DX8Wrapper_IsWindowed;
 extern HWND ApplicationHWnd;
 
-// Retro42: aibench entry (docs/investigations/ai-modernization.md). Constructs
+// Retro42: aibench entry — launches a reproducible AI-vs-AI skirmish for benchmarking. Constructs
 // TheSkirmishGameInfo from a GENERALSX_AIMATCH spec and posts MSG_NEW_GAME(GAME_SKIRMISH),
 // mirroring the skirmish menu (SkirmishGameOptionsMenu.cpp init ~:1272, launch ~:432).
 // Spec: "map=<Maps/.../x.map>;seed=<n>[;speed=<logicFps>];ai1=<e|m|b>,<templateIdx>,<startPos>[,<color>];ai2=..."

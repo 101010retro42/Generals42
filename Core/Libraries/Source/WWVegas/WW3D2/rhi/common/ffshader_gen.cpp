@@ -1,3 +1,22 @@
+/*
+**  Fixed-function desc -> shader mapping implementation (see ffshader_gen.h).
+**  Part of Generals42, a GPL source port of Command & Conquer: Generals — Zero Hour.
+**  Copyright 2026 Retro42
+**
+**  This program is free software: you can redistribute it and/or modify
+**  it under the terms of the GNU General Public License as published by
+**  the Free Software Foundation, either version 3 of the License, or
+**  (at your option) any later version.
+**
+**  This program is distributed in the hope that it will be useful,
+**  but WITHOUT ANY WARRANTY; without even the implied warranty of
+**  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**  GNU General Public License for more details.
+**
+**  You should have received a copy of the GNU General Public License
+**  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
 #include "ffshader_gen.h"
 
 #include <cstring>
@@ -10,7 +29,7 @@
 //  - softDepthMode requires a free binding 8, i.e. activeStageCount <= 7 (the stage-7 alias);
 //  - texCoordIndex clamps >3 to 0.
 // Attribute presence is judged by LOCATION from the derived vertex layout (the FVF matters only
-// for the RHW position test); the vertex-pull family synthesizes pos/normal/uv0/uv1/diffuse.
+// for the RHW position test).
 
 namespace RhiFF {
 
@@ -22,7 +41,6 @@ void SpecValues::addFloat(uint32_t id, float f)
 VertexFamily PickVertexFamily(const Rhi::PipelineDesc& d)
 {
     if (d.particleInstanced)                    return VertexFamily::Particle;
-    if (d.skinningVertexPull)                   return VertexFamily::VertexPull;
     if (d.skinningEnabled || d.skinningInstanced) return VertexFamily::Skinned;
     return VertexFamily::Standard;
 }
@@ -31,7 +49,6 @@ const char* FamilyName(VertexFamily f)
 {
     switch (f) {
     case VertexFamily::Skinned:    return "ff_skinned";
-    case VertexFamily::VertexPull: return "ff_vertexpull";
     case VertexFamily::Particle:   return "ff_particle";
     default:                       return "ff";
     }
@@ -48,7 +65,6 @@ static void Presence(const Rhi::PipelineDesc& d, bool& hasNormal, bool& hasDiffu
     for (uint32_t i = 0; i < d.vertexLayout.count && i < 16; ++i) {
         uint32_t l = d.vertexLayout.attrs[i].location; if (l < 8) locPresent[l] = true;
     }
-    if (d.skinningVertexPull) { locPresent[1] = locPresent[2] = true; }
     hasNormal  = locPresent[1];
     hasDiffuse = locPresent[2];
 }
@@ -137,7 +153,6 @@ std::string DescribeVariant(const Rhi::PipelineDesc& desc) {
     if (desc.particleInstanced) k += " part=1";
     if (desc.skinningEnabled)     k += " skin=1";
     if (desc.skinningInstanced)   k += " skininst=1";
-    if (desc.skinningVertexPull)  k += " skinpull=1";
     if (desc.waterDepthMode) k += " water=1";
     if (desc.softDepthMode)  k += " soft=1";
     return k;

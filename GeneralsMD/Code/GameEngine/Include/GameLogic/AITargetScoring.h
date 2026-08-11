@@ -1,7 +1,24 @@
 /*
-**	Retro42 — Smart target picking: per-template profile table + the scoring pass.
+**  Smart target picking: per-template profile table + the scoring pass.
+**  Part of Generals42, a GPL source port of Command & Conquer: Generals — Zero Hour.
+**  Copyright 2026 Retro42
 **
-**	See docs/smart-target-picking-design.md. The profile table precomputes the expensive-to-derive,
+**  This program is free software: you can redistribute it and/or modify
+**  it under the terms of the GNU General Public License as published by
+**  the Free Software Foundation, either version 3 of the License, or
+**  (at your option) any later version.
+**
+**  This program is distributed in the hope that it will be useful,
+**  but WITHOUT ANY WARRANTY; without even the implied warranty of
+**  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**  GNU General Public License for more details.
+**
+**  You should have received a copy of the GNU General Public License
+**  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+/*
+**	The profile table precomputes the expensive-to-derive,
 **	never-changing part of a target score once per game (role/class bonus, value, and the template's
 **	own weapon threat profile) so the scoring pass costs a table read instead of a virtual call and
 **	a branch chain per candidate. AI::getClosestEnemy consults it when the feature is enabled

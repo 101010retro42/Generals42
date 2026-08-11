@@ -1,3 +1,20 @@
+//  Fixed-function fragment shader — one source compiled per stage count (ff_sN.frag.spv).
+//  Part of Generals42, a GPL source port of Command & Conquer: Generals — Zero Hour.
+//  Copyright 2026 Retro42
+//
+//  This program is free software: you can redistribute it and/or modify
+//  it under the terms of the GNU General Public License as published by
+//  the Free Software Foundation, either version 3 of the License, or
+//  (at your option) any later version.
+//
+//  This program is distributed in the hope that it will be useful,
+//  but WITHOUT ANY WARRANTY; without even the implied warranty of
+//  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//  GNU General Public License for more details.
+//
+//  You should have received a copy of the GNU General Public License
+//  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
 // FIXED-FUNCTION fragment shader — the build-time replacement for the generated ubershader's
 // fragment half (docs/spirv-precompile-plan.md §6). One source, compiled 9x by
 // tools/compile_shaders.sh with -DMAX_STAGES=0..8 into spv/ff_sN.frag.spv; BuildPipeline picks the

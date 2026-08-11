@@ -552,14 +552,14 @@ void AIGroup::computeIndividualDestination( Coord3D *dest, const Coord3D *groupD
 
 static const Int PATH_DIAMETER_IN_CELLS = 6;
 
-// GENERALSX_GROUPDIA (step A, clearance-centered spine): the clearance diameter, in
+// GENERALSX_GROUPDIA (clearance-centered corridor): the clearance diameter, in
 // pathfind cells, for the shared GROUP corridor traced by findGroundPath. findGroundPath
 // charges a soft cost (+0.6*(diameter-clearance) per cell) for stretches narrower than
 // this, so a LARGER value pushes the spine to hold distance from pits/walls and sit
 // centered in the free channel (the "blue line") instead of hugging the inside edge.
 // It degrades gracefully at true necks (routes through paying the penalty) rather than
 // failing. Only affects the corridor width; the fan's node spacing stays at
-// PATH_DIAMETER_IN_CELLS. Default 6 = retail.
+// PATH_DIAMETER_IN_CELLS. Retail's value is 6.
 static Int getGroupPathDiameter()
 {
 	// Default 10 (a centred corridor that holds distance from pits/walls). Validated a net win

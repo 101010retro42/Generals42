@@ -665,10 +665,6 @@ GlobalData::GlobalData()
 	m_bilinearTerrainTex = FALSE;
 	m_trilinearTerrainTex = FALSE;
 	m_multiPassTerrain = FALSE;
-	// Retro42 diag (GENERALSX_DBG_MULTIPASS=1): force the multi-PASS terrain path (retail uses the
-	// single-pass multi-stage path on capable hardware) — lets DXVK act as the oracle for the
-	// multipass blend semantics the RHI port is based on.
-	if (getenv("GENERALSX_DBG_MULTIPASS")) m_multiPassTerrain = TRUE;
 	// Retro42 diag (GENERALSX_DBG_3WAY_WHITE=1): draw 3-way blend tiles as untextured white (the engine's
 	// own debug mode) — shows whether the extra-blend GEOMETRY draws at all on the RHI.
 	if (getenv("GENERALSX_DBG_3WAY_WHITE")) m_use3WayTerrainBlends = 2;

@@ -1,5 +1,23 @@
 /*
-**	Retro42 — Smart Behavior common layer (Phase 0). See AISmartBehavior.h + the plan doc.
+**  Smart Behavior common layer — see AISmartBehavior.h for the design notes.
+**  Part of Generals42, a GPL source port of Command & Conquer: Generals — Zero Hour.
+**  Copyright 2026 Retro42
+**
+**  This program is free software: you can redistribute it and/or modify
+**  it under the terms of the GNU General Public License as published by
+**  the Free Software Foundation, either version 3 of the License, or
+**  (at your option) any later version.
+**
+**  This program is distributed in the hope that it will be useful,
+**  but WITHOUT ANY WARRANTY; without even the implied warranty of
+**  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**  GNU General Public License for more details.
+**
+**  You should have received a copy of the GNU General Public License
+**  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+/*
 **	Inert until a feature calls in. Deterministic: any randomness must use GameLogicRandomValue.
 */
 
@@ -24,7 +42,7 @@
 #include "GameLogic/Module/PhysicsUpdate.h"   // crusher velocity/heading for the evade
 
 // ---------------------------------------------------------------------------------------------------
-// 0e. diagnostics
+// diagnostics
 // ---------------------------------------------------------------------------------------------------
 Bool SmartAI::logEnabled()
 {
@@ -39,7 +57,7 @@ Bool SmartAI::acqLogEnabled()
 }
 
 // ---------------------------------------------------------------------------------------------------
-// 0f. config layer — env override -> (menu pref TODO) -> default. Features start default-OFF and
+// config layer — env override -> (menu pref TODO) -> default. Features start default-OFF and
 // graduate to default-ON once play-tested (env var =0 still force-disables a default-ON feature).
 // ---------------------------------------------------------------------------------------------------
 Bool SmartAI::behaviourChangesApply()
@@ -57,12 +75,10 @@ Bool SmartAI::isFeatureEnabled( SmartFeature f )
 		{ "GENERALSX_HARVFLEE",   TRUE  },   // FEATURE_HARVESTER_FLEE — play-test approved 2026-07-15/18
 		{ "GENERALSX_AUTOCRUSH",  TRUE  },   // FEATURE_AUTO_CRUSH — play-test approved 2026-07-18 (with crush-guard)
 		{ "GENERALSX_CRUSHDODGE", TRUE  },   // FEATURE_CRUSH_DODGE — play-test approved 2026-07-18 (range 120 / cd 0.5)
-		{ "GENERALSX_RETREAT",    FALSE },   // FEATURE_COMBAT_RETREAT
 		{ "GENERALSX_SMARTTGT",   TRUE  },   // FEATURE_SMART_TARGET — default ON at the user's call
 		                                     // 2026-07-28. It also gates the splash self-harm veto,
 		                                     // which is why Inferno Cannons were happily shelling
 		                                     // each other: the guard existed but was switched off.
-		{ "GENERALSX_SCATTER",    FALSE },   // FEATURE_SCATTER
 		{ "GENERALSX_DOZERFLEE",  TRUE  },   // FEATURE_DOZER_FLEE — dozers crush/flee (was folded into
 		                                     // HARVFLEE when first added; split out for the menu)
 	};
@@ -77,12 +93,12 @@ Bool SmartAI::isFeatureEnabled( SmartFeature f )
 	const char* v = getenv(s_table[f].env);
 	if (v != NULL)
 		return (atoi(v) != 0);
-	// TODO(0f): consult the persisted menu user-preference here before falling back to the default.
+	// TODO: consult the persisted menu user-preference here before falling back to the default.
 	return s_table[f].dflt;
 }
 
 // ---------------------------------------------------------------------------------------------------
-// 0a. threat assessment
+// threat assessment
 // ---------------------------------------------------------------------------------------------------
 SmartAI::ThreatInfo SmartAI::assessThreat( const Object* self, const Coord3D* atPos, Real scanRange )
 {
@@ -176,7 +192,7 @@ SmartAI::ThreatInfo SmartAI::assessThreat( const Object* self, const Coord3D* at
 }
 
 // ---------------------------------------------------------------------------------------------------
-// Phase 1 helpers
+// harvester-flee helpers
 // ---------------------------------------------------------------------------------------------------
 static Object* findNearestFriendlyBase( const Object* self, Real maxDist )
 {
@@ -689,7 +705,7 @@ Bool SmartAI::updateCrushEvade( Object* self, UnsignedInt& evadeReadyFrame )
 }
 
 // ---------------------------------------------------------------------------------------------------
-// Phase 4a. self-harm avoidance for splash weapons
+// self-harm avoidance for splash weapons
 // ---------------------------------------------------------------------------------------------------
 Bool SmartAI::wouldSplashHitFriendlies( Object* self, const Coord3D* targetPos, Real splashRadius, Int unitThreshold )
 {
@@ -782,7 +798,7 @@ Bool SmartAI::SplashSelfHarmFilter::allow( Object* candidate )
 }
 
 // ---------------------------------------------------------------------------------------------------
-// Phase 2a. auto-crush (extend the engine's AI-only crush-pursuit to human players)
+// auto-crush (extend the engine's AI-only crush-pursuit to human players)
 // ---------------------------------------------------------------------------------------------------
 Bool SmartAI::shouldAutoCrush( Object* self, Object* victim )
 {
@@ -864,7 +880,7 @@ Bool SmartAI::wouldFireHitFriendlyCrusher( Object* self, Object* victim )
 }
 
 // ---------------------------------------------------------------------------------------------------
-// 0b. self-preservation authority gate
+// self-preservation authority gate
 // ---------------------------------------------------------------------------------------------------
 Bool SmartAI::isSelfPreservationAllowed( const Object* self )
 {

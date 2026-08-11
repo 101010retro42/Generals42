@@ -1,5 +1,22 @@
-// spv_crosscheck — §11 cross-checks 1..3 for docs/spirv-precompile-plan.md
-//
+/*
+**  spv_crosscheck — driver cross-checks that de-risked the build-time SPIR-V precompile port.
+**  Part of Generals42, a GPL source port of Command & Conquer: Generals — Zero Hour.
+**  Copyright 2026 Retro42
+**
+**  This program is free software: you can redistribute it and/or modify
+**  it under the terms of the GNU General Public License as published by
+**  the Free Software Foundation, either version 3 of the License, or
+**  (at your option) any later version.
+**
+**  This program is distributed in the hope that it will be useful,
+**  but WITHOUT ANY WARRANTY; without even the implied warranty of
+**  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**  GNU General Public License for more details.
+**
+**  You should have received a copy of the GNU General Public License
+**  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
 //  CHECK 1  zero-stride vertex bindings: stride=0, inputRate=VERTEX, attribute read by the shader.
 //           Draw + readback on every physical device, validation layer on. Every vertex must read
 //           the same value and the layer must stay silent.

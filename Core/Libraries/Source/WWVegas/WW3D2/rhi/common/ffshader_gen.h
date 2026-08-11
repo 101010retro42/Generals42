@@ -1,3 +1,22 @@
+/*
+**  Fixed-function desc -> shader mapping, shared by the Vulkan backend and the golden test.
+**  Part of Generals42, a GPL source port of Command & Conquer: Generals — Zero Hour.
+**  Copyright 2026 Retro42
+**
+**  This program is free software: you can redistribute it and/or modify
+**  it under the terms of the GNU General Public License as published by
+**  the Free Software Foundation, either version 3 of the License, or
+**  (at your option) any later version.
+**
+**  This program is distributed in the hope that it will be useful,
+**  but WITHOUT ANY WARRANTY; without even the implied warranty of
+**  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**  GNU General Public License for more details.
+**
+**  You should have received a copy of the GNU General Public License
+**  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
 #pragma once
 
 #include <string>
@@ -5,12 +24,12 @@
 
 // Fixed-function desc -> SHADER MAPPING, shared by the Vulkan backend and the golden test.
 //
-// Since the SPIR-V precompile port (docs/spirv-precompile-plan.md) the fixed-function shaders are
+// Since the SPIR-V precompile port the fixed-function shaders are
 // build-time modules (rhi/shaders/ff*.vert, ff.frag compiled per stage count) and the ONLY thing
 // decided at runtime is this mapping: which vertex family, which fragment module, and the
 // specialization-constant values derived from the PipelineDesc. This file is that mapping's single
 // source of truth — rhi_vulkan.cpp feeds it to vkCreateGraphicsPipelines, and
-// harness/ffshader_golden.sh pins its output for a fixed matrix of representative descs ("pin the
+// scripts/tests/ffshader_golden.sh pins its output for a fixed matrix of representative descs ("pin the
 // mapping, not the bytes"). Run the golden test after ANY edit here or to the ff* GLSL contracts.
 //
 // The GLSL text generator this file used to hold (it emitted GLES and Vulkan dialects) was retired
@@ -19,9 +38,9 @@
 namespace RhiFF {
 
 // Which embedded vertex module serves this desc (rhi/shaders/<name>.vert).
-enum class VertexFamily { Standard, Skinned, VertexPull, Particle };
+enum class VertexFamily { Standard, Skinned, Particle };
 VertexFamily PickVertexFamily(const Rhi::PipelineDesc& desc);
-const char* FamilyName(VertexFamily f);   // "ff", "ff_skinned", "ff_vertexpull", "ff_particle"
+const char* FamilyName(VertexFamily f);   // "ff", "ff_skinned", "ff_particle"
 
 // Which ff_s<N>.frag module serves this desc (N = clamped activeStageCount).
 uint32_t FragStageCount(const Rhi::PipelineDesc& desc);

@@ -343,7 +343,7 @@ IDirect3DDevice8 *			DX8Wrapper::D3DDevice									= nullptr;
 static Rhi::IDevice* s_rhiDevice = nullptr;
 
 // Retro42: Vulkan-only. The engine runs the native Vulkan RHI backend exclusively; the old
-// D3D8/DXVK reference and GLES backends were retired (see docs/vulkan-only-migration.md). Vulkan is
+// D3D8/DXVK reference and GLES backends were retired at feature parity. Vulkan is
 // the sole backend, so these are compile-time constants. Call sites are being collapsed subsystem by
 // subsystem; until then these keep the (now single-branch) forks reading correctly.
 
@@ -420,23 +420,16 @@ bool DX8Wrapper::Is_Vulkan_Retail_Water()
 // port: the procedural-glint approximation of the never-shipped retail sparkle art stayed off by
 // user verdict, and graphics knobs are not kept. History: git log for Set_RHI_Water_Sparkle.)
 
-// GPU vertex skinning (Retro42). The skin renderer sets the bone-index stream + palette per object;
-// the next draw(s) go onto the skinning ubershader variant (pd.skinningEnabled) reading rest-pose stream 0.
-static bool     s_rhiGpuSkin = false;
+// GPU vertex skinning (Retro42), always the INSTANCED path. The skin renderer uploads every visible
+// instance's bone palette, binds the bone-index stream, and draws all instances of a model in one call
+// on the instanced skinning shader variant (pd.skinningInstanced) reading rest-pose stream 0.
 static unsigned s_rhiBoneVB  = 0;
-static bool     s_rhiGpuSkinInstanced = false;   // Phase 2: this draw is an instanced skinned batch
-static bool     s_rhiGpuSkinVertexPull = false;  // Phase 3: this draw reads a compute-deformed output SSBO (no vertex input, no palette in the VS)
+static bool     s_rhiGpuSkinInstanced = false;   // this draw is an instanced skinned batch
 static unsigned s_rhiInstanceCount = 1;
-void DX8Wrapper::Set_RHI_GPU_Skin(unsigned boneVBHandle) { s_rhiGpuSkin = (boneVBHandle != 0); s_rhiBoneVB = boneVBHandle; }
-void DX8Wrapper::Clear_RHI_GPU_Skin() { s_rhiGpuSkin = false; s_rhiBoneVB = 0; s_rhiGpuSkinInstanced = false; s_rhiGpuSkinVertexPull = false; s_rhiInstanceCount = 1; }
-void DX8Wrapper::Set_RHI_Bone_Palette(const float* mats, int matrixCount)
-{
-	if (s_rhiDevice && mats && matrixCount > 0) s_rhiDevice->SetBonePalette(mats, (size_t)matrixCount * 64u);
-}
-// Phase 2 (instanced): upload all instances' palettes (each 64 mat4, padded) + draw them in one call.
+void DX8Wrapper::Clear_RHI_GPU_Skin() { s_rhiBoneVB = 0; s_rhiGpuSkinInstanced = false; s_rhiInstanceCount = 1; }
 void DX8Wrapper::Set_RHI_GPU_Skin_Instanced(unsigned boneVBHandle, unsigned instanceCount)
 {
-	s_rhiGpuSkin = (boneVBHandle != 0); s_rhiBoneVB = boneVBHandle;
+	s_rhiBoneVB = boneVBHandle;
 	s_rhiGpuSkinInstanced = (boneVBHandle != 0) && instanceCount > 0;
 	s_rhiInstanceCount = instanceCount ? instanceCount : 1;
 }
@@ -450,20 +443,6 @@ float* DX8Wrapper::Reserve_RHI_Bone_Palettes_Instanced(int instanceCount, unsign
 	baseRow = 0xFFFFFFFFu;
 	if (s_rhiDevice && instanceCount > 0) return s_rhiDevice->ReserveBonePalettesInstanced((unsigned)instanceCount, baseRow);
 	return nullptr;
-}
-// Phase 3 (compute skinning): queue the deform of `restSSBO` (vertCount verts) by the just-uploaded
-// instanced palettes at `baseRow`, over `instanceCount` instances, into the per-frame output SSBO; the
-// following instanced draw goes onto the vertex-pull variant reading that output. Returns false (and stays
-// on the non-skin state) when the palette upload or the deform reservation didn't fit this frame.
-bool DX8Wrapper::Set_RHI_GPU_Skin_VertexPull(unsigned restSSBO, unsigned vertCount, unsigned instanceCount, unsigned baseRow)
-{
-	s_rhiGpuSkinVertexPull = false;
-	if (!s_rhiDevice || !restSSBO || vertCount == 0 || instanceCount == 0 || baseRow == 0xFFFFFFFFu) return false;
-	Rhi::BufferHandle rb; rb.id = restSSBO;
-	if (s_rhiDevice->ComputeSkinDispatch(rb, vertCount, instanceCount, baseRow) == 0xFFFFFFFFu) return false;
-	s_rhiGpuSkinVertexPull = true;
-	s_rhiInstanceCount = instanceCount;
-	return true;
 }
 // Retro42 Vulkan: UNIFIED TERRAIN SHADER — the retail terrain.pso semantics as a single
 // programmable draw, replacing the 4-pass fixed-function decomposition (base/blend/cloud/lightmap).
@@ -1062,9 +1041,7 @@ static void BuildRhiState(const RenderStateStruct& rs, Rhi::PipelineDesc& pd, Rh
 		pd.vertexLayout.fvf       = rs.vertex_buffers[0]->FVF_Info().Get_FVF();
 		pd.vertexLayout.stride[0] = rs.vertex_buffers[0]->FVF_Info().Get_FVF_Size();
 	}
-	pd.skinningEnabled = s_rhiGpuSkin && !s_rhiGpuSkinInstanced;   // Phase 1 (per-object UBO palette)
-	pd.skinningInstanced = s_rhiGpuSkinInstanced;                  // Phase 2 (texel-buffer palette, gl_InstanceIndex)
-	pd.skinningVertexPull = s_rhiGpuSkinVertexPull;               // Phase 3 (compute-deformed output SSBO, no vertex input)
+	pd.skinningInstanced = s_rhiGpuSkinInstanced;   // GPU skinning: instanced palette SSBO + bone-index stream
 	pd.topology = Rhi::Topology::TriangleList;
 
 	// constants — transforms (transpose convention validated in iterate; material extracted later)
@@ -1208,7 +1185,7 @@ static void DrawViaRhi(const RenderStateStruct& rs, unsigned primitive_type,
 	s_rhiDevice->SetPipeline(ph);
 	s_rhiDevice->SetVertexBuffer(0, vbh, 0);
 	// GPU skinning: bind the per-vertex bone-index stream at binding 1 (the VS reads location 8 from it).
-	if (s_rhiGpuSkin && s_rhiBoneVB) { Rhi::BufferHandle bh; bh.id = s_rhiBoneVB; s_rhiDevice->SetVertexBuffer(1, bh, 0); }
+	if (s_rhiGpuSkinInstanced && s_rhiBoneVB) { Rhi::BufferHandle bh; bh.id = s_rhiBoneVB; s_rhiDevice->SetVertexBuffer(1, bh, 0); }
 	s_rhiDevice->SetIndexBuffer(ibh, Rhi::IndexType::U16);
 
 	// Textures: RHI-owned — bind the stored handle directly every draw (the engine's D3D sampler/filter
@@ -1250,7 +1227,7 @@ static void DrawViaRhi(const RenderStateStruct& rs, unsigned primitive_type,
 		s_rhiDevice->SetUserConstants(Rhi::ShaderStage::Vertex, s_rhiTerrainMats, sizeof(s_rhiTerrainMats));
 	}
 
-	if (s_rhiGpuSkinInstanced || s_rhiGpuSkinVertexPull)   // Phase 2/3: one instanced draw for all instances of this model
+	if (s_rhiGpuSkinInstanced)   // GPU skinning: one instanced draw for all instances of this model
 		s_rhiDevice->DrawIndexedInstanced(index_count, s_rhiInstanceCount,
 		                                  (unsigned)(start_index + rs.iba_offset), (int)(rs.index_base_offset + rs.vba_offset));
 	else
@@ -3466,7 +3443,7 @@ done:
 // Vulkan backend never implemented that override (it is a no-op), so this path has always drawn
 // nothing on Vulkan. With the D3D8 backend retired it is now an explicit no-op.
 // ⚠ KNOWN GAP: snow does not render through here on Vulkan — needs a native buffer-draw path
-// (dynamic-ring upload), tracked in docs/vulkan-only-migration.md.
+// (dynamic-ring upload), which has not been built yet.
 void DX8Wrapper::Draw_Buffer_Primitives(
 	D3DPRIMITIVETYPE /*primitive_type*/,
 	IDirect3DVertexBuffer8* /*vertex_buffer*/,
@@ -3481,8 +3458,8 @@ void DX8Wrapper::Draw_Buffer_Primitives(
 // Vulkan backend's DrawIndexedBufferPrimitives is a no-op, so this drew nothing on Vulkan; now an
 // explicit no-op after the D3D8 adopt backend was retired. Callers that have a native path (e.g.
 // W3DVolumetricShadow) branch to it before reaching here.
-// ⚠ KNOWN GAP: projected terrain shadows via this path do not render on Vulkan — see
-// docs/vulkan-only-migration.md.
+// ⚠ KNOWN GAP: projected terrain shadows via this path do not render on Vulkan — the same
+// native buffer-draw path is missing here too.
 void DX8Wrapper::Draw_Buffer_Indexed_Primitives(
 	D3DPRIMITIVETYPE /*primitive_type*/,
 	IDirect3DVertexBuffer8* /*vertex_buffer*/, unsigned /*stride*/, DWORD /*fvf*/,

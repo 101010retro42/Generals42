@@ -1194,7 +1194,7 @@ void GameLogic::startNewGame( Bool loadingSaveGame )
 	// Retro42 smart-target: purely diagnostic. When GENERALSX_TGTTABLE is set this builds the
 	// per-template target-profile table early and writes the CSVs; unset, it returns immediately and
 	// the table is built lazily on the scorer's first getProfile() call instead. Reading the dump
-	// before trusting the scorer caught three real data bugs -- see docs/smart-target-picking-design.md.
+	// before trusting the scorer caught three real data bugs.
 	AITargetScoring::maybeDumpAtStartup();
 
 	try
@@ -3887,7 +3887,7 @@ void GameLogic::update()
 	PROFILER_SECTION_COLOR(0x4CAF50);
 
 	// GeneralsX @bugfix fbraz3 16/07/2026 Lock FPU state before every simulation frame
-	ScopedFPUGuard fpuGuard;	// Retro42 smart-target Phase C: expire stale target claims once per logic frame, so a dead or
+	ScopedFPUGuard fpuGuard;	// Retro42 smart-target: expire stale target claims once per logic frame, so a dead or
 	// distracted attacker stops reserving a target (and the ledger does not grow unbounded).
 	// No-op when the ledger is disabled or empty.
 	AITargetScoring::tickLedger();
@@ -5128,7 +5128,7 @@ void GameLogic::update()
 	}
 
 	// Retro42 diag (GENERALSX_AISTATS=<N>): dump per-AI-player economy/army aggregates every N
-	// logic frames, for the aibench harness (docs/investigations/ai-modernization.md).
+	// logic frames, for scripted AI-vs-AI benchmark runs (the aibench entry in GameEngine.cpp).
 	// Zero cost when unset.
 	{
 		static const Int s_aiStatsInterval = getenv("GENERALSX_AISTATS") ? atoi(getenv("GENERALSX_AISTATS")) : 0;

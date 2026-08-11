@@ -1,3 +1,20 @@
+//  Soft-particle fragment shader — depth fade against the scene-depth snapshot.
+//  Part of Generals42, a GPL source port of Command & Conquer: Generals — Zero Hour.
+//  Copyright 2026 Retro42
+//
+//  This program is free software: you can redistribute it and/or modify
+//  it under the terms of the GNU General Public License as published by
+//  the Free Software Foundation, either version 3 of the License, or
+//  (at your option) any later version.
+//
+//  This program is distributed in the hope that it will be useful,
+//  but WITHOUT ANY WARRANTY; without even the implied warranty of
+//  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+//  GNU General Public License for more details.
+//
+//  You should have received a copy of the GNU General Public License
+//  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
 // Soft-particle pixel shader (see EnsureSoftParticleShaders, dx8wrapper.cpp): fade alpha as the
 // fragment closes within kSoftDist view-space units of the scene geometry behind it, sampling the
 // CaptureSceneDepth snapshot at slot 7 (binding 8). Additive pipeline, so scaling the colour IS the

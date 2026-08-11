@@ -717,7 +717,7 @@ StateReturnType DeliveringState::update() // Kick a dude out every so often
 			pos.x += ai->getDropOffset().x;
 			pos.y += ai->getDropOffset().y;
 			pos.z += ai->getDropOffset().z;
-			// GENERALSX Phase 4a: don't drop a splash bomb on our own base/units when this run is AUTO
+			// GENERALSX self-harm avoidance: don't drop a splash bomb on our own base/units when this run is AUTO
 			// (e.g. an Aurora retaliating at infantry next to its own airfield -> it would blow up the
 			// airfield). Skip the drop -> keep the bomb, no self-harm. Player-ordered runs are exempt.
 			Bool playerOrdered = owner->getAIUpdateInterface()

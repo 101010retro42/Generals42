@@ -621,7 +621,7 @@ static void priorityFunc(Object *obj, void *userData)
 /**
  * Retro42 research probe -- see the declaration in AI.h. What would a WIDER acquisition radius
  * newly find? Deliberately hand-rolled rather than routed through findClosestEnemy: that function
- * books a claim in the Phase-C target ledger, which would perturb the sim this is measuring.
+ * books a claim in the smart-target claim ledger, which would perturb the sim this is measuring.
  */
 /*static*/ void AI::probeAcquireBand( const Object *me, Real narrowRange, Real wideRange,
 	Int& outInBand, Int& outLosClear, Real& outNearest )
@@ -752,7 +752,7 @@ Object *AI::findClosestEnemy( const Object *me, Real range, UnsignedInt qualifie
 
 	// Retro42 smart target picking (GENERALSX_SMARTTGT=0 reverts to retail on both paths below).
 	// This is THE chokepoint: idle mood scans, attack-move, patrol, guard and turrets/base defenses all
-	// funnel here, so one insertion covers the whole game. See docs/smart-target-picking-design.md.
+	// funnel here, so one insertion covers the whole game.
 	//
 	// PERF: retail's fast path early-outs on distance; the scored path cannot. We deliberately iterate
 	// UNSORTED (ITER_FASTEST) and track a running best -- O(n) with no sort -- instead of borrowing

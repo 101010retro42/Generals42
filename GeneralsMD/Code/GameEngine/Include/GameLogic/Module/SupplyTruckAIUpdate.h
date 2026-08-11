@@ -236,7 +236,7 @@ private:
 																									// I'm between docking states, or a Stop command without help.
  	AudioEventRTS m_suppliesDepletedVoice;						///< Sound played when I take the last box.
 
-	// Retro42 smart-harvester flee (Phase 1) — transient scratch (not xfer'd; recomputed each check).
+	// Retro42 smart-harvester flee — transient scratch (not xfer'd; recomputed each check).
 	Bool											m_smartFleeing;
 	UnsignedInt								m_smartFleeNextCheck;
 

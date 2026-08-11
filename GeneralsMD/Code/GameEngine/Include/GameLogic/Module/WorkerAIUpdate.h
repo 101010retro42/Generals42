@@ -256,7 +256,7 @@ protected:
 														// I'm between docking states, or a Stop command without help.
 
 
-	// Retro42 smart-worker scatter-flee (Phase 1) — transient scratch (not xfer'd, recomputed).
+	// Retro42 smart-worker scatter-flee — transient scratch (not xfer'd, recomputed).
 	Bool m_smartFleeing;
 	UnsignedInt m_smartFleeNextCheck;
 
