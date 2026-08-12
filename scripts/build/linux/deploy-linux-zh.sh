@@ -55,8 +55,6 @@ if [[ ! -s "${BINARY_SRC}" ]]; then
     exit 1
 fi
 
-# Retro42: DXVK is gone — the engine renders through its native Vulkan backend.
-
 # Check if SDL3 libraries exist (optional if using system SDL3)
 if [[ ! -d "${SDL3_LIB_DIR}" ]]; then
     echo "INFO: SDL3 build directory not found, assuming system SDL3 is used"
@@ -190,19 +188,10 @@ echo "  Copying run.sh wrapper..."
 cat > "${RUNTIME_DIR}/run.sh" << 'EOF'
 #!/bin/bash
 # GeneralsX @build felipebraz 16/02/2026 - Wrapper script for runtime directory
-# Sets LD_LIBRARY_PATH to find DXVK libraries
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
-# Set LD_LIBRARY_PATH to current directory (where DXVK libs are)
 export LD_LIBRARY_PATH="${SCRIPT_DIR}:${LD_LIBRARY_PATH:-}"
-
-# Set DXVK environment
-export DXVK_WSI_DRIVER="SDL3"
-export DXVK_LOG_LEVEL="${DXVK_LOG_LEVEL:-info}"
-# DXVK HUD is disabled by default because Generals has a native FPS counter.
-# Set DXVK_HUD=fps,memory,version or similar to customize. See DXVK docs for full list.
-export DXVK_HUD="${DXVK_HUD:-0}"
 
 # SagePatch (optional QoL features). Loaded via LD_PRELOAD so it can interpose
 # SDL3 functions for hot-keys (F11 screenshot, Scroll Lock cursor lock,

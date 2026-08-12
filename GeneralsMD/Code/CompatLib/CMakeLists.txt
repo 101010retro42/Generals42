@@ -49,9 +49,9 @@ add_library(d3dx8 INTERFACE)
 target_link_libraries(d3dx8 INTERFACE d3d8lib)
 endif()
 
-# GeneralsX @build BenderAI 10/02/2026
 # Configure d3d8lib target globally (created early in Core/CMakeLists.txt)
-# Fighter19's approach: Windows uses min-dx8-sdk, Linux uses ONLY DXVK headers
+# Windows uses min-dx8-sdk, every other platform the vendored headers -- one or the other,
+# never both (see cmake/dx8.cmake).
 if(SAGE_USE_DX8)
     # Windows native: Use min-dx8-sdk headers and libs
     if(NOT dx8_SOURCE_DIR)
@@ -64,39 +64,12 @@ if(SAGE_USE_DX8)
         ${dx8_SOURCE_DIR}/lib
     )
 else()
-    # Linux + macOS: Use ONLY DXVK headers (not min-dx8-sdk) to avoid conflicts
-    # DXVK provides complete Wine-compatible DirectX 8 headers
-    # CRITICAL: Linux uses a pre-built tarball (headers in include/dxvk/ flat)
-    #           macOS builds DXVK from source (headers in include/native/windows + directx + vulkan)
-    # GeneralsX @build BenderAI 24/02/2026 Phase 5 - DXVK v2.6 uses include/native/windows + include/native/directx
-    # GeneralsX @build fbraz 24/02/2026 - Also need include/native for WSI headers (wsi/native_wsi.h)
-    # GeneralsX @bugfix felipebraz 02/03/2026 - Restore Linux path (tarball = include/dxvk, not include/native)
-    if(NOT dxvk_SOURCE_DIR)
-        message(FATAL_ERROR "DXVK not fetched! Ensure SAGE_USE_DX8=OFF and cmake/dx8.cmake was included")
-    endif()
-    if(APPLE)
-        # macOS: DXVK built from git source -- Wine-style include/native layout
-        target_include_directories(d3d8lib INTERFACE
-            ${dxvk_SOURCE_DIR}/include/native
-            ${dxvk_SOURCE_DIR}/include/native/windows
-            ${dxvk_SOURCE_DIR}/include/native/directx
-            ${dxvk_SOURCE_DIR}/include/vulkan
-        )
-    else()
-        # Linux: DXVK pre-built steamrt tarball -- all headers flat in include/dxvk/
-        target_include_directories(d3d8lib INTERFACE
-            ${dxvk_SOURCE_DIR}/include/dxvk
-        )
-    endif()
-    # GeneralsX @bugfix BenderAI 25/02/2026 On macOS, DXVK dylibs live in the Meson build dir
-    # (_deps/dxvk-build-macos/src/d3d*/), not in ${dxvk_SOURCE_DIR}/lib — that path does not exist.
-    # Linux prebuilt DXVK native package does have a lib/ dir, so the guard is macOS-only.
-    # Passing a non-existent -L path produces: ld: warning: search path '.../dxvk-src/lib' not found
-    if(NOT APPLE)
-        target_link_directories(d3d8lib INTERFACE
-            ${dxvk_SOURCE_DIR}/lib
-        )
-    endif()
+    # Linux + macOS: the vendored Direct3D 8 headers (Dependencies/D3D8Headers).
+    # windows_base.h in there also supplies the core Windows types the CompatLib shims
+    # build on -- windows_compat.h includes it directly.
+    target_include_directories(d3d8lib INTERFACE
+        ${D3D8_HEADERS_INCLUDE_DIR}
+    )
 endif()
 
 if (UNIX)
@@ -116,17 +89,6 @@ add_library(CompatLib STATIC ${SOURCE_COMPAT})
 # GeneralsX @build BenderAI 24/02/2026 Phase 5 - Require C++17 for std::filesystem in compat headers
 set_property(TARGET CompatLib PROPERTY CXX_STANDARD 17)
 set_property(TARGET d3dx8 PROPERTY CXX_STANDARD 17)
-
-# GeneralsX @bugfix BenderAI 02/03/2026 - Enforce DXVK source availability before CompatLib compiles
-# On macOS, DXVK is built via ExternalProject (Meson) which clones the source during the BUILD phase,
-# not during configure. This means _deps/dxvk-src/include/native/windows/windows_base.h does not
-# exist when d3dx8 or CompatLib start compiling unless we declare an explicit ordering dependency.
-# On Linux, DXVK is a pre-built tarball fetched via FetchContent (available since configure), so
-# no ordering dependency is needed there.
-if(APPLE AND TARGET dxvk_macos_build)
-    add_dependencies(d3dx8 dxvk_macos_build)
-    add_dependencies(CompatLib dxvk_macos_build)
-endif()
 
 target_include_directories(CompatLib PUBLIC 
     ${CMAKE_CURRENT_SOURCE_DIR}/Include

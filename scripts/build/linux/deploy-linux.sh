@@ -9,7 +9,6 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 BUILD_DIR="${PROJECT_ROOT}/build/linux64-deploy"
-DXVK_LIB_DIR="${BUILD_DIR}/_deps/dxvk-src/lib"
 SDL3_LIB_DIR="${BUILD_DIR}/_deps/sdl3-build"
 SDL3_IMAGE_LIB_DIR="${BUILD_DIR}/_deps/sdl3_image-build"
 GAMESPY_LIB="${BUILD_DIR}/libgamespy.so"
@@ -30,13 +29,6 @@ fi
 if [[ ! -s "${BINARY_SRC}" ]]; then
     echo "ERROR: Binary at ${BINARY_SRC} is empty (0 bytes) - build may have failed"
     echo "Check build logs: ./scripts/build/linux/docker-build-linux-generals.sh linux64-deploy"
-    exit 1
-fi
-
-# Check if DXVK libraries exist
-if [[ ! -d "${DXVK_LIB_DIR}" ]]; then
-    echo "ERROR: DXVK libraries not found at ${DXVK_LIB_DIR}"
-    echo "Configure first: ./scripts/build/linux/docker-configure-linux.sh linux64-deploy"
     exit 1
 fi
 
@@ -67,11 +59,6 @@ mkdir -p "${RUNTIME_DIR}"
 echo "  Copying GeneralsX..."
 cp -v "${BINARY_SRC}" "${RUNTIME_DIR}/GeneralsX"
 chmod +x "${RUNTIME_DIR}/GeneralsX"
-
-# Copy DXVK libraries
-echo "  Copying DXVK libraries..."
-cp -v "${DXVK_LIB_DIR}"/libdxvk_d3d8.so* "${RUNTIME_DIR}/"
-cp -v "${DXVK_LIB_DIR}"/libdxvk_d3d9.so* "${RUNTIME_DIR}/" 2>/dev/null || true
 
 # Copy SDL3 and SDL3_image libraries (for cursor loading and window management)
 echo "  Copying SDL3 libraries..."
@@ -148,17 +135,10 @@ echo "  Copying run.sh wrapper..."
 cat > "${RUNTIME_DIR}/run.sh" << 'EOF'
 #!/bin/bash
 # GeneralsX @build felipebraz 16/02/2026 - Wrapper script for runtime directory
-# Sets LD_LIBRARY_PATH to find DXVK libraries
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
-# Set LD_LIBRARY_PATH to current directory (where DXVK libs are)
 export LD_LIBRARY_PATH="${SCRIPT_DIR}:${LD_LIBRARY_PATH:-}"
-
-# Set DXVK environment
-export DXVK_WSI_DRIVER="SDL3"
-export DXVK_LOG_LEVEL="${DXVK_LOG_LEVEL:-info}"
-export DXVK_HUD="${DXVK_HUD:-0}"
 
 # GeneralsX @feature felipebraz 25/02/2026 Auto-detect base Generals install path
 # Set CNC_GENERALS_INSTALLPATH if not already set and ../Generals/ exists
@@ -226,12 +206,9 @@ echo "   SDL3 libs:  ${RUNTIME_DIR}/libSDL3*.so* + ${RUNTIME_DIR}/libSDL3_image*
 echo "   GameSpy:    ${RUNTIME_DIR}/libgamespy.so"
 echo "   FFmpeg:     ${RUNTIME_DIR}/libavcodec*.so* + libavformat*.so* + libavutil*.so*"
 # GeneralsX @tweak BenderAI 28/04/2026 Mirror macOS deploy summary labels/order for cross-platform script UX consistency.
-echo "   DXVK d3d9:  ${RUNTIME_DIR}/libdxvk_d3d9.so*"
-echo "   DXVK d3d8:  ${RUNTIME_DIR}/libdxvk_d3d8.so*"
 echo "   Vulkan:     system loader (not deployed by this script)"
 echo "   MoltenVK:   n/a on Linux"
 echo "   VK ICD:     system JSONs (/usr/share/vulkan/icd.d or /etc/vulkan/icd.d)"
-echo "   DXVK conf:  not deployed (DXVK defaults/environment)"
 echo "   Wrapper:    ${RUNTIME_DIR}/run.sh"
 echo ""
 # GeneralsX @tweak BenderAI 28/04/2026 Keep Linux deploy run instructions aligned across Generals and Zero Hour scripts.

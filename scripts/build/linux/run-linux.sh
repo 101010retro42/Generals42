@@ -1,5 +1,4 @@
 #!/bin/bash
-# GeneralsX @build felipebraz 16/02/2026 Launch script for Linux with DXVK
 
 set -e
 
@@ -16,20 +15,7 @@ if [[ ! -f "${GAME_BINARY}" ]]; then
     exit 1
 fi
 
-# Check if DXVK library is deployed
-if [[ ! -f "${GAME_DIR}/libdxvk_d3d8.so" ]]; then
-    echo "❌ ERROR: DXVK library not found in ${GAME_DIR}"
-    echo "Run deploy first: ./scripts/build/linux/deploy-linux.sh"
-    exit 1
-fi
-
-# Set LD_LIBRARY_PATH so dlopen() can find DXVK dependencies
 export LD_LIBRARY_PATH="${GAME_DIR}:${LD_LIBRARY_PATH:-}"
-
-# Set DXVK environment
-export DXVK_WSI_DRIVER="SDL3"
-export DXVK_LOG_LEVEL="${DXVK_LOG_LEVEL:-info}"  # Override with 'debug' if needed
-export DXVK_HUD="${DXVK_HUD:-0}"                 # Disabled by default; Generals has native FPS counter
 
 # GeneralsX @bugfix BenderAI 06/03/2026 - Exclude LLVMpipe Vulkan ICD (LLVM 20.x crash workaround)
 # libvulkan_lvp.so (LLVMpipe) crashes during static initialization with LLVM 20.x.
@@ -84,7 +70,6 @@ fi
 
 echo "🚀 Launching GeneralsX (Linux)"
 echo "   Game: ${GAME_BINARY}"
-echo "   DXVK: libdxvk_*.so (local + LD_LIBRARY_PATH)"
 echo ""
 
 # Change to game directory (needs game data files)

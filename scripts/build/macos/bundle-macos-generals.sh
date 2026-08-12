@@ -11,22 +11,8 @@ BUILD_DIR="${PROJECT_ROOT}/build/macos-vulkan"
 SDL3_LIB_DIR="${BUILD_DIR}/_deps/sdl3-build"
 SDL3_IMAGE_LIB_DIR="${BUILD_DIR}/_deps/sdl3_image-build"
 GAMESPY_LIB="${BUILD_DIR}/libgamespy.dylib"
-DXVK_D3D8_LIB_INSTALL="${BUILD_DIR}/libdxvk_d3d8.0.dylib"
-DXVK_D3D9_LIB_INSTALL="${BUILD_DIR}/libdxvk_d3d9.0.dylib"
-DXVK_D3D8_LIB_MESON="${BUILD_DIR}/_deps/dxvk-build-macos/src/d3d8/libdxvk_d3d8.0.dylib"
-DXVK_D3D9_LIB_MESON="${BUILD_DIR}/_deps/dxvk-build-macos/src/d3d9/libdxvk_d3d9.0.dylib"
 BINARY_SRC="${BUILD_DIR}/Generals/GeneralsX"
-DXVK_CONF_SRC="${PROJECT_ROOT}/resources/dxvk/dxvk.conf"
 OUTPUT_ZIP="${PROJECT_ROOT}/GeneralsX-macos-arm64.zip"
-
-DXVK_D3D8_LIB="${DXVK_D3D8_LIB_INSTALL}"
-DXVK_D3D9_LIB="${DXVK_D3D9_LIB_INSTALL}"
-if [[ ! -f "${DXVK_D3D8_LIB}" && -f "${DXVK_D3D8_LIB_MESON}" ]]; then
-    DXVK_D3D8_LIB="${DXVK_D3D8_LIB_MESON}"
-fi
-if [[ ! -f "${DXVK_D3D9_LIB}" && -f "${DXVK_D3D9_LIB_MESON}" ]]; then
-    DXVK_D3D9_LIB="${DXVK_D3D9_LIB_MESON}"
-fi
 
 # GeneralsX @bugfix Copilot 19/03/2026 Resolve @rpath/@loader_path deps while collecting external dylibs for portable bundles.
 extract_rpaths() {
@@ -268,23 +254,6 @@ ln -sf libSDL3_image.0.4.0.dylib "${LIB_DIR}/libSDL3_image.dylib"
 echo "  + libgamespy"
 cp "${GAMESPY_LIB}" "${LIB_DIR}/"
 
-# DXVK
-if [[ ! -f "${DXVK_D3D9_LIB}" || ! -f "${DXVK_D3D8_LIB}" ]]; then
-    echo "ERROR: Required DXVK dylibs were not found in expected locations:"
-    echo "  d3d9 install: ${DXVK_D3D9_LIB_INSTALL}"
-    echo "  d3d8 install: ${DXVK_D3D8_LIB_INSTALL}"
-    echo "  d3d9 meson:   ${DXVK_D3D9_LIB_MESON}"
-    echo "  d3d8 meson:   ${DXVK_D3D8_LIB_MESON}"
-    echo "Build DXVK first: cmake --build build/macos-vulkan --target dxvk_d3d8_install"
-    exit 1
-fi
-echo "  + libdxvk_d3d9"
-cp "${DXVK_D3D9_LIB}" "${LIB_DIR}/libdxvk_d3d9.0.dylib"
-ln -sf libdxvk_d3d9.0.dylib "${LIB_DIR}/libdxvk_d3d9.dylib"
-echo "  + libdxvk_d3d8"
-cp "${DXVK_D3D8_LIB}" "${LIB_DIR}/libdxvk_d3d8.0.dylib"
-ln -sf libdxvk_d3d8.0.dylib "${LIB_DIR}/libdxvk_d3d8.dylib"
-
 # SagePatch (optional, gated by RTS_BUILD_OPTION_SAGE_PATCH at configure time).
 SAGE_PATCH_LIB="${BUILD_DIR}/Patches/SagePatch/libsage_patch.dylib"
 if [[ -f "${SAGE_PATCH_LIB}" ]]; then
@@ -299,8 +268,6 @@ if [[ "${INCLUDE_EXTERNAL_DYLIBS}" == "1" ]]; then
         "${LIB_DIR}/libSDL3.0.dylib" \
         "${LIB_DIR}/libSDL3_image.0.4.0.dylib" \
         "${LIB_DIR}/libgamespy.dylib" \
-        "${LIB_DIR}/libdxvk_d3d8.0.dylib" \
-        "${LIB_DIR}/libdxvk_d3d9.0.dylib"
 else
     echo "  + skipping external dylib scan (GX_BUNDLE_INCLUDE_EXTERNAL_DYLIBS=${INCLUDE_EXTERNAL_DYLIBS})"
 fi
@@ -335,14 +302,6 @@ else
     fi
 fi
 
-# DXVK config
-if [[ -f "${DXVK_CONF_SRC}" ]]; then
-    echo "  + dxvk.conf"
-    cp "${DXVK_CONF_SRC}" "${RESOURCES_DIR}/dxvk.conf"
-else
-    echo "WARNING: ${DXVK_CONF_SRC} not found - terrain shaders may fail on macOS"
-fi
-
 # App launcher wrapper
 echo "  + App launcher"
 cat > "${MACOS_DIR}/run.sh" << 'WRAPPER'
@@ -365,12 +324,6 @@ if [[ -f "${LIB_DIR}/libsage_patch.dylib" && "${SAGE_PATCH_DISABLED:-0}" != "1" 
     fi
 fi
 
-# GeneralsX @bugfix fbraz3 20/03/2026 DXVK requires this env var on non-Win32; SDL3 matches game windowing layer
-export DXVK_WSI_DRIVER="SDL3"
-
-# DXVK HUD: kept opt-in. MoltenVK on macOS 26 can't compile DXVK's HUD shader.
-export DXVK_HUD="${DXVK_HUD:-0}"
-
 if [[ -f "${RESOURCES_DIR}/MoltenVK_icd.json" ]]; then
     export VK_ICD_FILENAMES="${RESOURCES_DIR}/MoltenVK_icd.json"
     # GeneralsX @bugfix fbraz3 20/03/2026 Vulkan Loader 1.3.236+ uses VK_DRIVER_FILES; keep VK_ICD_FILENAMES for older loaders
@@ -383,10 +336,6 @@ export CNC_GENERALS_PATH="${CNC_GENERALS_PATH:-${HOME}/GeneralsX/Generals}"
 # Backward compatibility for existing runtime readers
 if [[ -z "${CNC_GENERALS_INSTALLPATH:-}" ]]; then
     export CNC_GENERALS_INSTALLPATH="${CNC_GENERALS_PATH}"
-fi
-
-if [[ -f "${RESOURCES_DIR}/dxvk.conf" ]]; then
-    export DXVK_CONFIG_FILE="${RESOURCES_DIR}/dxvk.conf"
 fi
 
 # Run from the detected Generals asset root when available.

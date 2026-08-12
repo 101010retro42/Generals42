@@ -2,7 +2,7 @@
 # GeneralsX @build felipebraz 28/02/2026 - Runtime wrapper for bundled game executable
 # 
 # This script is deployed alongside the game binary and libraries in GitHub Actions bundles.
-# It sets up the environment (LD_LIBRARY_PATH, DYLD_LIBRARY_PATH, DXVK vars) and launches the game.
+# It sets up the library search path and launches the game.
 #
 # Usage: ./run.sh [game-args...]
 # Example: ./run.sh -win
@@ -21,11 +21,6 @@ else
     # Linux
     export LD_LIBRARY_PATH="${SCRIPT_DIR}/lib:${LD_LIBRARY_PATH:-}"
 fi
-
-# Set DXVK environment variables
-export DXVK_WSI_DRIVER="SDL3"
-export DXVK_LOG_LEVEL="${DXVK_LOG_LEVEL:-info}"
-export DXVK_HUD="${DXVK_HUD:-0}"
 
 # Find the game executable in this directory
 # Try both common names

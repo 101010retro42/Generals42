@@ -104,12 +104,6 @@ jobs:
           # conflicts when vcpkg's cmake wrapper calls _find_package(glm) and finds
           # both the Homebrew-installed version and the FetchContent version.
 
-          # glslang (required by DXVK Meson build to compile GLSL shaders to SPIR-V)
-          brew install glslang
-
-          # GeneralsX @bugfix fbraz3 20/03/2026 SDL3 must be installed via Homebrew so DXVK's
-          # Meson build discovers it via pkg-config and compiles the SDL3 WSI backend.
-          # Without this, meson falls back to SDL2-only and DXVK_WSI_DRIVER=SDL3 fails at runtime.
           brew install sdl3
 
           # NOTE: OpenAL Soft is intentionally NOT installed via Homebrew.
@@ -139,7 +133,7 @@ jobs:
       - name: Install Vulkan SDK
         if: steps.cache-vulkan.outputs.cache-hit != 'true'
         run: |
-          echo "Installing Vulkan SDK (required for DXVK + MoltenVK)..."
+          echo "Installing Vulkan SDK (required for MoltenVK)..."
           
           # Strategy 1: Direct download of versioned SDK with SHA256 validation (PREFERRED)
           VULKAN_ZIP="/tmp/vulkansdk-macos-1.4.341.1.zip"

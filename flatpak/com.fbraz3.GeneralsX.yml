@@ -60,7 +60,6 @@ modules:
           -DRTS_BUILD_OPTION_SAGE_PATCH=ON \
           -DFETCHCONTENT_FULLY_DISCONNECTED=ON \
           -DFETCHCONTENT_UPDATES_DISCONNECTED=ON \
-          -DFETCHCONTENT_SOURCE_DIR_DXVK=/run/build/generalsx/dxvk-src \
           -DFETCHCONTENT_SOURCE_DIR_SDL3=/run/build/generalsx/sdl3-src \
           -DFETCHCONTENT_SOURCE_DIR_SDL3_IMAGE=/run/build/generalsx/sdl3-image-src \
           -DFETCHCONTENT_SOURCE_DIR_OPENAL_SOFT=/run/build/generalsx/openal-soft-src \
@@ -75,10 +74,7 @@ modules:
       - install -Dm644 flatpak/com.fbraz3.GeneralsX.desktop /app/share/applications/com.fbraz3.GeneralsX.desktop
       - install -Dm644 flatpak/com.fbraz3.GeneralsX.metainfo.xml /app/share/metainfo/com.fbraz3.GeneralsX.metainfo.xml
       - install -Dm644 flatpak/generalsx_icon_512.png /app/share/icons/hicolor/512x512/apps/com.fbraz3.GeneralsX.png
-      - install -Dm644 resources/dxvk/dxvk.conf /app/share/generalsx/dxvk.conf
       - install -d /app/lib
-      - cp -a /run/build/generalsx/dxvk-src/lib/libdxvk_d3d8.so* /app/lib/
-      - cp -a /run/build/generalsx/dxvk-src/lib/libdxvk_d3d9.so* /app/lib/
       - if [ -d build-flatpak/_deps/sdl3-build ]; then cp -a build-flatpak/_deps/sdl3-build/libSDL3.so* /app/lib/; fi
       - if [ -d build-flatpak/_deps/sdl3_image-build ]; then cp -a build-flatpak/_deps/sdl3_image-build/libSDL3_image.so* /app/lib/; fi
       - if [ -d build-flatpak/_deps/openal_soft-build ]; then cp -a build-flatpak/_deps/openal_soft-build/libopenal.so* /app/lib/; fi
@@ -105,9 +101,6 @@ modules:
           export LD_LIBRARY_PATH="/app/lib"
         fi
 
-        export DXVK_WSI_DRIVER="SDL3"
-        export DXVK_LOG_LEVEL="${DXVK_LOG_LEVEL:-info}"
-
         # SagePatch (optional QoL: F11 screenshot, Scroll Lock cursor lock,
         # Ctrl+PgUp/Dn brightness, Ctrl+1..5 window snap). Loaded via LD_PRELOAD
         # only if the .so is present in /app/lib.
@@ -119,8 +112,6 @@ modules:
           fi
         fi
         
-        # DXVK HUD is disabled by default because Generals has a native FPS counter.
-        export DXVK_HUD="${DXVK_HUD:-0}"
 
         # Keep Vulkan ICD selection to the runtime/driver defaults unless user explicitly overrides.
 
@@ -173,11 +164,6 @@ modules:
         url: https://github.com/kcat/openal-soft/archive/refs/tags/1.24.2.tar.gz
         sha256: 7efd383d70508587fbc146e4c508771a2235a5fc8ae05bf6fe721c20a348bd7c
         dest: openal-soft-src
-        strip-components: 1
-      - type: archive
-        url: https://github.com/doitsujin/dxvk/releases/download/v2.6/dxvk-native-2.6-steamrt-sniper.tar.gz
-        sha256: 9c1a2b2c8a6565e71bde5f18b6c1a7e0ac4d621023bd38004a421a5fef4212ac
-        dest: dxvk-src
         strip-components: 1
       - type: git
         url: https://github.com/TheAssemblyArmada/GamespySDK.git

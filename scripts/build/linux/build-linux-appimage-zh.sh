@@ -16,7 +16,6 @@ APPIMAGETOOL_VERSION="${APPIMAGETOOL_VERSION:-1.9.1}"
 APPIMAGETOOL_URL="${APPIMAGETOOL_URL:-https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_VERSION}/appimagetool-x86_64.AppImage}"
 APPIMAGETOOL_SHA256="${APPIMAGETOOL_SHA256:-ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0}"
 
-DXVK_LIB_DIR="${BUILD_DIR}/_deps/dxvk-src/lib"
 SDL3_LIB_DIR="${BUILD_DIR}/_deps/sdl3-build"
 SDL3_IMAGE_LIB_DIR="${BUILD_DIR}/_deps/sdl3_image-build"
 OPENAL_LIB_DIR="${BUILD_DIR}/_deps/openal_soft-build"
@@ -24,7 +23,6 @@ FFMPEG_LIB_DIR="/usr/lib/x86_64-linux-gnu"
 FFMPEG_DEP_LIB_DIR="/lib/x86_64-linux-gnu"
 BINARY_SRC="${BUILD_DIR}/GeneralsMD/GeneralsXZH"
 GAMESPY_LIB="${BUILD_DIR}/libgamespy.so"
-DXVK_CONF_SRC="${PROJECT_ROOT}/resources/dxvk/dxvk.conf"
 ICON_SRC_ZH="${PROJECT_ROOT}/assets/generalsx-zh_icon.png"
 ICON_SRC_FALLBACK="${PROJECT_ROOT}/assets/generalsx_icon.png"
 
@@ -128,10 +126,6 @@ if [[ ! -f "${BINARY_SRC}" || ! -s "${BINARY_SRC}" ]]; then
     echo "Build first: ./scripts/build/linux/docker-build-linux-zh.sh ${PRESET}" >&2
     exit 1
 fi
-if [[ ! -d "${DXVK_LIB_DIR}" ]]; then
-    echo "ERROR: Missing DXVK libs dir: ${DXVK_LIB_DIR}" >&2
-    exit 1
-fi
 if [[ ! -d "${SDL3_LIB_DIR}" || ! -d "${SDL3_IMAGE_LIB_DIR}" ]]; then
     echo "ERROR: Missing SDL3/SDL3_image build dirs under ${BUILD_DIR}" >&2
     exit 1
@@ -147,8 +141,6 @@ mkdir -p "${APPDIR}/usr/bin" "${APPDIR}/usr/lib" "${APPDIR}/usr/share/applicatio
 cp "${BINARY_SRC}" "${APPDIR}/usr/bin/GeneralsXZH"
 chmod +x "${APPDIR}/usr/bin/GeneralsXZH"
 cp "${GAMESPY_LIB}" "${APPDIR}/usr/lib/"
-copy_optional_libs "${DXVK_LIB_DIR}" "libdxvk_d3d8.so*"
-copy_optional_libs "${DXVK_LIB_DIR}" "libdxvk_d3d9.so*"
 copy_optional_libs "${SDL3_LIB_DIR}" "libSDL3.so*"
 copy_optional_libs "${SDL3_IMAGE_LIB_DIR}" "libSDL3_image.so*"
 copy_optional_libs "${OPENAL_LIB_DIR}" "libopenal.so*"
@@ -212,11 +204,6 @@ if ! compgen -G "${APPDIR}/usr/lib/libavutil.so*" > /dev/null; then
     exit 1
 fi
 
-if [[ -f "${DXVK_CONF_SRC}" ]]; then
-    mkdir -p "${APPDIR}/usr/share/generalsxzh"
-    cp "${DXVK_CONF_SRC}" "${APPDIR}/usr/share/generalsxzh/dxvk.conf"
-fi
-
 cat > "${APPDIR}/AppRun" << 'EOF'
 #!/usr/bin/env bash
 # GeneralsX @build GitHubCopilot 09/04/2026 AppImage runtime launcher for GeneralsXZH.
@@ -225,9 +212,6 @@ set -euo pipefail
 
 APPDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export LD_LIBRARY_PATH="${APPDIR}/usr/lib:${LD_LIBRARY_PATH:-}"
-export DXVK_WSI_DRIVER="SDL3"
-export DXVK_LOG_LEVEL="${DXVK_LOG_LEVEL:-info}"
-export DXVK_HUD="${DXVK_HUD:-0}"
 
 has_big_files() {
     local dir="$1"

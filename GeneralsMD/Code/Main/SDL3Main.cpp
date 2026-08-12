@@ -52,10 +52,6 @@
 #include "Common/version.h"  // GeneralsX @bugfix BenderAI 14/02/2026 Version class + TheVersion extern
 #include "SDL3GameEngine.h"
 
-// DXVK WSI
-#define DXVK_WSI_SDL3 1
-#include <wsi/native_wsi.h>
-
 // CRITICAL SECTIONS (Linux needs these too)
 static CriticalSection critSec1;
 static CriticalSection critSec2;

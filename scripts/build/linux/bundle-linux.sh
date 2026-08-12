@@ -8,14 +8,12 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 BUILD_DIR="${PROJECT_ROOT}/build/linux64-deploy"
-DXVK_LIB_DIR="${BUILD_DIR}/_deps/dxvk-src/lib"
 SDL3_LIB_DIR="${BUILD_DIR}/_deps/sdl3-build"
 SDL3_IMAGE_LIB_DIR="${BUILD_DIR}/_deps/sdl3_image-build"
 GAMESPY_LIB="${BUILD_DIR}/libgamespy.so"
 FFMPEG_LIB_DIR="/usr/lib/x86_64-linux-gnu"
 FFMPEG_DEP_LIB_DIR="/lib/x86_64-linux-gnu"
 BINARY_SRC="${BUILD_DIR}/Generals/GeneralsX"
-DXVK_CONF_SRC="${PROJECT_ROOT}/Generals/Run/dxvk.conf"
 OUTPUT_TARBALL="${PROJECT_ROOT}/GeneralsX-linux-x86_64.tar.gz"
 
 copy_ldd_deps() {
@@ -57,13 +55,6 @@ if [[ ! -s "${BINARY_SRC}" ]]; then
     exit 1
 fi
 
-# Check if DXVK libraries exist
-if [[ ! -d "${DXVK_LIB_DIR}" ]]; then
-    echo "ERROR: DXVK libraries not found at ${DXVK_LIB_DIR}"
-    echo "Configure first: ./scripts/build/linux/docker-configure-linux.sh linux64-deploy"
-    exit 1
-fi
-
 # Check if SDL3 libraries exist
 if [[ ! -d "${SDL3_LIB_DIR}" ]]; then
     echo "ERROR: SDL3 libraries not found at ${SDL3_LIB_DIR}"
@@ -96,11 +87,6 @@ echo "  Staging files to ${BUNDLE_DIR}..."
 echo "  + GeneralsX"
 cp "${BINARY_SRC}" "${BUNDLE_DIR}/GeneralsX"
 chmod +x "${BUNDLE_DIR}/GeneralsX"
-
-# DXVK libraries
-echo "  + DXVK libraries"
-cp "${DXVK_LIB_DIR}"/libdxvk_d3d8.so* "${BUNDLE_DIR}/" 2>/dev/null || echo "    (WARNING: libdxvk_d3d8.so not found)"
-cp "${DXVK_LIB_DIR}"/libdxvk_d3d9.so* "${BUNDLE_DIR}/" 2>/dev/null || true
 
 # SDL3 and SDL3_image libraries
 echo "  + SDL3 libraries"
@@ -144,14 +130,6 @@ if ! compgen -G "${BUNDLE_DIR}/libavcodec.so*" > /dev/null; then
     exit 1
 fi
 
-# DXVK config
-if [[ -f "${DXVK_CONF_SRC}" ]]; then
-    echo "  + dxvk.conf"
-    cp "${DXVK_CONF_SRC}" "${BUNDLE_DIR}/dxvk.conf"
-else
-    echo "WARNING: ${DXVK_CONF_SRC} not found - terrain shaders may fail"
-fi
-
 # Run wrapper
 echo "  + run.sh"
 cat > "${BUNDLE_DIR}/run.sh" << 'WRAPPER'
@@ -159,12 +137,7 @@ cat > "${BUNDLE_DIR}/run.sh" << 'WRAPPER'
 # GeneralsX @build BenderAI 03/03/2026 - Linux wrapper for bundled runtime
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
-# Set LD_LIBRARY_PATH to find DXVK, SDL3, and other libs in same directory
 export LD_LIBRARY_PATH="${SCRIPT_DIR}:${LD_LIBRARY_PATH:-}"
-
-# Set DXVK environment
-export DXVK_WSI_DRIVER="SDL3"
-export DXVK_LOG_LEVEL="${DXVK_LOG_LEVEL:-info}"
 
 # SagePatch (optional QoL: F11 screenshot, Scroll Lock cursor lock,
 # Ctrl+PgUp/Dn brightness, Ctrl+1..5 window snap). LD_PRELOAD only when bundled.
@@ -175,8 +148,6 @@ if [[ -f "${SCRIPT_DIR}/libsage_patch.so" && "${SAGE_PATCH_DISABLED:-0}" != "1" 
         export LD_PRELOAD="${SCRIPT_DIR}/libsage_patch.so"
     fi
 fi
-# DXVK HUD is disabled by default because Generals has a native FPS counter.
-export DXVK_HUD="${DXVK_HUD:-0}"
 
 # Auto-detect base Generals install path
 if [[ -z "${CNC_GENERALS_INSTALLPATH:-}" && -d "${SCRIPT_DIR}/../Generals" ]]; then

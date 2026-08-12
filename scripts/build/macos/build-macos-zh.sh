@@ -110,7 +110,6 @@ fi
 
 if [[ "$SKIP_CONFIGURE" -eq 0 ]]; then
     echo "Configuring CMake (preset: ${PRESET})..."
-    echo "  NOTE: First run fetches DXVK from git and builds it via Meson."
     echo "  This can take 5-10 minutes. Subsequent builds reuse the cache."
     cmake --preset "${PRESET}" 2>&1 | tee "${LOG_FILE}"
 fi

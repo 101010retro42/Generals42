@@ -235,9 +235,6 @@ jobs:
           cp -v "${BINARY}" "${RUNTIME_DIR}/$(basename ${BINARY})"
           chmod +x "${RUNTIME_DIR}/$(basename ${BINARY})"
 
-          echo "  Copying DXVK libraries..."
-          find "build/${{ inputs.preset }}/_deps/dxvk-src/lib" -name "*.so*" -exec cp -v {} "${RUNTIME_DIR}/" \; 2>/dev/null || true
-
           echo "  Copying SDL3 libraries..."
           find "build/${{ inputs.preset }}/_deps/sdl3-build" -name "*.so*" -exec cp -v {} "${RUNTIME_DIR}/" \; 2>/dev/null || true
           find "build/${{ inputs.preset }}/_deps/sdl3_image-build" -name "*.so*" -exec cp -v {} "${RUNTIME_DIR}/" \; 2>/dev/null || true
@@ -275,10 +272,6 @@ jobs:
 
           if ! compgen -G "${RUNTIME_DIR}/libgamespy.so*" > /dev/null; then
             echo "ERROR: Missing required runtime library: libgamespy.so*"
-            exit 1
-          fi
-          if ! compgen -G "${RUNTIME_DIR}/libdxvk_d3d8.so*" > /dev/null; then
-            echo "ERROR: Missing required runtime library: libdxvk_d3d8.so*"
             exit 1
           fi
           if ! compgen -G "${RUNTIME_DIR}/libSDL3.so*" > /dev/null; then

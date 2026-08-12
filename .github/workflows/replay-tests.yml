@@ -351,8 +351,6 @@ jobs:
           cd "$GAME_DIR"
 
           export LD_LIBRARY_PATH="$GAME_DIR:${LD_LIBRARY_PATH:-}"
-          export DXVK_WSI_DRIVER=SDL3
-          export DXVK_LOG_LEVEL=none
           # GeneralsX @bugfix GitHubCopilot 17/05/2026 Force SDL dummy drivers for Linux headless replay CI on runners without display/audio devices.
           export SDL_VIDEODRIVER=dummy
           export SDL_AUDIODRIVER=dummy
@@ -410,7 +408,6 @@ jobs:
           PASS=0
           FAIL=0
 
-          export DXVK_LOG_LEVEL=none
           export SDL_VIDEODRIVER=dummy
           export SDL_AUDIODRIVER=dummy
 
@@ -426,7 +423,7 @@ jobs:
             echo "=== $NAME ==="
 
             set +e
-            OUTPUT=$(timeout 180 flatpak run --env=SDL_VIDEODRIVER=dummy --env=SDL_AUDIODRIVER=dummy --env=DXVK_LOG_LEVEL=none com.fbraz3.GeneralsXZH -headless -replay "$rep" 2>&1)
+            OUTPUT=$(timeout 180 flatpak run --env=SDL_VIDEODRIVER=dummy --env=SDL_AUDIODRIVER=dummy com.fbraz3.GeneralsXZH -headless -replay "$rep" 2>&1)
             CODE=$?
             set -e
 
@@ -470,17 +467,12 @@ jobs:
 
           export DYLD_LIBRARY_PATH="$APP_RESOURCES/lib:${DYLD_LIBRARY_PATH:-}"
           export DYLD_FALLBACK_LIBRARY_PATH="$APP_RESOURCES/lib:${DYLD_FALLBACK_LIBRARY_PATH:-}"
-          export DXVK_WSI_DRIVER=SDL3
-          export DXVK_LOG_LEVEL=none
           # Point the game to the extracted assets dir (bin/ alongside the binary)
           export CNC_GENERALS_ZH_PATH="$GAME_DIR"
           # Use MoltenVK bundled inside the .app
           if [ -f "$APP_RESOURCES/MoltenVK_icd.json" ]; then
             export VK_ICD_FILENAMES="$APP_RESOURCES/MoltenVK_icd.json"
             export VK_DRIVER_FILES="$APP_RESOURCES/MoltenVK_icd.json"
-          fi
-          if [ -f "$APP_RESOURCES/dxvk.conf" ]; then
-            export DXVK_CONFIG_FILE="$APP_RESOURCES/dxvk.conf"
           fi
 
           # GeneralsX @bugfix GitHubCopilot 17/05/2026 Restore deterministic replay report table with per-file pass/fail status on macOS CI.

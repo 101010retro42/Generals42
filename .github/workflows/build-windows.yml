@@ -42,7 +42,7 @@ jobs:
       - name: Not Yet Implemented
         shell: bash
         run: |
-          echo "Windows build (SDL3 + DXVK + OpenAL 64-bit) is not yet implemented."
+          echo "Windows build (SDL3 + OpenAL 64-bit) is not yet implemented."
           echo "See docs/WORKDIR/phases/ for the Windows roadmap."
           echo ""
           echo "To run the real build, switch to the branch that has Windows support"
