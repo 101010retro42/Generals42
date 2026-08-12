@@ -1398,6 +1398,22 @@ UnicodeString GameTextManager::fetch( const Char *label, Bool *exists )
 
 	if( lookUp == nullptr )
 	{
+		// Retro42: the Custom Missions entry in the solo menu comes from a .wnd layout in the
+		// game archives, so its label keys are not in the retail string table — supply them here.
+		// (Removed once as "unreferenced": the consumers live in game DATA, not in this tree.)
+		if ( stricmp(label, "GUI:CustomMission") == 0 )
+		{
+			if( exists )
+				*exists = TRUE;
+			return L"Custom Missions";
+		}
+		if ( stricmp(label, "GUI:StartCustomMission") == 0 )
+		{
+			if( exists )
+				*exists = TRUE;
+			return L"Start Custom Mission";
+		}
+
 		// string not found
 		if( exists )
 			*exists = FALSE;
