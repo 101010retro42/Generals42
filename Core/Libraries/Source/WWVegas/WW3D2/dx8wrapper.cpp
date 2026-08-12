@@ -350,8 +350,8 @@ static Rhi::IDevice* s_rhiDevice = nullptr;
 #ifdef SAGE_HAS_VULKAN
 // Vulkan surface/extensions plumbed from the SDL layer (SDL3Main.cpp) — the RHI Vulkan backend TU
 // can't call SDL, so DX8Wrapper passes these through DeviceConfig at device-create.
-extern "C" const char* const* GeneralsX_Vulkan_GetInstanceExtensions(uint32_t* count);
-extern "C" uint64_t           GeneralsX_Vulkan_CreateSurface(void* instance, void* window);
+extern "C" const char* const* Generals42_Vulkan_GetInstanceExtensions(uint32_t* count);
+extern "C" uint64_t           Generals42_Vulkan_CreateSurface(void* instance, void* window);
 #endif
 
 // Actual window drawable size in pixels, published by the SDL layer (SDL3Main.cpp). Create_Device sizes
@@ -449,8 +449,9 @@ float* DX8Wrapper::Reserve_RHI_Bone_Palettes_Instanced(int instanceCount, unsign
 // Retail ps.1.1 (disassembled from shaders.big): tex t0(uv0); tex t1(uv1);
 //   lrp r0, v0.a, t1, t0;  mul r0, r0, v0;  [mul r0, r0, t2(cloud); mul r0, r0, t3(lightmap)]
 // The multipass FF fallback the old port emulated is retail dead code, and its pass split broke the
-// flipped/diagonal blend cells (the hard blend-square artifact — see memory vulkan-terrain-blend-
-// artifact). One draw instead of four also cuts terrain draw count 4x.
+// flipped/diagonal blend cells: splitting the lrp across passes cannot reproduce a single blend on
+// cells whose triangulation is flipped, which showed up as hard opaque blend squares in the terrain.
+// One draw instead of four also cuts terrain draw count 4x.
 // GENERALS42_NOTERRAINPS=1 reverts to the old multipass emulation.
 bool DX8Wrapper::Is_Vulkan_Terrain_Unified()
 {
@@ -1733,9 +1734,9 @@ bool DX8Wrapper::Create_Device()
 #ifdef SAGE_HAS_VULKAN
 	{
 		uint32_t extCount = 0;
-		cfg.vkInstanceExtensions     = GeneralsX_Vulkan_GetInstanceExtensions(&extCount);
+		cfg.vkInstanceExtensions     = Generals42_Vulkan_GetInstanceExtensions(&extCount);
 		cfg.vkInstanceExtensionCount = extCount;
-		cfg.vkCreateSurface          = &GeneralsX_Vulkan_CreateSurface;
+		cfg.vkCreateSurface          = &Generals42_Vulkan_CreateSurface;
 		cfg.vkCreateSurfaceUser      = _Hwnd;              // the SDL_Window* to build a surface for
 	}
 #endif
@@ -1749,7 +1750,7 @@ bool DX8Wrapper::Create_Device()
 // calls this on SDL_EVENT_WINDOW_RESIZED with the new drawable pixel size. We update the RHI device's
 // framebuffer size; the engine keeps rendering at its logical resolution and SetViewport rescales it
 // to the new framebuffer (see m_logicalW/H tracking).
-extern "C" void GeneralsX_RHI_OnResize(int w, int h)
+extern "C" void Generals42_RHI_OnResize(int w, int h)
 {
 	// TODO(vulkan): the RHI backend updated the RHI framebuffer size here; on Vulkan the swapchain is
 	// recreated on VK_ERROR_OUT_OF_DATE instead, so this is a no-op. Wire s_rhiDevice->OnResize if

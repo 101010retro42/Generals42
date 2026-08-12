@@ -1017,15 +1017,13 @@ void MiniAudioManager::releaseHandleForBink(void)
 }
 
 //-------------------------------------------------------------------------------------------------
-// Retro42 @bugfix These were stubbed to 0, which made SoundManager::canPlayNow()
-// believe there were never any free 2D/3D channels (m_numPlaying < 0 is impossible), so
-// every non-interrupting, non-critical sound — notably all speech/streaming events routed
-// through the 2D path — was culled before reaching playAudioEvent. miniaudio mixes an
-// arbitrary number of sounds, so we expose the engine's configured channel budget from
-// the audio settings, matching the OpenAL/Miles backends' intent.
+// Retro42: these report the engine's configured channel budget, straight from the audio settings —
+// the same numbers the OpenAL/Miles backends report. miniaudio itself has no fixed channel count
+// (it mixes an arbitrary number of sounds), so there is no device limit to report instead; callers
+// that compare a playing count against these are asking about the configured budget.
 UnsignedInt MiniAudioManager::getNum2DSamples(void) const { return getAudioSettings()->m_sampleCount2D; }
 UnsignedInt MiniAudioManager::getNum3DSamples(void) const { return getAudioSettings()->m_sampleCount3D; }
-UnsignedInt MiniAudioManager::getNumStreams(void) const { return getAudioSettings()->m_sampleCount2D; }
+UnsignedInt MiniAudioManager::getNumStreams(void) const { return getAudioSettings()->m_streamCount; }
 
 //-------------------------------------------------------------------------------------------------
 Bool MiniAudioManager::doesViolateLimit(AudioEventRTS *event) const

@@ -330,23 +330,6 @@ protected:
 	Int m_shoreLineTileSortMaxCoordinate;	///<keep track of coordinate range along axis used for m_shoreLineSortInfos
 	Int m_shoreLineTileSortMinCoordinate;
 
-	// Retro42: persistent shoreline dest-alpha geometry. The per-tile data is immutable between
-	// updateShorelineTiles() rebuilds, so it is baked into chunked STATIC VB/IBs instead of being
-	// restreamed through the shared dynamic ring every frame (~30MB/frame on big water maps).
-	// Chunked so chunk-local counts stay within U16 — the binding limit is the IB ctor's
-	// unsigned short INDEX count: 10900 tiles = 65400 indices <= 65535 (and 43600 verts).
-	enum { SHORELINE_TILES_PER_CHUNK = 10900 };
-	struct ShoreLineChunk
-	{	DX8VertexBufferClass *vb;
-		DX8IndexBufferClass *ib;
-		Int firstTile;	//global index of this chunk's first tile in m_shoreLineTilePositions
-		Int numTiles;
-	};
-	ShoreLineChunk *m_shoreLineChunks;
-	Int m_numShoreLineChunks;
-	void rebuildShoreLineStaticBuffers();	///<bake m_shoreLineTilePositions into the static chunks
-	void releaseShoreLineStaticBuffers();
-	void drawShoreLineRun(Int firstTile, Int numTiles);	///<draw a contiguous global tile range from the chunks
 	void initDestAlphaLUT();	///<initialize water depth LUT stored in m_destAlphaTexture
 	void renderShoreLines(CameraClass *pCamera);	///<re-render parts of terrain that need custom blending into water edge
 	void renderShoreLinesSorted(CameraClass *pCamera);	///<optimized version for game usage.

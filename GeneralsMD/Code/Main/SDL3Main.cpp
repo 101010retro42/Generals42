@@ -86,11 +86,11 @@ SDL_Window* TheSDL3Window = nullptr;
 // Vulkan surface/extensions plumbed back to the RHI Vulkan backend via DeviceConfig — the backend TU
 // can't call SDL. GetInstanceExtensions returns the VK_KHR_*surface extensions the swapchain needs;
 // CreateSurface builds a VkSurfaceKHR for the backend's VkInstance and returns it by value (0 = fail).
-extern "C" const char* const* GeneralsX_Vulkan_GetInstanceExtensions(uint32_t* count)
+extern "C" const char* const* Generals42_Vulkan_GetInstanceExtensions(uint32_t* count)
 {
 	return SDL_Vulkan_GetInstanceExtensions(count);
 }
-extern "C" uint64_t GeneralsX_Vulkan_CreateSurface(void* instance, void* window)
+extern "C" uint64_t Generals42_Vulkan_CreateSurface(void* instance, void* window)
 {
 	VkSurfaceKHR surface = VK_NULL_HANDLE;
 	if (!SDL_Vulkan_CreateSurface((SDL_Window*)window, (VkInstance)instance, nullptr, &surface)) {

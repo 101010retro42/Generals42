@@ -126,7 +126,9 @@ TextureBaseClass::~TextureBaseClass()
 	}
 	if (m_rhiTex)   // Retro42: the RHI owns the texture (no D3D8 object)
 	{
-		DX8Wrapper::Peek_RHI_Device()->Destroy(Rhi::TextureHandle{ m_rhiTex });
+		// Retro42: the device can already be gone at shutdown, when textures are torn down after it.
+		if (Rhi::IDevice* d = DX8Wrapper::Peek_RHI_Device())
+			d->Destroy(Rhi::TextureHandle{ m_rhiTex });
 		m_rhiTex = 0;
 	}
 	if (D3DTexture)
@@ -782,7 +784,7 @@ TextureClass::TextureClass
 		{
 			// Retro42: Use DXT-aware size. Get_Bytes_Per_Pixel returns 0 for
 			// compressed formats (no switch case for DXT1-5), so w*h*bpp would be 0 and UpdateTexture
-			// would upload nothing. Use block-based sizing matching GlesLevel0Size in textureloader.cpp.
+			// would upload nothing. Use block-based sizing matching Level0Size in textureloader.cpp.
 			size_t sz;
 			if (sd.Format >= WW3D_FORMAT_DXT1 && sd.Format <= WW3D_FORMAT_DXT5) {
 				unsigned blockBytes = (sd.Format == WW3D_FORMAT_DXT1) ? 8u : 16u;

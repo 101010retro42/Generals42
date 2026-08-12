@@ -1030,19 +1030,6 @@ void W3DProjectedShadowManager::drawOneDecalRHI(W3DProjectedShadow *shadow)
 	Int vertsPerRow = endX-startX+1;
 	Int vertsPerColumn = endY-startY+1;
 
-	// Retro42 diag (GENERALS42_UILOG=1): trace positional (robj-less) decal draws — the radius
-	// cursor investigation. Logs the world pos, the cell span after clamping to the terrain draw
-	// window, and whether this call bails.
-	{
-		static const Bool s_uilog = (getenv("GENERALS42_UILOG") != nullptr);
-		static Int s_throttle = 0;
-		if (s_uilog && robj == nullptr && (++s_throttle % 30) == 0)
-			fprintf(stderr, "[UILOG] decalRHI pos=(%.0f,%.0f) cells=(%d..%d,%d..%d) win=(%d..%d,%d..%d) verts=%dx%d diffuse=%08X\n",
-				objPos.X, objPos.Y, startX, endX, startY, endY,
-				m_drawStartX, m_drawEdgeX, m_drawStartY, m_drawEdgeY,
-				vertsPerRow, vertsPerColumn, shadow->m_diffuse);
-	}
-
 	if (vertsPerRow <= 1 || vertsPerColumn <= 1)
 		return;
 	Int numVerts = vertsPerRow * vertsPerColumn;
@@ -1135,22 +1122,6 @@ void W3DProjectedShadowManager::renderDecalsRHI()
 				if (shadow->m_robj && shadow->m_robj->Is_Really_Visible())
 					drawOneDecalRHI(shadow);
 			}
-		}
-	}
-
-	// Retro42 diag (GENERALS42_UILOG=1): dump the positional-decal list state — the defend-circle
-	// investigation (decal alive per InGameUI but not drawn while Alt held).
-	{
-		static const Bool s_uilog = (getenv("GENERALS42_UILOG") != nullptr);
-		static Int s_frameThrottle = 0;
-		if (s_uilog && (++s_frameThrottle % 60) == 0)
-		{
-			for (shadow = m_decalList; shadow; shadow = shadow->m_next)
-				if (shadow->m_robj == nullptr && shadow->m_decalSizeX > 100.0f)
-					fprintf(stderr, "[UILOG] decalList big pos=(%.0f,%.0f,%.0f) size=%.0f enabled=%d invis=%d opacity=%d diffuse=%08X\n",
-						shadow->m_x, shadow->m_y, shadow->m_z, shadow->m_decalSizeX,
-						(Int)shadow->m_isEnabled, (Int)shadow->m_isInvisibleEnabled,
-						(Int)shadow->m_opacity, shadow->m_diffuse);
 		}
 	}
 

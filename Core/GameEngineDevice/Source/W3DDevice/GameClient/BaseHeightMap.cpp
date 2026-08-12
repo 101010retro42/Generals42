@@ -230,7 +230,6 @@ BaseHeightMapRenderObjClass::~BaseHeightMapRenderObjClass()
 	delete [] m_shoreLineSortInfos;
 	m_shoreLineSortInfos = nullptr;
 
-	releaseShoreLineStaticBuffers();
 }
 
 //=============================================================================
@@ -258,8 +257,6 @@ BaseHeightMapRenderObjClass::BaseHeightMapRenderObjClass()
 	m_shoreLineTileSortMinCoordinate=0;
 	m_numVisibleShoreLineTiles=0;
 	m_shoreLineTilePositionsSize=0;
-	m_shoreLineChunks=nullptr;
-	m_numShoreLineChunks=0;
 	m_currentMinWaterOpacity = -1.0f;
 
 	m_vertexMaterialClass=nullptr;
@@ -1625,180 +1622,6 @@ void BaseHeightMapRenderObjClass::recordShoreLineSortInfos()
 	}
 }
 
-//=============================================================================
-// Retro42: persistent shoreline dest-alpha geometry (see BaseHeightMap.h).
-// The tile data in m_shoreLineTilePositions only changes inside updateShorelineTiles()
-// (map load / terrain deformation), so it is baked ONCE into chunked static VB/IBs there,
-// and renderShoreLinesSorted() draws index ranges from them instead of restreaming every
-// tile through the shared dynamic ring each frame (~30MB/frame on big water maps).
-// GENERALS42_SHORESTATIC=1 opts IN (default OFF — parked; see rebuildShoreLineStaticBuffers).
-//=============================================================================
-void BaseHeightMapRenderObjClass::releaseShoreLineStaticBuffers()
-{
-	for (Int i=0; i<m_numShoreLineChunks; i++)
-	{	REF_PTR_RELEASE(m_shoreLineChunks[i].vb);
-		REF_PTR_RELEASE(m_shoreLineChunks[i].ib);
-	}
-	delete [] m_shoreLineChunks;
-	m_shoreLineChunks=nullptr;
-	m_numShoreLineChunks=0;
-}
-
-void BaseHeightMapRenderObjClass::rebuildShoreLineStaticBuffers()
-{
-	releaseShoreLineStaticBuffers();
-
-	// PARKED (2026-07-25, opt-in via GENERALS42_SHORESTATIC=1): the static-chunk path renders a few
-	// scattered tiles with a FAILING LEQUAL depth tie that the streaming path (identical tile data,
-	// same window, same triangulation flip bits — verified by offline simulation of both cull paths
-	// on a dumped tile array) renders fine — hard opaque squares in translucent shallows (island
-	// maps, sand-vs-water). GENERALS42_SHORENODEPTH=1 removes the squares, proving the depth tie is
-	// what fails; root cause in the static draw's depth path not yet found. The original reason for
-	// this path (the ~30MB/frame snapshot-ring amplification of streamed shore tiles) is gone since
-	// the Session-B dynamic-geometry arena (streamed tiles now write once into the transient ring),
-	// so streaming is cheap again and retail-exact. Default to streaming.
-	static const Bool s_enabled = getenv("GENERALS42_SHORESTATIC") != nullptr;
-	if (!s_enabled || TheGlobalData->m_isWorldBuilder || !m_shoreLineTilePositions || m_numShoreLineTiles == 0 || !m_map)
-		return;
-
-	m_numShoreLineChunks = (m_numShoreLineTiles + SHORELINE_TILES_PER_CHUNK - 1) / SHORELINE_TILES_PER_CHUNK;
-	m_shoreLineChunks = NEW ShoreLineChunk[m_numShoreLineChunks];
-	memset(m_shoreLineChunks, 0, sizeof(ShoreLineChunk)*m_numShoreLineChunks);
-
-	for (Int c=0; c<m_numShoreLineChunks; c++)
-	{
-		ShoreLineChunk *chunk = &m_shoreLineChunks[c];
-		chunk->firstTile = c * SHORELINE_TILES_PER_CHUNK;
-		chunk->numTiles = m_numShoreLineTiles - chunk->firstTile;
-		if (chunk->numTiles > SHORELINE_TILES_PER_CHUNK)
-			chunk->numTiles = SHORELINE_TILES_PER_CHUNK;
-
-		// SAME vertex format as the streaming path (dynamic_fvf_type = XYZNDUV2, normals/diffuse
-		// zeroed). The ramp tiles depth-test LEQUAL at exactly the terrain's depth, and the vertex
-		// layout selects the ubershader variant: a leaner XYZ+UV1 layout compiled to a module whose
-		// position transform rounded differently (no invariant qualifier) -> dithered z-fight dropouts
-		// in the ramp -> dark "radiating" spots crawling through shallow water as the camera moves.
-		// Matching the streaming FVF reuses the module that has depth-matched the terrain for months.
-		chunk->vb = NEW_REF(DX8VertexBufferClass,(dynamic_fvf_type, chunk->numTiles*4, DX8VertexBufferClass::USAGE_DEFAULT));
-		chunk->ib = NEW_REF(DX8IndexBufferClass,((unsigned short)(chunk->numTiles*6), DX8IndexBufferClass::USAGE_DEFAULT));
-
-		DX8VertexBufferClass::WriteLockClass lockVB(chunk->vb, 0);
-		VertexFormatXYZNDUV2 *vb = (VertexFormatXYZNDUV2*)lockVB.Get_Vertex_Array();
-		DX8IndexBufferClass::WriteLockClass lockIB(chunk->ib, 0);
-		UnsignedShort *ib = lockIB.Get_Index_Array();
-		if (!vb || !ib)
-		{	releaseShoreLineStaticBuffers();	//fall back to the streaming path
-			return;
-		}
-
-		for (Int t=0; t<chunk->numTiles; t++)
-		{
-			const shoreLineTileInfo *shoreInfo = &m_shoreLineTilePositions[chunk->firstTile + t];
-			const Real *v = shoreInfo->verts;
-			const Real ts[4] = { shoreInfo->t0, shoreInfo->t1, shoreInfo->t2, shoreInfo->t3 };
-			for (Int c=0; c<4; c++)
-			{	vb[c].x=v[c*3+0]; vb[c].y=v[c*3+1]; vb[c].z=v[c*3+2];
-				vb[c].nx=0; vb[c].ny=0; vb[c].nz=0;
-				vb[c].diffuse=0;
-				vb[c].u1=ts[c]; vb[c].v1=0;
-				vb[c].u2=0; vb[c].v2=0;
-			}
-			vb += 4;
-
-			const Int base = t*4;	//chunk-local vertex index (fits U16: 16000*4 < 65535)
-			if (shoreInfo->m_flip)
-			{	ib[0]=base+1; ib[1]=base+3; ib[2]=base+0; ib[3]=base+1; ib[4]=base+2; ib[5]=base+3;
-			}
-			else
-			{	ib[0]=base+0; ib[1]=base+2; ib[2]=base+3; ib[3]=base+0; ib[4]=base+1; ib[5]=base+2;
-			}
-			ib += 6;
-		}
-
-		// DIAG (GENERALS42_SHORELOG=1): sanity-scan the freshly baked source data — any vert far outside
-		// the map, or a wild LUT coordinate, is bake-input garbage and gets logged with its tile index.
-		static const Bool s_log = getenv("GENERALS42_SHORELOG") != nullptr;
-		if (s_log)
-		{
-			const Real xyMax = (Real)(m_map->getXExtent() > m_map->getYExtent() ? m_map->getXExtent() : m_map->getYExtent()) * MAP_XY_FACTOR + 500.0f;
-			Int bad = 0;
-			for (Int t2=0; t2<chunk->numTiles; t2++)
-			{	const shoreLineTileInfo *si = &m_shoreLineTilePositions[chunk->firstTile + t2];
-				Bool ok = TRUE;
-				for (Int c=0; c<4; c++)
-				{	const Real vx=si->verts[c*3+0], vy=si->verts[c*3+1], vz=si->verts[c*3+2];
-					if (!(vx > -500.0f && vx < xyMax && vy > -500.0f && vy < xyMax && vz > -100.0f && vz < 5000.0f))
-						ok = FALSE;
-				}
-				const Real tt[4] = { si->t0, si->t1, si->t2, si->t3 };
-				for (Int c=0; c<4; c++) if (!(tt[c] > -100.0f && tt[c] < 100.0f)) ok = FALSE;
-				if (!ok && bad++ < 8)
-					fprintf(stderr, "[SHORELOG] BAKE BAD tile=%d xy=(%d,%d) v0=(%.1f,%.1f,%.1f) t=(%.2f,%.2f,%.2f,%.2f)\n",
-						chunk->firstTile + t2, (Int)(si->m_xy & 0xffff), (Int)(si->m_xy >> 16),
-						si->verts[0], si->verts[1], si->verts[2], tt[0], tt[1], tt[2], tt[3]);
-			}
-			fprintf(stderr, "[SHORELOG] BAKE chunk first=%d n=%d badTiles=%d\n", chunk->firstTile, chunk->numTiles, bad);
-			// Full dump of the tiles inside the bisect window (GENERALS42_SHOREMIN/SHOREMAX).
-			static const Int s_dmin = getenv("GENERALS42_SHOREMIN") ? atoi(getenv("GENERALS42_SHOREMIN")) : -1;
-			static const Int s_dmax = getenv("GENERALS42_SHOREMAX") ? atoi(getenv("GENERALS42_SHOREMAX")) : -1;
-			if (s_dmin >= 0 && s_dmax > s_dmin)
-			{	for (Int t3=0; t3<chunk->numTiles; t3++)
-				{	const Int g = chunk->firstTile + t3;
-					if (g < s_dmin || g >= s_dmax) continue;
-					const shoreLineTileInfo *si = &m_shoreLineTilePositions[t3 + chunk->firstTile];
-					fprintf(stderr, "[SHORELOG] DUMP tile=%d xy=(%d,%d) flip=%d "
-						"v0=(%.2f,%.2f,%.3f) v1=(%.2f,%.2f,%.3f) v2=(%.2f,%.2f,%.3f) v3=(%.2f,%.2f,%.3f) "
-						"t=(%.3f,%.3f,%.3f,%.3f)\n",
-						g, (Int)(si->m_xy & 0xffff), (Int)(si->m_xy >> 16),
-						(Int)si->m_flip,
-						si->verts[0], si->verts[1], si->verts[2], si->verts[3], si->verts[4], si->verts[5],
-						si->verts[6], si->verts[7], si->verts[8], si->verts[9], si->verts[10], si->verts[11],
-						si->t0, si->t1, si->t2, si->t3);
-				}
-			}
-		}
-	}
-}
-
-void BaseHeightMapRenderObjClass::drawShoreLineRun(Int firstTile, Int numTiles)
-{
-	// DIAG (GENERALS42_SHORETILE=1): one draw per tile instead of merged index ranges — isolates
-	// merged-run draw mechanics from per-tile bake content when hunting ramp artifacts.
-	// DIAG (GENERALS42_SHOREMIN/SHOREMAX=<n>): only draw global tile indices in [min,max) — bisect
-	// which tiles paint an artifact.
-	static const Bool s_perTile = getenv("GENERALS42_SHORETILE") != nullptr;
-	static const Bool s_log = getenv("GENERALS42_SHORELOG") != nullptr;
-	static const Int s_min = getenv("GENERALS42_SHOREMIN") ? atoi(getenv("GENERALS42_SHOREMIN")) : -1;
-	static const Int s_max = getenv("GENERALS42_SHOREMAX") ? atoi(getenv("GENERALS42_SHOREMAX")) : -1;
-	if (s_min >= 0 && firstTile < s_min)
-	{	Int cut = s_min - firstTile;
-		if (cut >= numTiles) return;
-		firstTile = s_min; numTiles -= cut;
-	}
-	if (s_max >= 0)
-	{	if (firstTile >= s_max) return;
-		if (firstTile + numTiles > s_max) numTiles = s_max - firstTile;
-	}
-	if (s_log)
-		fprintf(stderr, "[SHORELOG] run first=%d n=%d\n", firstTile, numTiles);
-	while (numTiles > 0)
-	{
-		ShoreLineChunk *chunk = &m_shoreLineChunks[firstTile / SHORELINE_TILES_PER_CHUNK];
-		const Int local = firstTile - chunk->firstTile;
-		Int n = chunk->numTiles - local;
-		if (n > numTiles)
-			n = numTiles;
-		if (s_perTile && n > 1)
-			n = 1;
-		DX8Wrapper::Set_Index_Buffer(chunk->ib, 0);
-		DX8Wrapper::Set_Vertex_Buffer(chunk->vb);
-		DX8Wrapper::Draw_Triangles(local*6, n*2, local*4, n*4);
-		m_numVisibleShoreLineTiles += n;
-		firstTile += n;
-		numTiles -= n;
-	}
-}
-
 void BaseHeightMapRenderObjClass::updateShorelineTile(Int i, Int j, Int border, WorldHeightMap *pMap)
 {
 	Int waterSide;
@@ -1948,7 +1771,6 @@ void BaseHeightMapRenderObjClass::updateShorelineTiles(Int minX, Int minY, Int m
 			}
 
 	recordShoreLineSortInfos();
-	rebuildShoreLineStaticBuffers();	//Retro42: bake the (now-final) tile set into static VB/IBs
 }
 
 /** Generate a lookup table for arbitrary angled impassable area viewing. */
@@ -2969,68 +2791,6 @@ void BaseHeightMapRenderObjClass::renderShoreLinesSorted(CameraClass *pCamera)
 	// Retro42 Vulkan: the ONLY pass allowed to write dest alpha (see BuildRhiState).
 	DX8Wrapper::Set_RHI_Alpha_Only_Write(true);
 	DX8Wrapper::Set_DX8_Texture_Stage_State(0,  D3DTSS_TEXCOORDINDEX, 0);
-
-	// Retro42: static-buffer path — the tile geometry is prebaked (rebuildShoreLineStaticBuffers),
-	// so emit merged index-range draws over the visible columns/rows instead of restreaming every
-	// tile through the shared dynamic ring (~30MB/frame on big water maps). Contiguous visible
-	// columns produce contiguous global tile ranges (tileStartIndex ordering), so the whole window
-	// typically collapses to a handful of draws (one per chunk + one per partially-clamped column).
-	if (m_shoreLineChunks)
-	{
-		Int runStart=-1, runEnd=-1;	//current contiguous global tile range [runStart, runEnd)
-		const Int major0 = m_shoreLineSortInfosXMajor ? drawStartX : drawStartY;
-		const Int major1 = m_shoreLineSortInfosXMajor ? drawEdgeX  : drawEdgeY;
-		const Int minor0 = m_shoreLineSortInfosXMajor ? drawStartY : drawStartX;
-		const Int minor1 = m_shoreLineSortInfosXMajor ? drawEdgeY  : drawEdgeX;
-
-		for (Int m=major0; m<major1; m++)
-		{
-			shoreLineTileSortInfo *sortInfo=&m_shoreLineSortInfos[m];
-			if (!sortInfo->numTiles)
-				continue;	//no tiles at this coordinate.
-
-			Int i0 = sortInfo->tileStartIndex;
-			Int i1 = sortInfo->tileStartIndex + sortInfo->numTiles;
-			if (minor0 > sortInfo->minTileCoordinate || minor1 <= sortInfo->maxTileCoordinate)
-			{	//partially visible: narrow to the visible sub-range (tiles are minor-axis sorted).
-				const shoreLineTileInfo *shoreInfo = m_shoreLineTilePositions + sortInfo->tileStartIndex;
-				const Int shift = m_shoreLineSortInfosXMajor ? 16 : 0;
-				const Int mask  = m_shoreLineSortInfosXMajor ? 0xffff : 0xffff;
-				Int k=0;
-				while (k < sortInfo->numTiles && (Int)((UnsignedInt)(shoreInfo[k].m_xy >> shift) & mask) < minor0)
-					k++;
-				i0 = sortInfo->tileStartIndex + k;
-				while (k < sortInfo->numTiles && (Int)((UnsignedInt)(shoreInfo[k].m_xy >> shift) & mask) < minor1)
-					k++;
-				i1 = sortInfo->tileStartIndex + k;
-				if (i1 <= i0)
-					continue;	//nothing visible at this coordinate.
-			}
-
-			if (i0 == runEnd)
-				runEnd = i1;	//extends the current run contiguously
-			else
-			{	if (runEnd > runStart && runStart >= 0)
-					drawShoreLineRun(runStart, runEnd-runStart);
-				runStart = i0; runEnd = i1;
-			}
-		}
-		if (runEnd > runStart && runStart >= 0)
-			drawShoreLineRun(runStart, runEnd-runStart);
-
-		{	static const Bool s_log = getenv("GENERALS42_SHORELOG") != nullptr;
-			if (s_log)
-				fprintf(stderr, "[SHORELOG] STATIC frame total=%d window x[%d,%d) y[%d,%d)\n",
-					m_numVisibleShoreLineTiles, drawStartX, drawEdgeX, drawStartY, drawEdgeY);
-		}
-
-		//Disable writes to destination alpha
-		DX8Wrapper::Set_DX8_Render_State(D3DRS_COLORWRITEENABLE,D3DCOLORWRITEENABLE_BLUE|D3DCOLORWRITEENABLE_GREEN|D3DCOLORWRITEENABLE_RED);
-		DX8Wrapper::Set_DX8_Render_State(D3DRS_ZBIAS, 0);
-		DX8Wrapper::Set_RHI_Alpha_Only_Write(false);
-		ShaderClass::Invalidate();
-		return;
-	}
 
 	Bool isDone=FALSE;
 	Int lastRenderedTile=0;

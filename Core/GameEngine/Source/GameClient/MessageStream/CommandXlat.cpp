@@ -2359,9 +2359,7 @@ GameMessage::Type CommandTranslator::handleDefaultMoveCommand( Drawable *draw, D
 		{
 			msgType = GameMessage::MSG_DO_INVALID_HINT;
 		}
-		// Retro42: only offer the waypoint hint when something selected can actually move —
-		// a building-only selection in waypoint mode used to show the add-waypoint cursor.
-		else if( TheInGameUI->isInWaypointMode() && anySelectedObjectCanMove() )
+		else if( TheInGameUI->isInWaypointMode() )
 		{
 			//Waypoint mode
 			msgType = GameMessage::MSG_ADD_WAYPOINT_HINT;
@@ -3499,14 +3497,14 @@ GameMessageDisposition CommandTranslator::translateGameMessage(const GameMessage
 
 		//-----------------------------------------------------------------------------------------
 		// Retro42 stances: cycle the whole selection Engage -> Hold -> Avoid. The rung is worked out
-		// here and sent as an ABSOLUTE value, so every peer applies the same one and -- the reason it
-		// is done client-side -- we can name the result on screen immediately, which is the only
-		// feedback there is until the cameo badges land. Every unit has all three rungs, so there is
-		// nothing to filter by unit class.
+		// here and sent as an ABSOLUTE value, so every peer applies the same one rather than each
+		// cycling from its own starting rung. The result shows up on the cameo badges
+		// (ControlBarStance.cpp). Every unit has all three rungs, so there is nothing to filter by
+		// unit class.
 		case GameMessage::MSG_META_CYCLE_UNIT_STANCE:
 		{
-			// GENERALS42_STANCELOG=1: trace what each press saw and decided. The hotkey is the only
-			// control until the cameo badges land, so "nothing happened" needs to be diagnosable.
+			// GENERALS42_STANCELOG=1: trace what each press saw and decided, so "nothing happened"
+			// stays diagnosable.
 			static const Bool s_stanceLog = (getenv("GENERALS42_STANCELOG") != nullptr);
 			if (s_stanceLog)
 				fprintf(stderr, "[STANCE] hotkey: enabled=%d selected=%d\n",
@@ -3538,12 +3536,6 @@ GameMessageDisposition CommandTranslator::translateGameMessage(const GameMessage
 
 					GameMessage *stanceMsg = TheMessageStream->appendMessage( GameMessage::MSG_SET_UNIT_STANCE );
 					stanceMsg->appendIntegerArgument( (Int)next );
-
-					// Placeholder readout for the play-test build. The real display is the three badges
-					// on the unit cameo (lit / greyed), which is also where the strings get localized.
-					UnicodeString msg;
-					msg.format( L"Stance: %hs", Stance::name( next ) );
-					TheInGameUI->messageNoFormat( msg );
 
 					if (s_stanceLog)
 						fprintf(stderr, "[STANCE] hotkey: %s -> %s\n",

@@ -888,10 +888,6 @@ void GameEngine::init()
 			}
 		}
 
-		// Retro42: the RHI backend doesn't yet load the shell map's full 3D
-		// asset pipeline (terrain/mesh/recolor), so always skip the shell map there. Also allow
-
-		//
 		if (TheMapCache && TheGlobalData->m_shellMapOn)
 		{
 			AsciiString lowerName = TheGlobalData->m_shellMapName;
@@ -1094,8 +1090,9 @@ void GameEngine::update()
 extern bool DX8Wrapper_IsWindowed;
 extern HWND ApplicationHWnd;
 
-// Retro42: aibench entry — launches a reproducible AI-vs-AI skirmish for benchmarking. Constructs
-// TheSkirmishGameInfo from a GENERALS42_AIMATCH spec and posts MSG_NEW_GAME(GAME_SKIRMISH),
+#ifdef SAGE_TEST_HOOKS
+// Retro42 test hook: launches a reproducible AI-vs-AI skirmish without going through the menus.
+// Constructs TheSkirmishGameInfo from a GENERALS42_AIMATCH spec and posts MSG_NEW_GAME(GAME_SKIRMISH),
 // mirroring the skirmish menu (SkirmishGameOptionsMenu.cpp init ~:1272, launch ~:432).
 // Spec: "map=<Maps/.../x.map>;seed=<n>[;speed=<logicFps>];ai1=<e|m|b>,<templateIdx>,<startPos>[,<color>];ai2=..."
 // Slot 0 = inert local observer; slots 1..N = the AIs. Faction/pos/color are EXPLICIT because the
@@ -1173,7 +1170,7 @@ static void startAiMatchFromEnv(const char* spec)
 	// faction instead — exercises the real-player render path (base, command bar, shroud) that the
 	// observer POV never touches, for reproducing player-only crashes headlessly.
 	GameSlot localSlot;
-	localSlot.setState(SLOT_PLAYER, UnicodeString(L"aibench"));
+	localSlot.setState(SLOT_PLAYER, UnicodeString(L"aimatch"));
 	const char* playableEnv = getenv("GENERALS42_AIMATCH_PLAYABLE");
 	if (playableEnv != nullptr)
 	{
@@ -1232,6 +1229,7 @@ static void startAiMatchFromEnv(const char* spec)
 	if (TheShell)
 		TheShell->hideShell();
 }
+#endif // SAGE_TEST_HOOKS
 
 /** -----------------------------------------------------------------------------------------------
  * The "main loop" of the game engine. It will not return until the game exits.
@@ -1242,6 +1240,9 @@ void GameEngine::execute()
 	DWORD startTime = timeGetTime() / 1000;
 #endif
 
+#ifdef SAGE_TEST_HOOKS
+	// Retro42: headless test hooks, compiled in only with -DSAGE_TEST_HOOKS=ON. Each one is driven
+	// by an environment variable and does nothing when that variable is unset.
 	// Retro42: optional auto-load of a save game straight into gameplay, skipping the menu — set
 	// GENERALS42_LOADSAVE=<leaf.sav> (a file in the user Save/ dir, e.g. 00000000.sav). Invaluable for
 	// testing in-match rendering (fog-of-war/shroud, etc.) that the shell map can't exercise. Fires once,
@@ -1263,14 +1264,16 @@ void GameEngine::execute()
 	// unlike GENERALS42_LOADSAVE which goes through the save-game path. Fires once, ~120 frames in.
 	const char* startMapEnv = getenv("GENERALS42_STARTMAP");
 	int         startMapCountdown = startMapEnv ? 120 : -1;
-	// GENERALS42_AIMATCH: headless AI-vs-AI skirmish for the aibench harness (see startAiMatchFromEnv
-	// above). Fires once, ~120 frames in, like STARTMAP.
+	// GENERALS42_AIMATCH: headless AI-vs-AI skirmish (see startAiMatchFromEnv above). Fires once,
+	// ~120 frames in, like STARTMAP.
 	const char* aiMatchEnv = getenv("GENERALS42_AIMATCH");
 	int         aiMatchCountdown = aiMatchEnv ? 120 : -1;
+#endif // SAGE_TEST_HOOKS
 
 	// pretty basic for now
 	while( !m_quitting )
 	{
+#ifdef SAGE_TEST_HOOKS
 		// Retro42: trigger the one-shot save-game auto-load once the engine has spun up. Wrapped in a
 		// try/catch so a bad/incompatible save fails gracefully (back to the shell) instead of escaping
 		// to main() and killing the process.
@@ -1322,7 +1325,7 @@ void GameEngine::execute()
 			}
 		}
 
-		// Retro42: one-shot AI-vs-AI skirmish start for aibench (see startAiMatchFromEnv above).
+		// Retro42: one-shot AI-vs-AI skirmish start (see startAiMatchFromEnv above).
 		// Only count down while the SHELL game is actually running (map loaded, logic ticking) —
 		// firing during the initial shell-map load races the loader and can deadlock the engine.
 		if (aiMatchCountdown > 0 && TheGameLogic && TheGameLogic->isInShellGame() && TheGameLogic->getFrame() > 30
@@ -1338,7 +1341,7 @@ void GameEngine::execute()
 			}
 		}
 
-		// Retro42: aibench end-of-match detection — once the AIMATCH game concludes, emit one
+		// Retro42: AI-match end detection — once the AIMATCH game concludes, emit one
 		// machine-readable result line (winner + per-AI ScoreKeeper aggregates) and quit.
 		if (aiMatchEnv != nullptr && TheGameLogic && TheGameLogic->isInGame() &&
 				TheVictoryConditions != nullptr && TheVictoryConditions->getEndFrame() != 0)
@@ -1418,6 +1421,7 @@ void GameEngine::execute()
 				fprintf(stderr, "GENERALS42_RESTART_AT: exception during restart\n");
 			}
 		}
+#endif // SAGE_TEST_HOOKS
 
 
 		//if (TheGlobalData->m_vTune)

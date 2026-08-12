@@ -1714,9 +1714,8 @@ bool TextureLoadTaskClass::Begin_Uncompressed_Load()
 
 
 // Retro42: byte size + row pitch of mip level 0 for the CPU staging
-// buffer. Handles DXT block sizing; otherwise width*bpp. (The Gles prefix in the
-// name is left over from the retired GLES backend.)
-static unsigned GlesLevel0Size(WW3DFormat fmt, unsigned w, unsigned h, unsigned& pitch)
+// buffer. Handles DXT block sizing; otherwise width*bpp.
+static unsigned Level0Size(WW3DFormat fmt, unsigned w, unsigned h, unsigned& pitch)
 {
 	if (fmt >= WW3D_FORMAT_DXT1 && fmt <= WW3D_FORMAT_DXT5) {
 		unsigned blockBytes = (fmt == WW3D_FORMAT_DXT1) ? 8u : 16u;
@@ -1740,7 +1739,7 @@ void TextureLoadTaskClass::Lock_Surfaces()
 		for (unsigned i = 0; i < MipLevelCount; ++i)
 		{
 			unsigned pitch = 0;
-			unsigned size = GlesLevel0Size(Format, w ? w : 1, h ? h : 1, pitch);
+			unsigned size = Level0Size(Format, w ? w : 1, h ? h : 1, pitch);
 			LockedSurfacePtr[i]   = W3DNEWARRAY unsigned char[size];
 			LockedSurfacePitch[i] = pitch;
 			memset(LockedSurfacePtr[i], 0, size);
@@ -1777,7 +1776,7 @@ void TextureLoadTaskClass::Unlock_Surfaces()
 				for (unsigned i = 0; i < MipLevelCount && LockedSurfacePtr[i]; ++i)
 				{
 					unsigned pitch = 0;
-					unsigned size = GlesLevel0Size(Format, w ? w : 1, h ? h : 1, pitch);
+					unsigned size = Level0Size(Format, w ? w : 1, h ? h : 1, pitch);
 					rhiDev->UpdateTexture(Rhi::TextureHandle{ rhiTex }, i, LockedSurfacePtr[i], size);
 					w >>= 1; h >>= 1;
 				}

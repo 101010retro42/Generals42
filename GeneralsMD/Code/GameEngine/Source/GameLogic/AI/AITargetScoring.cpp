@@ -1,5 +1,5 @@
 /*
-**  Smart target picking, Step 1: the static per-template profile table + CSV dump.
+**  Smart target picking: the static per-template profile table + CSV dump, and the scorer built on it.
 **  Part of Generals42, a GPL source port of Command & Conquer: Generals — Zero Hour.
 **  Copyright 2026 Retro42
 **
@@ -695,7 +695,7 @@ void AITargetScoring::maybeDumpAtStartup()
 }
 
 // ---------------------------------------------------------------------------------------------------
-// STEP 2 — the scorer.
+// The scorer.
 //
 // Shape and currency follow Warzone 2100 (the spine: all-ranged C&C-lineage engine with armor tables),
 // which is also the algebra ZH retail already uses -- AI::findClosestEnemy computes
@@ -1163,7 +1163,7 @@ Int AITargetScoring::scoreTarget( const AITargetScanContext& ctx, Object* cand, 
 }
 
 // ---------------------------------------------------------------------------------------------------
-// PHASE C — the committed-damage ledger (GENERALS42_TGTLEDGER=0 disables, scorer otherwise unchanged).
+// The committed-damage ledger (GENERALS42_TGTLEDGER=0 disables, scorer otherwise unchanged).
 // ---------------------------------------------------------------------------------------------------
 
 struct TgtClaim
@@ -1278,4 +1278,14 @@ void AITargetScoring::tickLedger()
 		else
 			++it;
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void AITargetScoring::clearLedger()
+{
+	// Retro42 @bugfix: without this, a second match in the same process started with the previous
+	// match's claims still live — expiry frames are absolute and the frame counter restarts, and
+	// object IDs are re-issued from the low range, so fresh units inherited stale committed damage
+	// (score penalties and crush-claim vetoes against the wrong targets).
+	s_ledger.clear();
 }

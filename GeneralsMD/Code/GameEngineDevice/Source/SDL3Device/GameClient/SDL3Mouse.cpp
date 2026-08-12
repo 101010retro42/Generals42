@@ -503,7 +503,7 @@ void SDL3Mouse::setCursor(MouseCursor cursor)
 	// DIAG (GENERALS42_CURSORLOG=1): who asks for which cursor, and how often per frame. The
 	// return address names the writer -- resolve it with addr2line against the binary.
 	{
-		static const bool s_log = getenv("GENERALS42_CURSORLOG") != nullptr;
+		static const bool s_log = [] { const char* v = getenv("GENERALS42_CURSORLOG"); return v && atoi(v) != 0; }();
 		if (s_log)
 		{
 			static Int s_frame = -1;
@@ -536,6 +536,31 @@ void SDL3Mouse::applyCursor(void)
 		return;	//stop messing with mouse cursor if we don't have focus.
 
 	const MouseCursor cursor = m_currentCursor;
+
+	// Retro42 @bugfix: recompute the direction frame for oriented cursors (screen-edge scroll
+	// arrows) before the change test below. The once-per-frame reconcile rework dropped the
+	// upstream setCursorDirection call, so m_directionFrame stayed 0 forever and the scroll
+	// cursor always pointed one way. Same math as upstream: frame 0 points right, clockwise.
+	if (cursor >= 0 && cursor < NUM_MOUSE_CURSORS
+			&& m_cursorInfo[cursor].numDirections > 1 && TheInGameUI && TheInGameUI->isScrolling())
+	{
+		Coord2D offset = TheInGameUI->getScrollAmount();
+		if (offset.x || offset.y)
+		{
+			offset.normalize();
+			Real theta = atan2(offset.y, offset.x);
+			theta = fmod(theta + M_PI*2, M_PI*2);
+			const Int numDirections = m_cursorInfo[cursor].numDirections;
+			m_directionFrame = (Int)(theta / (2.0f*M_PI / (Real)numDirections) + 0.5f);
+			if (m_directionFrame >= numDirections)
+				m_directionFrame = 0;
+		}
+		else
+			m_directionFrame = 0;
+	}
+	else
+		m_directionFrame = 0;
+
 	const Bool wantDefault = (cursor == NONE || !m_visible);
 
 	if (cursor == m_appliedCursor && m_directionFrame == m_appliedDirection
@@ -571,7 +596,7 @@ void SDL3Mouse::applyCursor(void)
 	}
 
 	{
-		static const bool s_log = getenv("GENERALS42_CURSORLOG") != nullptr;
+		static const bool s_log = [] { const char* v = getenv("GENERALS42_CURSORLOG"); return v && atoi(v) != 0; }();
 		if (s_log)
 			fprintf(stderr, "[CURSORLOG] f=%d APPLY cursor=%d (was %d)\n",
 			        s_mouseDrawTick, (int)cursor, (int)m_appliedCursor);
@@ -786,7 +811,7 @@ void SDL3Mouse::translateButtonEvent(const SDL_MouseButtonEvent& event, MouseIO 
 
 	// Retro42 diagnostic (GENERALS42_UILOG=1): trace synthetic/real button events
 	{
-		static const bool s_uilog = getenv("GENERALS42_UILOG") != nullptr;
+		static const bool s_uilog = [] { const char* v = getenv("GENERALS42_UILOG"); return v && atoi(v) != 0; }();
 		if (s_uilog)
 			fprintf(stderr, "UILOG: SDL3Mouse button=%d %s pos=(%d,%d)\n",
 				event.button, event.down ? "DOWN" : "UP", (Int)event.x, (Int)event.y);

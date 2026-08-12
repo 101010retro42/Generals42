@@ -4895,10 +4895,10 @@ DEBUG_LOG(("GNMT frame %d: %s %08lx (con %s %08lx) uses range %f, flags %08lx, %
 	// THIS is the scan the vision x GuardOuterModifier radius actually limits -- hunt, attack-area and
 	// squad attack all search at 9999 and are not constrained by it at all. So the census has to
 	// record not just "a mood scan happened" but how much a wider radius WOULD have added, otherwise
-	// candidate A is being argued from arithmetic instead of from the game.
+	// widening the radius is being argued from arithmetic instead of from the game.
 	//
 	// band  = enemies this unit could attack between its current radius and its PRIMARY weapon range
-	//         (the exact set candidate A would newly make visible)
+	//         (the exact set a widened radius would newly make visible)
 	// bLOS  = how many of those are also line-of-sight clear -- terrain may already eat the band that
 	//         the vision arithmetic promises
 	if (SmartAI::acqLogEnabled() && calledByAI)

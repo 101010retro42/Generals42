@@ -237,8 +237,8 @@ set(WW3D2_SRC
     rhi/rhi.h
     rhi/rhi_internal.h
     rhi/rhi.cpp
-    # Backend-neutral fixed-function -> GLSL generator (GLES + Vulkan dialects). Frozen scope;
-    # guarded by the golden test (scripts/tests/ffshader_golden.sh).
+    # Fixed-function desc -> shader mapping (shared by the Vulkan backend and the golden test).
+    # Guarded by the golden test (scripts/tests/ffshader_golden.sh).
     rhi/common/ffshader_gen.h
     rhi/common/ffshader_gen.cpp
     # Retro42 RHI native Vulkan backend. Body guarded by SAGE_HAS_VULKAN, so this
@@ -315,5 +315,5 @@ target_include_directories(corei_ww3d2 INTERFACE ${CMAKE_CURRENT_BINARY_DIR}/spv
 
 # (The shaderc runtime-compile dependency — find_library on libshaderc_shared with a hardcoded
 # Fedora fallback path, the vendored headers under rhi/vulkan/shaderc/, and SAGE_HAS_SHADERC —
-# was removed in step 6 of the SPIR-V precompile port: every shader is embedded at build time.
+# was removed when shaders moved to precompiled SPIR-V: every shader is embedded at build time.
 # The developer-side compiler headers live on in tools/include/ for tools/glsl2spv.c.)

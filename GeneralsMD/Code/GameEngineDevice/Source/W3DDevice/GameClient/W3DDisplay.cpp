@@ -3424,12 +3424,6 @@ static void CreateBMPFile(LPTSTR pszFile, char *image, Int width, Int height)
 	// Free memory.
 	LocalFree( (HLOCAL) pbmi);
 }
-#else
-// Linux stub: Screenshot not implemented (would require SDL3 surface capture)
-static void CreateBMPFile(const char* pszFile, char *image, Int width, Int height)
-{
-	// TODO (Phase 3): Implement SDL3-based screenshot capture
-}
 #endif
 // Retro42 @feature 09/08/2026 Screenshots go to the user's PICTURES folder, in a GeneralsZH
 // subfolder -- retail wrote them into the user DATA folder next to the replays, which nothing
@@ -3507,7 +3501,8 @@ static AsciiString getScreenShotDir()
 	return s_dir;
 }
 
-// Retail's naming scheme, kept byte for byte: sshotNNN.bmp, first free number wins.
+// Retail's naming pattern, kept as-is: sshotNNN, first free number wins. The extension follows the
+// encoder actually used -- .bmp on Windows, .png everywhere else.
 static void pickScreenShotPath(char* leafname, Int leafSize, char* pathname, Int pathSize)
 {
 	static int frame_number = 1;
@@ -3672,8 +3667,8 @@ Bool W3DDisplay::isScreenShotPending(void)
 }
 #else
 // Retro42 @feature 09/08/2026 Screenshot key (F12) on Linux. There is no D3D back buffer to
-// lock here, but the Vulkan RHI already knows how to read the swapchain back and write a BMP
-// (the F9 live-capture probe) -- so this arms that, with an sshotNNN.bmp destination.
+// lock here, but the Vulkan RHI already knows how to read the swapchain back and write an image
+// file (the F9 live-capture probe) -- so this arms that, with an sshotNNN.png destination.
 //
 // The capture lands at the END of a later frame, which is why the "captured" message is NOT
 // posted here: it would be drawn into the very image being taken. g_rhiLiveCaptureDone tells us
@@ -3723,17 +3718,6 @@ void W3DDisplay::takeScreenShot(ScreenshotFormat format, Int jpegQuality)
 		s_oldestArmedAtMsec = timeGetTime();
 	}
 	++s_pendingCount;
-
-	// self-test for the timeout above (GENERALS42_SHOTFAIL_TEST=1): swallow the FIRST shot -- arm
-	// the bookkeeping but never tell the RHI, which is what a missed armed frame looks like from
-	// here. Only the first, so the next press proves the key was released rather than stuck.
-	static const Bool s_failTest = getenv("GENERALS42_SHOTFAIL_TEST") != nullptr;
-	static Bool s_failTestUsed = FALSE;
-	if (s_failTest && !s_failTestUsed)
-	{
-		s_failTestUsed = TRUE;
-		return;
-	}
 
 	g_rhiLiveCapture = 1;
 }

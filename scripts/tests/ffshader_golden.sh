@@ -1,4 +1,12 @@
 #!/bin/bash
+# Golden test for the fixed-function shader mapping.
+# Part of Generals42, a GPL source port of Command & Conquer: Generals — Zero Hour.
+# Copyright 2026 Retro42
+#
+# This program is free software: you can redistribute it and/or modify it under the terms of
+# the GNU General Public License as published by the Free Software Foundation, either
+# version 3 of the License, or (at your option) any later version. It is distributed WITHOUT
+# ANY WARRANTY; see <http://www.gnu.org/licenses/> for the full license text.
 # Golden test for the fixed-function shader mapping (rhi/common/ffshader_gen.cpp).
 #
 # Compiles the standalone dump tool, runs it with a scrubbed environment (the generator reads
@@ -21,10 +29,7 @@ trap 'rm -rf "$OUTDIR"' EXIT
 
 g++ -std=c++17 -O0 -o "$BIN" "$COMMON/ffshader_dump.cpp"
 
-# Scrub every env the generator reads so the output is deterministic.
-OUT="$(env -u GENERALS42_NOWATERTINT -u GENERALS42_WATERTINT_K -u GENERALS42_WATERTINT_MAX \
-           -u GENERALS42_WATERDEPTHVIZ -u GENERALS42_SHOWTEX -u GENERALS42_SHOWDIFFUSE -u GENERALS42_SHOWUV \
-           "$BIN")"
+OUT="$("$BIN")"
 
 if [ "${1:-}" = "--regen" ]; then
   printf '%s\n' "$OUT" > "$GOLDEN"

@@ -1,4 +1,12 @@
 #!/bin/bash
+# Recompile the rhi/shaders GLSL sources into the checked-in SPIR-V artifacts.
+# Part of Generals42, a GPL source port of Command & Conquer: Generals — Zero Hour.
+# Copyright 2026 Retro42
+#
+# This program is free software: you can redistribute it and/or modify it under the terms of
+# the GNU General Public License as published by the Free Software Foundation, either
+# version 3 of the License, or (at your option) any later version. It is distributed WITHOUT
+# ANY WARRANTY; see <http://www.gnu.org/licenses/> for the full license text.
 # compile_shaders.sh — GLSL -> SPIR-V for the checked-in shader artifacts.
 #
 # Developer-only tool: the ordinary build never runs this.

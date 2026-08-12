@@ -37,6 +37,13 @@ option(SAGE_USE_VULKAN "Use native Vulkan RHI backend (the only renderer)" ON)
 # that is loaded via DYLD_INSERT_LIBRARIES (macOS) / LD_PRELOAD (Linux) at runtime.
 option(RTS_BUILD_OPTION_SAGE_PATCH "Build SagePatch QoL extras (macOS/Linux, requires SDL3)" ON)
 
+# Retro42: in-engine test hooks. These are env-var driven blocks that DRIVE the simulation for
+# automated testing: spawning unit groups and issuing orders mid-game, injecting synthetic mouse
+# and keyboard events, starting an AI-vs-AI match without touching the menus, saving/restarting on
+# a chosen frame. They are development tooling, not player features, so a release build leaves them
+# out entirely. OFF by default; turn it ON for a development build.
+option(SAGE_TEST_HOOKS "Compile the headless test hooks (scenario spawning, input injection, AI-match driver)" OFF)
+
 if(NOT RTS_BUILD_ZEROHOUR AND NOT RTS_BUILD_GENERALS)
     set(RTS_BUILD_ZEROHOUR TRUE)
     message("You must select one project to build, building Zero Hour by default.")
@@ -56,6 +63,7 @@ add_feature_info(SDL3Windowing SAGE_USE_SDL3 "Using SDL3 for windowing (Linux)")
 add_feature_info(OpenALAudio SAGE_USE_OPENAL "Using OpenAL for audio (Linux)")
 add_feature_info(UpdateCheck SAGE_UPDATE_CHECK "In-game update check via GitHub Releases API")
 add_feature_info(SagePatch RTS_BUILD_OPTION_SAGE_PATCH "Build SagePatch QoL extras (macOS)")
+add_feature_info(TestHooks SAGE_TEST_HOOKS "Compile the headless test hooks")
 
 set(RTS_BUILD_OUTPUT_SUFFIX "" CACHE STRING "Suffix appended to output names of installable targets")
 
@@ -145,6 +153,12 @@ endif()
 if(SAGE_USE_GLM)
     target_compile_definitions(core_config INTERFACE SAGE_USE_GLM)
     message(STATUS "GLM math library enabled (DirectX 8 replacement)")
+endif()
+
+# Retro42: headless test hooks (see the option above).
+if(SAGE_TEST_HOOKS)
+    target_compile_definitions(core_config INTERFACE SAGE_TEST_HOOKS)
+    message(STATUS "Headless test hooks enabled (SAGE_TEST_HOOKS)")
 endif()
 
 if(RTS_BUILD_OPTION_DEEP_CRC)

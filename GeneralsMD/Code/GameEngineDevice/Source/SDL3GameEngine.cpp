@@ -254,8 +254,8 @@ void SDL3GameEngine::setIsActive(Bool isActive)
 	m_IsActive = isActive;
 }
 
-// RHI presented-frame mirror (written by the Vulkan backend at present time); the click
-// injector below uses it so GENERALS42_CLICK frame numbers match GENERALS42_CAPTURE's clock.
+// RHI presented-frame mirror (written by the Vulkan backend at present time). Frame-numbered
+// features read it so their frame numbers match GENERALS42_CAPTURE's clock.
 volatile long long g_rhiPresentedFrames = 0;
 
 /**
@@ -270,7 +270,10 @@ void SDL3GameEngine::pollSDL3Events(void)
 
 	updateTextInputState();
 
-	// Retro42 diagnostic (GENERALS42_CLICK="frame:x,y[;frame:x,y...]"): inject synthetic left
+	// Retro42: headless test hooks, compiled in only with -DSAGE_TEST_HOOKS=ON. Both blocks below
+	// are driven by an environment variable and do nothing when that variable is unset.
+#ifdef SAGE_TEST_HOOKS
+	// Retro42 test hook (GENERALS42_CLICK="frame:x,y[;frame:x,y...]"): inject synthetic left
 	// clicks through the real SDL path — headless UI testing (menus can't be reached without a
 	// pointer in offscreen captures). Frame numbers are RHI PRESENTED frames, the same clock
 	// GENERALS42_CAPTURE uses. Motion at N (hover), down at N+2, up at N+4.
@@ -355,7 +358,7 @@ void SDL3GameEngine::pollSDL3Events(void)
 		}
 	}
 
-	// Retro42 diagnostic (GENERALS42_KEY="frame:key[:d|u][;...]"): inject synthetic key events
+	// Retro42 test hook (GENERALS42_KEY="frame:key[:d|u][;...]"): inject synthetic key events
 	// through the real SDL path — pairs with GENERALS42_CLICK for headless UI testing that needs
 	// hotkeys or held modifiers (e.g. guard 'g', Alt for the patrol gesture). Same RHI-presented
 	// frame clock as CLICK. Without :d/:u the key taps (down@f, up@f+2); :d holds it down, :u
@@ -410,6 +413,7 @@ void SDL3GameEngine::pollSDL3Events(void)
 			strncpy(s_buf, s_keys, sizeof(s_buf) - 1);
 		}
 	}
+#endif // SAGE_TEST_HOOKS
 
 	SDL_Event event;
 	while (SDL_PollEvent(&event)) {
@@ -457,14 +461,15 @@ void SDL3GameEngine::pollSDL3Events(void)
 			case SDL_EVENT_KEY_DOWN:
 			case SDL_EVENT_KEY_UP:
 				// Retro42 diagnostic hotkeys, active only with GENERALS42_DBG_HOTKEYS=1 so a normal
-				// player can never trip them:
+				// player can never trip them (any other value, including 0, leaves them off):
 				//   F9  = live frame dump (RHI writes livecap_<frame>.bmp to the game dir and, with
 				//         GENERALS42_DRAWDUMP=1, logs that frame's draw fingerprints — for catching
 				//         transient corruption the moment the user sees it).
 				//   F10 = cycle hiding a render-object class (0=off, 1=terrain chunks, 2=trees,
 				//         3=props) — live attribution of transient draw corruption.
 				{
-					static const bool s_dbgHotkeys = getenv("GENERALS42_DBG_HOTKEYS") != nullptr;
+					static const char* s_dbgHotkeysEnv = getenv("GENERALS42_DBG_HOTKEYS");
+					static const bool s_dbgHotkeys = (s_dbgHotkeysEnv != nullptr) && (atoi(s_dbgHotkeysEnv) != 0);
 					if (s_dbgHotkeys && event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) {
 						if (event.key.key == SDLK_F9) {
 							extern volatile int g_rhiLiveCapture;
@@ -650,7 +655,7 @@ void SDL3GameEngine::handleMouseWheelEvent(const SDL_MouseWheelEvent& event)
  */
 // Retro42: implemented in the WW3D2 layer (dx8wrapper.cpp). Resizes the RHI device's framebuffer
 // to the new window size.
-extern "C" void GeneralsX_RHI_OnResize(int w, int h);
+extern "C" void Generals42_RHI_OnResize(int w, int h);
 
 void SDL3GameEngine::handleWindowEvent(const SDL_WindowEvent& event)
 {
@@ -660,7 +665,7 @@ void SDL3GameEngine::handleWindowEvent(const SDL_WindowEvent& event)
 		extern SDL_Window* TheSDL3Window;
 		int pw = 0, ph = 0;
 		if (TheSDL3Window) SDL_GetWindowSizeInPixels(TheSDL3Window, &pw, &ph);
-		if (pw > 0 && ph > 0) GeneralsX_RHI_OnResize(pw, ph);
+		if (pw > 0 && ph > 0) Generals42_RHI_OnResize(pw, ph);
 	}
 }
 

@@ -91,3 +91,4 @@ flatpak/*.flatpak
 logs_*.zip
 *.log
 tools/glsl2spv
+/harness/

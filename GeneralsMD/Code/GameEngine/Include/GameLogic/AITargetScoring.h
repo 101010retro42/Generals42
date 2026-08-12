@@ -160,7 +160,7 @@ public:
 
 	/**
 		Called at game start. If GENERALS42_TGTTABLE is set, builds the table and writes the CSVs, then
-		returns. Does nothing otherwise. This is the ONLY hook into the engine in Step 1.
+		returns. Does nothing otherwise -- the profile table itself has no other hook into the engine.
 
 		GENERALS42_TGTTABLE=dump          -> profiles CSV only
 		GENERALS42_TGTTABLE=<substring>   -> profiles CSV + a matchup matrix for every attacker template
@@ -234,7 +234,7 @@ public:
 	static Object* findAllyEngagement( Object* self );
 
 	// ---------------------------------------------------------------------------------------------
-	// PHASE C -- the committed-damage ledger.
+	// The committed-damage ledger.
 	//
 	// Retail ZH has NO attacker/claimant bookkeeping of any kind, which is why twenty tanks happily
 	// dump a full volley into one Ranger. No engine in the survey solved this either: SupCom shipped
@@ -280,6 +280,11 @@ public:
 
 	/// Drop expired claims. Cheap; call once per logic frame.
 	static void tickLedger();
+
+	/// Drop ALL claims. Called from GameLogic::reset() — claims store absolute expiry frames
+	/// and object IDs, and both restart with the next game, so a match must start with an
+	/// empty ledger or early units inherit the previous match's committed damage.
+	static void clearLedger();
 
 private:
 

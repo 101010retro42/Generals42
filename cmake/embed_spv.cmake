@@ -1,3 +1,12 @@
+# Turn the checked-in SPIR-V artifacts into an embeddable C header at configure time.
+# Part of Generals42, a GPL source port of Command & Conquer: Generals — Zero Hour.
+# Copyright 2026 Retro42
+#
+# This program is free software: you can redistribute it and/or modify it under the terms of
+# the GNU General Public License as published by the Free Software Foundation, either
+# version 3 of the License, or (at your option) any later version. It is distributed WITHOUT
+# ANY WARRANTY; see <http://www.gnu.org/licenses/> for the full license text.
+
 # embed_spv.cmake — turn the checked-in SPIR-V artifacts into a C++ header of uint32_t arrays.
 #
 # Runs at CONFIGURE time: the .spv files are committed, so the
@@ -12,7 +21,8 @@
 # and every host here is LE) — each 4-byte group is reversed into a uint32_t literal.
 
 function(embed_spv SPV_DIR OUT_HEADER)
-    file(GLOB _spvs "${SPV_DIR}/*.spv")
+    # CONFIGURE_DEPENDS so that ADDING a .spv (not just touching an existing one) re-runs configure.
+    file(GLOB _spvs CONFIGURE_DEPENDS "${SPV_DIR}/*.spv")
     if(NOT _spvs)
         message(FATAL_ERROR "embed_spv: no .spv artifacts in ${SPV_DIR} — run tools/compile_shaders.sh")
     endif()

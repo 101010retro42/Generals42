@@ -2424,9 +2424,9 @@ GameWindow *GameWindowManager::gogoGadgetComboBox( GameWindow *parent,
 	winInstData.init();
 
 	// size of button
-	// Retro42: 21px was authored for 800x600; at higher resolutions the combo height
-	// scales with the layout but this stayed fixed, squashing the arrow image into a
-	// narrow strip. Scale it with the same x-ratio the .wnd layout scaling uses.
+	// Retro42: 21px was authored for 800x600; at higher resolutions the combo box grows with the
+	// layout but this button width stayed fixed, so the arrow image was squeezed into a narrow
+	// strip. Scale the width with the same x-ratio the .wnd layout scaling uses.
 	buttonWidth = 21;
 	buttonHeight = 22;
 	if( TheDisplay && TheDisplay->getWidth() > 800 )

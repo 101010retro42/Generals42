@@ -89,6 +89,11 @@ static const SkinnedModelVBs& Get_Skinned_Model_VBs(MeshModelClass* mmc)
 	const int n = mmc->Get_Vertex_Count();
 	const Vector3*  pos     = mmc->Get_Vertex_Array();
 	const Vector3*  norm    = mmc->Get_Vertex_Normal_Array();
+	// Retro42: the CPU path has the same limits — no position/normal arrays or a vertex count
+	// beyond a 16-bit VB means this model cannot take the GPU path; cache an empty entry so the
+	// caller's null restVB check sends it to the CPU deform every frame without re-trying this.
+	if (pos == nullptr || norm == nullptr || n <= 0 || n > 65535)
+		return _SkinVBCache.emplace(mmc, b).first->second;
 	const Vector2*  uv0     = mmc->Get_UV_Array_By_Index(0);
 	const Vector2*  uv1     = mmc->Get_UV_Array_By_Index(1);
 	const unsigned* diffuse = mmc->Get_Color_Array(0, false);
@@ -115,6 +120,30 @@ static const SkinnedModelVBs& Get_Skinned_Model_VBs(MeshModelClass* mmc)
 	b.boneVB = DX8Wrapper::Peek_RHI_Device()->CreateBuffer(bd).id;
 
 	return _SkinVBCache.emplace(mmc, b).first->second;
+}
+
+// Retro42 @bugfix: entries must die with their model. The cache key is the MeshModelClass
+// pointer; models are freed on map change, and a new model landing on a recycled address
+// would inherit the old model's rest and bone buffers — wrong geometry, or an out-of-range
+// vertex fetch. Called from Unregister_Mesh_Type (per model) and Shutdown (everything).
+static void Release_Skinned_Model_VBs(MeshModelClass* mmc)
+{
+	auto it = _SkinVBCache.find(mmc);
+	if (it == _SkinVBCache.end()) return;
+	REF_PTR_RELEASE(it->second.restVB);
+	if (it->second.boneVB && DX8Wrapper::Peek_RHI_Device())
+		DX8Wrapper::Peek_RHI_Device()->Destroy(Rhi::BufferHandle{ it->second.boneVB });
+	_SkinVBCache.erase(it);
+}
+
+static void Release_All_Skinned_Model_VBs()
+{
+	for (auto& e : _SkinVBCache) {
+		REF_PTR_RELEASE(e.second.restVB);
+		if (e.second.boneVB && DX8Wrapper::Peek_RHI_Device())
+			DX8Wrapper::Peek_RHI_Device()->Destroy(Rhi::BufferHandle{ e.second.boneVB });
+	}
+	_SkinVBCache.clear();
 }
 
 // Bone palette: column-major mat4 per pivot so GLSL `uBone * v` == W3D Matrix3D::Transform(v)
@@ -1368,8 +1397,8 @@ void DX8SkinFVFCategoryContainer::Render()
 	AnythingToRender=false;
 
 	// Retro42: GPU vertex skinning (instanced), default ON. GENERALS42_GPUSKIN=0 reverts to the CPU
-	// skinning retail path below; any nonzero value (default 2) selects the instanced GPU path.
-	static const int s_gpuSkin = getenv("GENERALS42_GPUSKIN") ? atoi(getenv("GENERALS42_GPUSKIN")) : 2;
+	// skinning retail path below; any nonzero value selects the instanced GPU path.
+	static const int s_gpuSkin = getenv("GENERALS42_GPUSKIN") ? atoi(getenv("GENERALS42_GPUSKIN")) : 1;
 	if (s_gpuSkin && !sorting) { Render_GPU_Skinned(); return; }
 
 	DX8Wrapper::Set_Vertex_Buffer(nullptr);	// Free up the reference to the current vertex buffer
@@ -1846,7 +1875,7 @@ void DX8TextureCategoryClass::Render()
 
 	// Retro42: INSTANCED skinning. Group the render tasks by polygon renderer (each = one
 	// topology of a model; its tasks are the visible instances) and draw all instances of it in ONE
-	// call, with every instance's bone palette uploaded to the bone texel buffer. Collapses per-model
+	// call, with every instance's bone palette uploaded to the bone SSBO. Collapses per-model
 	// draws O(units)->O(models). Texture/material/shader were already set above.
 	if (_GPUSkinActive) {
 		std::unordered_map<DX8PolygonRendererClass*, std::vector<MeshClass*> > byRenderer;
@@ -1866,7 +1895,7 @@ void DX8TextureCategoryClass::Render()
 			MeshModelClass* mmc = insts[0]->Peek_Model();
 			const SkinnedModelVBs& sk = Get_Skinned_Model_VBs(mmc);
 			// Build every instance's bone palette DIRECTLY into the per-frame bone SSBO (zero-copy): no scratch
-			// vector, no zero-fill of the unused bone rows (the VS/compute never index past a bone's pivot
+			// vector, no zero-fill of the unused bone rows (the VS never indexes past a bone's pivot
 			// count), no upload memcpy. baseRow is latched for the draw. On overflow, fall back to the scratch
 			// path so the batch still renders (rare; the SSBO auto-grows next frame).
 			unsigned baseRow = 0xFFFFFFFFu;
@@ -2175,6 +2204,7 @@ void DX8MeshRendererClass::Shutdown()
 {
 	camera = nullptr;
 	visible_decal_meshes = nullptr;
+	Release_All_Skinned_Model_VBs();
 	Invalidate(true);
 	Clear_Pending_Delete_Lists();
 	_TempVertexBuffer.Clear();	//free memory
@@ -2220,6 +2250,7 @@ static void Add_Rigid_Mesh_To_Container(FVFCategoryList* container_list,unsigned
 
 void DX8MeshRendererClass::Unregister_Mesh_Type(MeshModelClass* mmc)
 {
+	Release_Skinned_Model_VBs(mmc);
 	while (DX8PolygonRendererClass* n=mmc->PolygonRendererList.Remove_Head()) {
 		delete n;
 	}

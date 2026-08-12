@@ -175,7 +175,7 @@ SurfaceClass::SurfaceClass(unsigned width, unsigned height, WW3DFormat format):
 		m_width = width; m_height = height;
 		// Retro42: Use DXT-aware byte count. Get_Bytes_Per_Pixel returns 0
 		// for DXT1-5 (no switch case), yielding a 0-byte allocation that corrupts on any write.
-		// Match the block-based sizing used by GlesLevel0Size in textureloader.cpp.
+		// Match the block-based sizing used by Level0Size in textureloader.cpp.
 		size_t bytes;
 		if (format >= WW3D_FORMAT_DXT1 && format <= WW3D_FORMAT_DXT5) {
 			unsigned blockBytes = (format == WW3D_FORMAT_DXT1) ? 8u : 16u;

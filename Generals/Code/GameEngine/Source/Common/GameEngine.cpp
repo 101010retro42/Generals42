@@ -608,9 +608,11 @@ void GameEngine::init()
 		// seeds the logic rate and rendering runs uncapped (vsync-paced on the RHI backends).
 		// GENERALS42_MAXFPS=<n> restores an explicit render cap.
 		{
-			Int logicFps = TheGlobalData->m_framesPerSecondLimit;
-			if (logicFps <= 0)
-				logicFps = LOGICFRAMES_PER_SECOND;
+			// Retro42 @bugfix: seed the logic rate from the engine constant, not from
+			// m_framesPerSecondLimit — upstream's fps rework changed that default to 60 and feeds
+			// it from the render-preset system, so seeding from it ran the simulation at double
+			// speed. Same fix as the Zero Hour engine.
+			Int logicFps = LOGICFRAMES_PER_SECOND;
 			TheWritableGlobalData->m_framesPerSecondLimit = logicFps;
 
 			Int renderFps = RenderFpsPreset::UncappedFpsValue;

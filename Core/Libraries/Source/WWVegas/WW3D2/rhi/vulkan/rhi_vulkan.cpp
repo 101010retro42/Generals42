@@ -1558,11 +1558,9 @@ public:
 		// mip-blurs into long black streaks when minified on slopes (the shadow.tga tree/unit shadows).
 		si.maxLod = d.mipmap ? VK_LOD_CLAMP_NONE : 0.0f;
 		si.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK;   // real CLAMP_TO_BORDER, as D3D's border mode expects
-		// EXPERIMENT (anisotropic filtering): apply max anisotropy to every mipmapped linear sampler — this
-		// sharpens the terrain/ground textures at grazing angles (the distance no longer smears to mush).
-		// Gated to mipmapped, non-nearest samplers so the pixel-crisp UI / no-mip shadow decals are untouched.
-		// Opt-in via GENERALS42_ANISO=1.
-		// OPT-IN via GENERALS42_ANISO=1 (user verdict: legacy filtering by default).
+		// Anisotropic filtering, opt-in via GENERALS42_ANISO=1 (legacy filtering by default): sharpens
+		// mipmapped linear samplers at grazing angles, and only those, so the pixel-crisp UI and the
+		// no-mip shadow decals are untouched.
 		static const bool s_aniso = getenv("GENERALS42_ANISO") != nullptr;
 		if (m_anisoOK && s_aniso && d.mipmap && d.minF != Filter::Nearest && m_maxAniso > 1.0f) {
 			si.anisotropyEnable = VK_TRUE;
@@ -1580,16 +1578,15 @@ public:
 	}
 
 	// ---- shaders / pipelines ------------------------------------------------
-	// Programmable path: `code` is Vulkan GLSL (#version 450) SOURCE text, compiled here with the
-	// persistent shaderc compiler. User shaders share set 0 with the fixed-function pipelines:
-	// binding 0 = Constants (dynamic UBO), 1..8 = combined samplers, 9 = UserConstants (dynamic UBO,
-	// 256B blocks written by SetUserConstants). When PipelineDesc.vs/ps name shaders created here,
-	// BuildPipeline uses these modules and skips the fixed-function generator.
+	// User shaders share set 0 with the fixed-function pipelines: binding 0 = Constants (dynamic UBO),
+	// 1..8 = combined samplers, 9 = UserConstants (dynamic UBO, 256B blocks written by
+	// SetUserConstants). When PipelineDesc.vs/ps name shaders created here, BuildPipeline uses these
+	// modules and skips the fixed-function generator.
 	ShaderHandle CreateShader(ShaderStage stage, const void* code, size_t size) override
 	{
 		// Precompiled SPIR-V only (the RhiSpv:: embedded artifacts; must start with the SPIR-V
-		// magic word). The runtime GLSL path was removed in step 6 of the SPIR-V precompile port —
-		// new shaders are .vert/.frag files under rhi/shaders/, compiled by tools/compile_shaders.sh.
+		// magic word). There is no runtime GLSL compiler any more — new shaders are .vert/.frag files
+		// under rhi/shaders/, compiled ahead of time by tools/compile_shaders.sh.
 		(void)stage;
 		if (!code || size < 4 || (size % 4) != 0 || *(const uint32_t*)code != 0x07230203u) {
 			VkLog("CreateShader: not SPIR-V (%zu bytes) — runtime GLSL compilation no longer exists", size);
@@ -1763,7 +1760,7 @@ public:
 		m_curUserOffset = off; m_userConstCursor[m_frameIdx] = off + kUserConstRange;
 	}
 	// Instanced GPU skinning: write `instanceCount` palettes (each 64 mat4 = kBoneInstanceStride bytes,
-	// padded) contiguously into the per-frame bone texel buffer; return + latch the base row.
+	// padded) contiguously into the per-frame bone SSBO; return + latch the base row.
 	uint32_t SetBonePalettesInstanced(const void* mats, uint32_t instanceCount) override
 	{
 		if (!m_frameActive || !mats || instanceCount == 0 || !m_boneTexMapped[m_frameIdx]) return 0xFFFFFFFFu;
@@ -2857,9 +2854,8 @@ private:
 	static constexpr VkDeviceSize kUboRingBytes = 8u * 1024u * 1024u;
 	static constexpr VkDeviceSize kUserConstRange    = 256;          // one programmable-effect block
 	static constexpr VkDeviceSize kBonePaletteRange  = 64 * 64;      // 64 mat4 = 4096B (GPU-skinning bone palette, binding 10)
-	static constexpr VkDeviceSize kBoneRingBytes     = 8u << 20;     // dedicated bone-palette ring STARTING size (auto-grows); isolates skinned load from the Constants ring
-	static constexpr VkDeviceSize kBoneInstanceStride = 64 * 64;     // instanced GPU skinning: 64 mat4 (256 RGBA32F texels) per instance in the bone texel buffer
-	static constexpr VkDeviceSize kBoneTexBytes      = 16u * 1024u * 1024u; // per-frame bone texel buffer (~4096 instances)
+	static constexpr VkDeviceSize kBoneInstanceStride = 64 * 64;     // instanced GPU skinning: 64 mat4 per instance in the bone SSBO
+	static constexpr VkDeviceSize kBoneTexBytes      = 16u * 1024u * 1024u; // per-frame bone SSBO (~4096 instances)
 	static constexpr VkDeviceSize kUserConstRingBytes = 64u * 1024u; // per-frame user-constants ring
 
 	bool CreateFrameResources()
@@ -2876,15 +2872,16 @@ private:
 			if (vmaCreateBuffer(m_allocator, &bi, &aci, &m_uboRing[f], &m_uboRingAlloc[f], &info) != VK_SUCCESS) { VkLog("ubo ring failed"); return false; }
 			m_uboRingMapped[f] = info.pMappedData;
 
-			// Dedicated bone-palette UBO ring (binding 10) — separate buffer so skinned load never starves the
-			// Constants ring above. Auto-grows (GrowRingsForSlot) exactly like the transient VB/IB rings.
-			m_boneRingSize = kBoneRingBytes;
-			m_boneRingSlotSize[f] = m_boneRingSize;
-			if (!CreateHostBuffer(m_boneRingSize, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, m_boneRing[f], m_boneRingAlloc[f], m_boneRingMapped[f])) { VkLog("bone palette ring failed"); return false; }
+			// Buffer backing binding 10. Nothing ever writes it and the dynamic offset is always 0, so it
+			// is exactly one palette slot large; it exists only because the shipped ff_skinned.vert module
+			// still declares the binding-10 UBO and every descriptor set therefore has to point it
+			// somewhere valid.
+			m_boneRingSize = kBonePaletteRange;
+			if (!CreateHostBuffer(m_boneRingSize, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, m_boneRing[f], m_boneRingAlloc[f], m_boneRingMapped[f])) { VkLog("bone palette buffer failed"); return false; }
 
 			// Instanced GPU skinning: per-frame instanced bone-palette SSBO (mat4[], binding 11),
 			// host-mapped like the UBO ring — palettes written directly each frame; the instanced VS
-			// texelFetches by (baseRow + gl_InstanceIndex)*256 + boneIdx*4 + col.
+			// indexes it as uBonesInst[(baseRow + gl_InstanceIndex)*64 + boneIdx].
 			m_boneTexSize = kBoneTexBytes;
 			m_boneTexSlotSize[f] = m_boneTexSize;
 			if (!CreateHostBuffer(m_boneTexSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, m_boneTexBuf[f], m_boneTexAlloc[f], m_boneTexMapped[f])) { VkLog("bone SSBO failed"); return false; }
@@ -3239,11 +3236,11 @@ private:
 		vkWaitForFences(m_device, 1, &m_otFence, VK_TRUE, UINT64_MAX);
 	}
 
-	// ==== COMPUTE (Retro42 — GPU compute skinning foundation) ============================================
-	// Stage 1 self-test (GENERALS42_COMPUTETEST=1): compile a compute shader, build a compute pipeline +
-	// descriptor set, dispatch it over a storage buffer, barrier, and read the result back — proving the
-	// whole compute path (which the RHI had none of) before compute skinning is built on top. Self-contained:
-	// creates and destroys every object locally.
+	// ==== COMPUTE (Retro42) =============================================================================
+	// Standalone GPU-compute triage check (GENERALS42_COMPUTETEST=1): build a compute pipeline +
+	// descriptor set, dispatch it over a storage buffer, barrier, and read the result back. Nothing in
+	// the renderer uses compute; this exists to answer "is compute working on this driver at all?"
+	// separately from any rendering problem. Self-contained: creates and destroys every object locally.
 	void RunComputeSelfTest()
 	{
 		const uint32_t N = 4096;
@@ -3622,9 +3619,9 @@ private:
 	// Bone-palette UBO backing binding 10. Nothing uploads to it anymore (the per-object skinning path
 	// was removed with the GENERALS42_GPUSKIN mode cut) but the slot must stay bound: the shipped
 	// ff_skinned.vert module still declares the binding-10 UBO, so every descriptor set writes this
-	// buffer there and the dynamic-offset order (bindings 0, 9, 10) keeps its third entry.
+	// buffer there and the dynamic-offset order (bindings 0, 9, 10) keeps its third entry. One palette
+	// slot is therefore the whole allocation.
 	VkDeviceSize   m_boneRingSize = 0;
-	VkDeviceSize   m_boneRingSlotSize[kFramesInFlight] = {};
 	VkBuffer       m_boneRing[kFramesInFlight] = {};
 	VmaAllocation  m_boneRingAlloc[kFramesInFlight] = {};
 	void*          m_boneRingMapped[kFramesInFlight] = {};

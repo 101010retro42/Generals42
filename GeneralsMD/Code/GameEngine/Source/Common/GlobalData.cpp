@@ -665,12 +665,6 @@ GlobalData::GlobalData()
 	m_bilinearTerrainTex = FALSE;
 	m_trilinearTerrainTex = FALSE;
 	m_multiPassTerrain = FALSE;
-	// Retro42 diag (GENERALS42_DBG_3WAY_WHITE=1): draw 3-way blend tiles as untextured white (the engine's
-	// own debug mode) — shows whether the extra-blend GEOMETRY draws at all on the RHI.
-	if (getenv("GENERALS42_DBG_3WAY_WHITE")) m_use3WayTerrainBlends = 2;
-	// Retro42 diag (GENERALS42_DBG_NOSHROUD=1): disable fog-of-war/shroud -- makes ALL enemy units
-	// radar-eligible immediately (minimap blip debugging without needing scouted enemies).
-	if (getenv("GENERALS42_DBG_NOSHROUD")) m_shroudOn = FALSE;
 	m_adjustCliffTextures = FALSE;
 	m_stretchTerrain = FALSE;
 	m_useHalfHeightMap = FALSE;

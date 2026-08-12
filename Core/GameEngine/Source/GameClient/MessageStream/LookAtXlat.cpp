@@ -402,6 +402,8 @@ GameMessageDisposition LookAtTranslator::translateGameMessage(const GameMessage 
 			// needs the previous move's y. Incremental (not anchor-absolute like yaw) on purpose:
 			// at the pitch clamps an absolute mapping would leave a dead zone until the mouse
 			// backtracked past the clamp point; incremental re-anchoring reverses instantly.
+			// Retro42: pitch speed and invert are the two knobs players normally expect to set
+			// themselves, so both are candidates for the Camera Settings page rather than env vars.
 			if (m_isPitching)
 			{
 				static const Real s_pitchScale = getenv("GENERALS42_MMBPITCH_SCALE")

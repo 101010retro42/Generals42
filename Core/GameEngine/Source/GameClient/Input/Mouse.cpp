@@ -753,7 +753,7 @@ void Mouse::createStreamMessages()
 				msg->appendIntegerArgument( m_currMouse.time );
 				{
 					// Retro42 diag (GENERALS42_UILOG=1)
-					static const bool s_uilog = getenv("GENERALS42_UILOG") != nullptr;
+					static const bool s_uilog = [] { const char* v = getenv("GENERALS42_UILOG"); return v && atoi(v) != 0; }();
 					if (s_uilog)
 						fprintf(stderr, "UILOG: MSG_RAW_MOUSE_LEFT_BUTTON_DOWN at (%d,%d)\n",
 							m_currMouse.pos.x, m_currMouse.pos.y);

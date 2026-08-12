@@ -3946,8 +3946,9 @@ StateReturnType AIAttackMoveToState::update()
 //----------------------------------------------------------------------------------------------------------
 
 //-------------------------------------------------------------------------------------------------
-// Retro42 patrol (AI_ATTACK_FOLLOW_PATH): attack-move down a clicked point path, wrapping to the
-// first point when m_loop. Engagement is bounded by the Defend-button guard radius in BOTH
+// Retro42 patrol (AI_ATTACK_FOLLOW_PATH): attack-move down a clicked point path; when m_loop, the
+// unit ping-pongs -- it reverses direction at each end rather than jumping back to the first point
+// (m_dir flips, see AIStateMachine.h). Engagement is bounded by the Defend-button guard radius in BOTH
 // directions: targets are only acquired inside it, and a chase that drags the unit further than it
 // from where it left the loop is abandoned (m_engageAnchor leash).
 //-------------------------------------------------------------------------------------------------
@@ -6446,7 +6447,7 @@ StateReturnType AIAttackSquadState::onEnter()
 	m_attackSquadMachine = newInstance(AIAttackThenIdleStateMachine)( getMachineOwner(), "AIAttackMachine"  );
 
 	Object *victim = chooseVictim();
-	// Retro42 Part-2 census: a SQUAD attack picks its victim from the squad at HUGE_DIST (or by
+	// Retro42 acquisition census: a SQUAD attack picks its victim from the squad at HUGE_DIST (or by
 	// difficulty rule), never through the acquisition radius.
 	ACQ_LOG("f%d p=%d id=%d %s path=squad found=%d radius=huge\n",
 		(Int)TheGameLogic->getFrame(),
@@ -6497,7 +6498,7 @@ StateReturnType AIAttackSquadState::update()
 
 	// choose a new target and start over.
 	Object *victim = chooseVictim();
-	// Retro42 Part-2 census: a SQUAD attack picks its victim from the squad at HUGE_DIST (or by
+	// Retro42 acquisition census: a SQUAD attack picks its victim from the squad at HUGE_DIST (or by
 	// difficulty rule), never through the acquisition radius.
 	ACQ_LOG("f%d p=%d id=%d %s path=squad found=%d radius=huge\n",
 		(Int)TheGameLogic->getFrame(),
@@ -7813,7 +7814,7 @@ StateReturnType AIHuntState::update()
 				// If we are doing an all hunt, try hunting without the attack priority info. jba.
 				victim = TheAI->findClosestEnemy(owner, 9999.9f, AI::CAN_ATTACK, nullptr);
 			}
-			// Retro42 Part-2 census: HUNT searches at 9999, so the AI acquisition radius never
+			// Retro42 acquisition census: HUNT searches at 9999, so the AI acquisition radius never
 			// touches it. Recording that is the point -- see AIUpdate.cpp getNextMoodTarget.
 			ACQ_LOG("f%d p=%d id=%d %s path=hunt found=%d radius=9999\n",
 				(Int)TheGameLogic->getFrame(),
@@ -7987,7 +7988,7 @@ StateReturnType AIAttackAreaState::update()
 
 		// do NOT do line of sight check - we want to find everything
 		Object *victim = TheAI->findClosestEnemy( owner, 9999.9f, AI::CAN_ATTACK, info, &polyFilter );
-		// Retro42 Part-2 census: attack-area also searches at 9999, bounded by the polygon and not
+		// Retro42 acquisition census: attack-area also searches at 9999, bounded by the polygon and not
 		// by the acquisition radius.
 		ACQ_LOG("f%d p=%d id=%d %s path=area found=%d radius=9999\n",
 			(Int)TheGameLogic->getFrame(),

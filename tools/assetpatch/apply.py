@@ -1,4 +1,12 @@
 #!/usr/bin/env python3
+# Generate the HD-cameo INI overlay from the user's own game archives.
+# Part of Generals42, a GPL source port of Command & Conquer: Generals — Zero Hour.
+# Copyright 2026 Retro42
+#
+# This program is free software: you can redistribute it and/or modify it under the terms of
+# the GNU General Public License as published by the Free Software Foundation, either
+# version 3 of the License, or (at your option) any later version. It is distributed WITHOUT
+# ANY WARRANTY; see <http://www.gnu.org/licenses/> for the full license text.
 """GeneralsX asset patcher.
 
 Generates loose override files into the user's game directory from the user's

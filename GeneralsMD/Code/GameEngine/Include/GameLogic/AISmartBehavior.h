@@ -37,9 +37,10 @@ namespace SmartAI
 
 	// --- Config layer (menu opt-out) --------------------------------------------------------
 	// Each smart behavior is one togglable feature. Resolved as:
-	//     env override (GENERALSX_*) -> menu user-preference (TODO: wire to options) -> default.
+	//     env override (GENERALS42_*, ignored in multiplayer) -> default.
 	// A feature ships default-OFF until a play-test approves it, then its default flips to ON in
-	// the .cpp feature table (several already have).
+	// the .cpp feature table (several already have). A menu page for these is future work; today
+	// the environment override is the only user-facing control.
 	enum SmartFeature
 	{
 		FEATURE_HARVESTER_FLEE = 0,   // haulers flee lethal attackers
@@ -48,8 +49,8 @@ namespace SmartAI
 		FEATURE_SMART_TARGET,         // coordinated target picking (also gates the splash self-harm veto)
 		// Builders are a SEPARATE switch from haulers on purpose: giving dozers self-preservation is a
 		// much more visible change to ordinary play than the harvester one (retail dozers just stand
-		// still and die), so it has to be shippable and menu-togglable on its own. Appended rather than
-		// slotted in beside FEATURE_HARVESTER_FLEE so no existing ordinal moves.
+		// still and die), so it has to be shippable and togglable on its own. Ordinals are not
+		// persisted anywhere, so entries may be added or removed freely.
 		FEATURE_DOZER_FLEE,
 		FEATURE_COUNT
 	};

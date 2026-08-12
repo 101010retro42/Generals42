@@ -468,6 +468,10 @@ void GameLogic::reset()
 	m_thingTemplateBuildableOverrides.clear();
 	m_controlBarOverrides.clear();
 
+	// Retro42 @bugfix: the smart-targeting claim ledger stores absolute expiry frames and object
+	// IDs; both restart with the next game, so it must start empty (see clearLedger's comment).
+	AITargetScoring::clearLedger();
+
 	// set the hash to be rather large. We need to optimize this value later.
 //	m_objHash.clear();
 //	m_objHash.resize(OBJ_HASH_SIZE);
@@ -4130,9 +4134,12 @@ void GameLogic::update()
 	TheLocomotorStore->UPDATE();
 	TheVictoryConditions->UPDATE();
 
-	// Retro42 bench (GENERALS42_AISCENARIO): spawn unit groups mid-game, issue a group move order,
-	// and report arrival — the pathing/micro benchmark for the AI plan (M0/M3). One [SCENARIO-DONE]
-	// line = frames-to-arrive + stuck-unit-frames + arrival spread. Zero cost when unset.
+	// Retro42: headless test hooks, compiled in only with -DSAGE_TEST_HOOKS=ON. Every block below is
+	// driven by an environment variable and does nothing when that variable is unset.
+#ifdef SAGE_TEST_HOOKS
+	// Retro42 test hook (GENERALS42_AISCENARIO): spawn unit groups mid-game, issue a group move
+	// order, and report arrival — a repeatable measurement of pathing and group movement. One
+	// [SCENARIO-DONE] line = frames-to-arrive + stuck-unit-frames + arrival spread.
 	// Spec: "atframe=<N>;spawn=<playerIdx>,<Template>,<count>,<x>,<y>[,<spacing>];...;
 	//        order=<playerIdx>,<x>,<y>;radius=<R>[;gate=<x1>,<y1>,<x2>,<y2>]"
 	// gate= defines a chokepoint segment; every tracked-unit crossing logs [SCENARIO-GATE] and
@@ -4965,8 +4972,8 @@ void GameLogic::update()
 								ai ? ai->getCurrentStateName().str() : "?");
 						}
 					}
-					// per-unit final positions — lets the harness assert WHERE units parked (e.g.
-					// which side of an obstacle), not just how far from the goal
+					// per-unit final positions — shows WHERE units parked (e.g. which side of an
+					// obstacle), not just how far from the goal
 					for (size_t i = 0; i < s_orderedUnits.size(); ++i)
 					{
 						Object* obj = findObjectByID(s_orderedUnits[i]);
@@ -5045,9 +5052,9 @@ void GameLogic::update()
 						s_firstArrivalFrame ? m_frame - s_firstArrivalFrame : 0,
 						alive, s_stuckUnitFrames, s_postArrivalTravel, sqrtf(maxDistSq));
 					s_scenarioPhase = 2;
-					// bench run: the result is out — don't simulate the rest of the host AI match
-					// (it used to burn up to the full harness timeout per run). _exit skips the
-					// teardown path deliberately (same rationale as the AIMATCH result exit).
+					// the result line is out, so stop — simulating the rest of the host AI match just
+					// burns time. _exit skips the teardown path deliberately (same rationale as the
+					// AIMATCH result exit).
 					if (getenv("GENERALS42_SCENARIO_KEEPRUNNING") == nullptr)
 					{
 						fflush(stderr);
@@ -5059,7 +5066,7 @@ void GameLogic::update()
 		}
 	}
 
-	// Retro42 bench (GENERALS42_SAVEAT=<frame>[:<leafname.sav>]): write a save game at a chosen
+	// Retro42 test hook (GENERALS42_SAVEAT=<frame>[:<leafname.sav>]): write a save game at a chosen
 	// frame, headlessly. The pair to GENERALS42_LOADSAVE, and the only way to test that something
 	// actually SURVIVES a save/load round trip -- loading a pre-existing save only ever exercises the
 	// backward-compatibility path, never the write side of a new xfer field.
@@ -5074,7 +5081,7 @@ void GameLogic::update()
 			// ⚠️ saveGame takes a LEAF NAME, not a path -- it prefixes the save directory itself. Handing
 			// it a full path double-prefixes and fopen fails with a bare SC_ERROR.
 			AsciiString leaf = colon ? (colon + 1) : "99999999.sav";
-			const SaveCode rc = TheGameState->saveGame( leaf, UnicodeString(L"generalsx bench save"),
+			const SaveCode rc = TheGameState->saveGame( leaf, UnicodeString(L"generalsx test save"),
 																									SAVE_FILE_TYPE_NORMAL );
 			fprintf(stderr, "[SAVEAT] f%d wrote '%s' rc=%d (0=OK)\n",
 				m_frame, TheGameState->getFilePathInSaveDirectory( leaf ).str(), (Int)rc);
@@ -5088,8 +5095,8 @@ void GameLogic::update()
 		static const char* s_trackSpec = getenv("GENERALS42_TRACKPLAYER");
 		if (s_trackSpec != nullptr)
 		{
-			// "all" (or a negative index) tracks every player -- needed by the stance bench, which has
-			// to see BOTH my units' movement and the enemy's losses from a single run.
+			// "all" (or a negative index) tracks every player -- a stance test run has to see BOTH
+			// my units' movement and the enemy's losses from a single run.
 			static const Int s_trackPlayer = (strncmp(s_trackSpec, "all", 3) == 0) ? -1 : atoi(s_trackSpec);
 			static const Int s_trackInterval = strchr(s_trackSpec, ':') ? atoi(strchr(s_trackSpec, ':') + 1) : 30;
 			if (s_trackInterval > 0 && m_frame > 0 && (m_frame % s_trackInterval) == 0)
@@ -5128,7 +5135,7 @@ void GameLogic::update()
 	}
 
 	// Retro42 diag (GENERALS42_AISTATS=<N>): dump per-AI-player economy/army aggregates every N
-	// logic frames, for scripted AI-vs-AI benchmark runs (the aibench entry in GameEngine.cpp).
+	// logic frames, for AI-vs-AI runs started by GENERALS42_AIMATCH (see GameEngine.cpp).
 	// Zero cost when unset.
 	{
 		static const Int s_aiStatsInterval = getenv("GENERALS42_AISTATS") ? atoi(getenv("GENERALS42_AISTATS")) : 0;
@@ -5149,6 +5156,7 @@ void GameLogic::update()
 			}
 		}
 	}
+#endif // SAGE_TEST_HOOKS
 
 	{
 		//Handle disabled statii (and re-enable objects once frame matches)

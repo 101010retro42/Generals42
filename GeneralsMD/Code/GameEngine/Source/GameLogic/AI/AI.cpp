@@ -829,7 +829,7 @@ Object *AI::findClosestEnemy( const Object *me, Real range, UnsignedInt qualifie
 
 		if (bestObj != nullptr)
 		{
-			// PHASE C: book what I am about to commit to this target, so the next unit to scan sees it
+			// Committed-damage ledger: book what I am about to commit to this target, so the next unit to scan sees it
 			// and spreads instead of piling on. A CRUSHER books the target's full health -- a committed
 			// crush is lethal on arrival, and the point is to stop everyone else wasting shots on
 			// infantry that is about to be flattened (tank guns do 10% to infantry: a slow, pointless

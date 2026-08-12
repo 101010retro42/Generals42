@@ -317,9 +317,11 @@ DX8IndexBufferClass::DX8IndexBufferClass(unsigned short index_count_, unsigned r
 
 DX8IndexBufferClass::~DX8IndexBufferClass()
 {
-	// Retro42: the RHI owns the buffer (no D3D8 object to Release).
+	// Retro42: the RHI owns the buffer (no D3D8 object to Release). The device can already be gone at
+	// shutdown, when buffers are torn down after it.
 	if (m_rhiHandle) {
-		DX8Wrapper::Peek_RHI_Device()->Destroy(Rhi::BufferHandle{ m_rhiHandle });
+		if (Rhi::IDevice* d = DX8Wrapper::Peek_RHI_Device())
+			d->Destroy(Rhi::BufferHandle{ m_rhiHandle });
 		return;
 	}
 	index_buffer->Release();

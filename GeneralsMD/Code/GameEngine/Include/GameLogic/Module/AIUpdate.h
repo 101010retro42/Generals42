@@ -845,12 +845,16 @@ private:
 	Bool				m_isRecruitable;						///< TRUE if recruitable by the ai.
 	Bool				m_executingWaypointQueue;						///< if true, we are moving thru the waypoints
 	Bool				m_retryPath;								///< If true, we need to try the path a second time.  jba.
+	// The arrival members below are deliberately NOT xfer'd: they describe one group order in flight,
+	// and the next group order recomputes all of them. A game loaded mid-move therefore comes back
+	// un-settled and settles again on its own within a few seconds -- accepted, because the
+	// alternative is versioning six fields to save state that is stale the moment anything is ordered.
 	Bool				m_groupArrival;							///< Retro42 arrival: this unit is a group-move arrival member; once idle at its slot it is SETTLED and moveAllies won't shove it.
 	Coord3D			m_arrivalCenter;						///< Retro42 arrival: group destination centre (zone centre for the "stalled-in-zone => settle" test).
 	Real				m_arrivalRadius;						///< Retro42 arrival: generous acceptance radius; a stalled member inside it settles good-enough.
 	Coord2D			m_arrivalFwd;								///< Retro42 arrival: approach heading; the blob fills from the far edge back toward this.
 	UnsignedInt	m_arrivalStallFrames;				///< Retro42 arrival: consecutive at-rest frames inside the zone (settle when sustained).
-	UnsignedInt	m_smartEvadeReadyFrame;			///< Retro42 crush-evade: frame this infantry may next dodge a crusher (cooldown).
+	UnsignedInt	m_smartEvadeReadyFrame;			///< Retro42 crush-evade: frame this infantry may next dodge a crusher (cooldown). Transient pacing state -- deliberately NOT xfer'd; the worst a load can cost is one extra dodge.
 	Bool				m_attackFollowPathLoop;			///< Retro42 patrol: transient command→state handoff (see friend_getAttackFollowPathLoop).
 	Bool				m_allowedToChase;						///< Allowed to pursue targets.
 	Bool				m_isInUpdate;								///< If true, we are inside our update method.

@@ -55,3 +55,11 @@ loose/archive copies of the same file.
 
 Verified live (menu capture harness): a `zz_` override of `MainMenuRuler` visibly
 repaints the menu; removing it restores a pixel-identical menu.
+
+## Patch: stance badges (`stance/`)
+
+`gen_stance_icons.py` packs the six glyph PNGs in `stance/src/` into the stance-badge atlas
+shipped at `GeneralsZH/Art/Textures/gx_stance.tga` (mapped by
+`Data/INI/MappedImages/HandCreated/zz_generalsx_stance.ini`). The glyphs are original artwork
+created for this project (licensed with the repository); regenerating the atlas from `src/`
+reproduces the committed file byte for byte.

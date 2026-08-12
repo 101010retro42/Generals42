@@ -90,10 +90,27 @@ Bool SmartAI::isFeatureEnabled( SmartFeature f )
 	// the hole.
 	if (!behaviourChangesApply())
 		return FALSE;
-	const char* v = getenv(s_table[f].env);
-	if (v != NULL)
-		return (atoi(v) != 0);
-	// TODO: consult the persisted menu user-preference here before falling back to the default.
+
+	// Retro42: resolve the env overrides ONCE (this runs per unit per frame; getenv each call was
+	// measurable waste). -1 = unset, otherwise the parsed 0/1.
+	static int s_envState[FEATURE_COUNT];
+	static Bool s_envResolved = FALSE;
+	if (!s_envResolved)
+	{
+		for (int i = 0; i < FEATURE_COUNT; ++i)
+		{
+			const char* v = getenv(s_table[i].env);
+			s_envState[i] = (v != NULL) ? ((atoi(v) != 0) ? 1 : 0) : -1;
+		}
+		s_envResolved = TRUE;
+	}
+
+	// Retro42: in a multiplayer game every peer must compute the same simulation, so the env
+	// overrides are ignored there and the shipped defaults apply for everyone. Single player and
+	// replays (which are recordings of a local session) keep the overrides.
+	const Bool envAllowed = !(TheGameLogic != NULL && TheGameLogic->isInMultiplayerGame());
+	if (envAllowed && s_envState[f] >= 0)
+		return (s_envState[f] != 0);
 	return s_table[f].dflt;
 }
 
@@ -819,7 +836,7 @@ Bool SmartAI::shouldAutoCrush( Object* self, Object* victim )
 	if (!self->canCrushOrSquish( victim, TEST_CRUSH_OR_SQUISH ))
 		return FALSE;
 
-	// PHASE C reader 2: don't charge a victim ANOTHER CRUSHER has already committed to -- two tanks
+	// committed-damage ledger reader: don't charge a victim ANOTHER CRUSHER has already committed to -- two tanks
 	// driving at the same infantryman is pure waste. Note this deliberately ignores shooters' claims:
 	// crushing is instant and tank guns do 10% to infantry, so the crush should win and the SHOOTERS
 	// should retarget (which they do -- a crush books lethal damage, see the claim site in AI.cpp).

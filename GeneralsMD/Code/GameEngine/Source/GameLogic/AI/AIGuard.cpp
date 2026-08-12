@@ -584,9 +584,9 @@ Bool AIGuardMachine::lookForInnerTarget()
 
 	Real visionRange = AIGuardMachine::getStdGuardRange(owner);
 
-	// Retro42 Part-2 census: the GUARD scan is one of the few limited by the acquisition radius
-	// (vision x GuardInnerModifier here), so it is a beneficiary of candidate A -- unlike hunt,
-	// attack-area and squad attack, which all search at 9999.
+	// Retro42 acquisition census: the GUARD scan is one of the few limited by the acquisition radius
+	// (vision x GuardInnerModifier here), so widening that radius to the primary weapon range would
+	// actually change what it sees -- unlike hunt, attack-area and squad attack, which all search at 9999.
 	const Real cbAcqRadius = visionRange;
 
 	if (area)
@@ -619,7 +619,7 @@ Bool AIGuardMachine::lookForInnerTarget()
 //
 	Object* target = ThePartitionManager->getClosestObject(&pos, visionRange, FROM_CENTER_2D, filters);
 
-	// Retro42 Part-2 census. band/bLOS = what a radius widened to the PRIMARY weapon range would
+	// Retro42 acquisition census. band/bLOS = what a radius widened to the PRIMARY weapon range would
 	// newly put in front of this guard, and how much of that survives terrain line-of-sight.
 	if (SmartAI::acqLogEnabled())
 	{

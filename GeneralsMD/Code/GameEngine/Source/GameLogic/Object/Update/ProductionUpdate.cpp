@@ -827,7 +827,13 @@ UpdateSleepTime ProductionUpdate::update()
 	while( production && production->m_paid == FALSE )
 		production = production->m_next;
 	if( production == nullptr )
-		return UPDATE_SLEEP_NONE;  // everything in the queue is waiting for funds
+	{
+		// Everything in the queue is waiting for funds. Nothing here can change until the player's
+		// money does, so re-walking the whole queue every frame buys nothing -- check once a second.
+		// attemptToFundWaitingEntries() above is what will start them, and a second's delay before a
+		// repeat entry begins is not visible next to the build time itself.
+		return UPDATE_SLEEP(LOGICFRAMES_PER_SECOND);
+	}
 
 	//
 	// you can disallow types of units on the fly in scripts, so if there is something
