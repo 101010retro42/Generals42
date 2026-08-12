@@ -40,7 +40,6 @@ enum CustomScenePassModes CPP_11(: Int);
 enum StaticGameLODLevel CPP_11(: Int);
 enum ChipsetType CPP_11(: Int);
 enum CpuType CPP_11(: Int);
-enum GraphicsVenderID CPP_11(: Int);
 
 class TextureClass;	///forward reference
 /** System for managing complex rendering settings which are either not handled by
@@ -80,9 +79,6 @@ public:
 	static void shutdown();	///<release resources used by shaders
 	static void updateCloud();	///<update the cloud position once every render frame.
 	static ChipsetType getChipset();	///<return current device chipset.
-	static GraphicsVenderID getCurrentVendor() {return m_currentVendor;}	///<return current card vendor.
-	// GeneralsX @bugfix BenderAI 13/02/2026 Use Int64 instead of __int64 for cross-platform builds
-	static Int64 getCurrentDriverVersion() {return m_driverVersion; }	///<return current driver version.
 	static Int getShaderPasses(ShaderTypes shader);	///<rendering passes required for shader
 	static Int setShader(ShaderTypes shader, Int pass);	///<enable specific shader pass.
 	static Int setShroudTex(Int stage);	///<Set shroud in a texture stage.
@@ -93,11 +89,7 @@ public:
 	static TextureClass *getShaderTexture(Int stage) { return m_Textures[stage];}	///<returns currently selected texture for given stage
 	///Return last activated shader.
 	static ShaderTypes getCurrentShader() {return m_currentShader;}
-	/// Loads a .vso file and creates a vertex shader for it
-	static HRESULT LoadAndCreateD3DShader(const char* strFilePath, const DWORD* pDeclaration, DWORD Usage, Bool ShaderType, DWORD* pHandle);
-
 	static Bool testMinimumRequirements(ChipsetType *videoChipType, CpuType *cpuType, Int *cpuFreq, MemValueType *numRAM, Real *intBenchIndex, Real *floatBenchIndex, Real *memBenchIndex);
-	static StaticGameLODLevel getGPUPerformanceIndex();
 	static Real GetCPUBenchTime();
 
 	// Filter methods
@@ -116,10 +108,6 @@ public:
 
 protected:
 	static TextureClass *m_Textures[8];	///textures assigned to each of the possible stages
-	static ChipsetType m_currentChipset;	///<last video card chipset that was detected.
-	static GraphicsVenderID m_currentVendor;	///<last video card vendor
-	// GeneralsX @bugfix BenderAI 13/02/2026AI - Use Int64 instead of __int64 (cross-platform)
-	static Int64 m_driverVersion;			///<driver version of last chipset.
 	static ShaderTypes m_currentShader;	///<last shader that was set.
 	static Int m_currentShaderPass;		///<pass of last shader that was set.
 
@@ -188,7 +176,6 @@ protected:
 ///converts viewport to black & white.
 class ScreenBWFilter : public W3DFilterInterface
 {
-	DWORD	m_dwBWPixelShader;		///<D3D handle to pixel shader which tints texture to black & white.
 public:
 	virtual Int init() override;			///<perform any one time initialization and validation
 	virtual Int shutdown() override;		///<release resources used by shader
@@ -208,19 +195,6 @@ protected:
 	static Int m_fadeDirection;
 	static Int m_curFadeFrame;
 	static Real m_curFadeValue;
-};
-
-class ScreenBWFilterDOT3 : public ScreenBWFilter
-{
-public:
-	virtual Int init() override;			///<perform any one time initialization and validation
-	virtual Int shutdown() override;		///<release resources used by shader
-	virtual Bool preRender(Bool &skipRender, CustomScenePassModes &scenePassMode) override; ///< Set up at start of render.  Only applies to screen filter shaders.
-	virtual Bool postRender(FilterModes mode, Coord2D &scrollDelta,Bool &doExtraRender) override; ///< Called after render.  Only applies to screen filter shaders.
-	virtual Bool setup(FilterModes mode) override {return true;} ///< Called when the filter is started, one time before the first prerender.
-protected:
-	virtual Int set(FilterModes mode) override;		///<setup shader for the specified rendering pass.
-	virtual void reset() override;		///<do any custom resetting necessary to bring W3D in sync.
 };
 
 /*=========  ScreenCrossFadeFilter	=============================================================*/

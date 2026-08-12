@@ -74,7 +74,6 @@
 const unsigned MAX_TEXTURE_STAGES=8;
 const unsigned MAX_VERTEX_STREAMS=2;
 const unsigned MAX_VERTEX_SHADER_CONSTANTS=96;
-const unsigned MAX_PIXEL_SHADER_CONSTANTS=8;
 const unsigned MAX_SHADOW_MAPS=1;
 
 #define prevVer
@@ -673,14 +672,11 @@ public:
 	static void Apply_Default_State();
 
 	static void Set_Vertex_Shader(DWORD vertex_shader);
-	static void Set_Pixel_Shader(DWORD pixel_shader);
 
 	static void Set_Vertex_Shader_Constant(int reg, const void* data, int count);
-	static void Set_Pixel_Shader_Constant(int reg, const void* data, int count);
 	// Shader-handle deletion chokepoint (sibling of _Create_DX8_*); keeps effect code off the
 	// raw device. With no D3D8 device these no-op; the RHI frees its own shader objects.
 	static void _Delete_DX8_Vertex_Shader(DWORD handle);
-	static void _Delete_DX8_Pixel_Shader(DWORD handle);
 	// Render-target + programmable-shader creation chokepoints. Thin HRESULT pass-throughs to the
 	// raw D3D8 device (they preserve the caller's exact hr-checking); with no such device they
 	// return E_FAIL. Used by W3DShaderManager's render-to-texture path and custom shader loading.
@@ -694,7 +690,6 @@ public:
 	static DWORD Get_Vertex_Shader() { return Vertex_Shader; }
 	static const Vector4* Get_Vertex_Shader_Constants() { return Vertex_Shader_Constants; }
 
-	static HRESULT _Create_DX8_Pixel_Shader(const DWORD* function, DWORD* handle);
 	// Caller-owned buffer binding + non-pipeline indexed draw. Thin pass-throughs at the D3D8 stage
 	// for self-managed effect renderers that bind their own VB/IB and drive the transform via shader
 	// constants or the world matrix (e.g. W3DWater's sea/mesh/river/trapezoid passes). Distinct from
@@ -848,10 +843,8 @@ protected:
 
 	// shader system updates KJM v
 	static DWORD							Vertex_Shader;
-	static DWORD							Pixel_Shader;
 
 	static Vector4							Vertex_Shader_Constants[MAX_VERTEX_SHADER_CONSTANTS];
-	static Vector4							Pixel_Shader_Constants[MAX_PIXEL_SHADER_CONSTANTS];
 
 	static LightEnvironmentClass*		Light_Environment;
 	static RenderInfoClass*				Render_Info;
@@ -938,15 +931,6 @@ WWINLINE void DX8Wrapper::Set_Vertex_Shader(DWORD vertex_shader)
 	DX8CALL(SetVertexShader(Vertex_Shader));
 }
 
-WWINLINE void DX8Wrapper::Set_Pixel_Shader(DWORD pixel_shader)
-{
-	// may be incorrect if shaders are created and destroyed dynamically
-	if (Pixel_Shader==pixel_shader) return;
-
-	Pixel_Shader=pixel_shader;
-	DX8CALL(SetPixelShader(Pixel_Shader));
-}
-
 WWINLINE void DX8Wrapper::Set_Vertex_Shader_Constant(int reg, const void* data, int count)
 {
 	int memsize=sizeof(Vector4)*count;
@@ -958,25 +942,9 @@ WWINLINE void DX8Wrapper::Set_Vertex_Shader_Constant(int reg, const void* data, 
 	DX8CALL(SetVertexShaderConstant(reg,data,count));
 }
 
-WWINLINE void DX8Wrapper::Set_Pixel_Shader_Constant(int reg, const void* data, int count)
-{
-	int memsize=sizeof(Vector4)*count;
-
-	// may be incorrect if shaders are created and destroyed dynamically
-	if (memcmp(data, &Pixel_Shader_Constants[reg],memsize)==0) return;
-
-	memcpy(&Pixel_Shader_Constants[reg],data,memsize);
-	DX8CALL(SetPixelShaderConstant(reg,data,count));
-}
-
 WWINLINE void DX8Wrapper::_Delete_DX8_Vertex_Shader(DWORD handle)
 {
 	if (handle && _Get_D3D_Device8()) _Get_D3D_Device8()->DeleteVertexShader(handle);
-}
-
-WWINLINE void DX8Wrapper::_Delete_DX8_Pixel_Shader(DWORD handle)
-{
-	if (handle && _Get_D3D_Device8()) _Get_D3D_Device8()->DeletePixelShader(handle);
 }
 
 WWINLINE HRESULT DX8Wrapper::_Get_DX8_Render_Target(IDirect3DSurface8** surface)
@@ -1007,12 +975,6 @@ WWINLINE HRESULT DX8Wrapper::_Create_DX8_Vertex_Shader(const DWORD* declaration,
 {
 	if (!_Get_D3D_Device8()) return E_FAIL;
 	return _Get_D3D_Device8()->CreateVertexShader(declaration, function, handle, usage);
-}
-
-WWINLINE HRESULT DX8Wrapper::_Create_DX8_Pixel_Shader(const DWORD* function, DWORD* handle)
-{
-	if (!_Get_D3D_Device8()) return E_FAIL;
-	return _Get_D3D_Device8()->CreatePixelShader(function, handle);
 }
 
 WWINLINE void DX8Wrapper::_Set_DX8_Stream_Source(unsigned stream_number, IDirect3DVertexBuffer8* stream_data, unsigned stride)
