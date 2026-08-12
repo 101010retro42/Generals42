@@ -1388,6 +1388,13 @@ void OpenALAudioManager::stopAllSpeech(void)
 		}
 	}
 
+	// Retro42: no speech is playing any more, so the flag that suppresses new speech while an
+	// uninterruptible line is in progress must not stay set. It is set when such a line starts and is
+	// otherwise only cleared when that line is seen finishing, but this function releases the line
+	// without going through either of those places. A caller that stops the speech here and then
+	// fails to start its replacement, for example because the sound file does not open, would
+	// otherwise leave the flag set and every later speech event would be dropped without a sound.
+	setDisallowSpeech(FALSE);
 }
 
 //-------------------------------------------------------------------------------------------------
