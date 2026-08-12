@@ -1,33 +1,90 @@
 # Generals42
 
-A native Linux source port of **Command & Conquer: Generals — Zero Hour**, with reworked
-unit AI. Built on the community source release maintained by
-[TheSuperHackers](https://github.com/TheSuperHackers/GeneralsGameCode), with the
-cross-platform foundation from [GeneralsX](https://github.com/fbraz3/GeneralsX).
+Vibe-coding fun upgrades to **Command & Conquer: Generals — Zero Hour**.
 
-## What this fork is
+Built on the community source release maintained by
+[TheSuperHackers](https://github.com/TheSuperHackers/GeneralsGameCode) and on
+[GeneralsX](https://github.com/fbraz3/GeneralsX), which did a lot of the cross-platform
+groundwork this fork stands on — we expect to keep syncing from it.
 
-- **Native Linux, Vulkan-only rendering.** The engine's fixed-function renderer runs on a
-  purpose-built Vulkan backend (`Core/Libraries/Source/WWVegas/WW3D2/rhi/`). All shaders ship
-  as precompiled SPIR-V; there is no runtime shader compiler. SDL3 provides windowing and
-  input, MiniAudio provides sound, FFmpeg plays the videos.
-- **Reworked unit behavior.** Units keep themselves alive (harvesters and dozers flee lethal
-  attacks, infantry sidesteps crushers), pick targets cooperatively without overkill, hold
-  per-unit stances (badges on the unit cameo), travel as proper formations that fan out and
-  converge at chokepoints, patrol along routes, and answer artillery fire that lands inside a
-  guarded area. Every behavior was play-tested for feel, defaults to the tested configuration,
-  and can be switched off individually (`GENERALS42_*` environment switches; in multiplayer
-  the defaults always apply so peers stay in sync).
-- **A first run that just works.** Fresh installs pick the panel's native resolution and the
-  highest quality preset; the 2003 hardware detection is gone.
+## Goals
+
+- A native, Vulkan-only graphics backend — and cleaning out everything non-Vulkan that
+  remains from the porting era.
+- Fun quality-of-life upgrades.
+- Unit AI upgrades — judged by play-testing: a behavior has to feel right in a real match.
+
+This project is single-player focused; online play is not the focus right now. No new art
+or assets planned either — this is code work relying on what the game already has.
+
+## What we have so far
+
+Rendering and platform:
+- Full native Vulkan backend (the old D3D8/DXVK and GLES paths are retired). All shaders ship
+  as precompiled SPIR-V — no shader compiler at runtime.
+- Runs at your panel's native resolution, uncapped render rate with the simulation locked to
+  the authored game speed.
+- GPU-instanced unit skinning and parallel animation updates.
+- First run just works: highest quality preset, native resolution, no 2003 hardware quiz.
+- Stutter-free screenshots (background-encoded PNG).
+
+Units and AI:
+- Group movement rework: no more single-file convoys — groups travel as wide formations that
+  narrow at bridges and gaps, then fan back out, and settle into a blob at the destination
+  instead of shoving each other around.
+- Per-unit stances (Engage / Stand ground / Hold fire) with badges on the unit cameo.
+- Retaliation upgrades: units guarding an area actually answer artillery fire that lands
+  inside it, instead of watching their post get shelled from just outside their vision.
+- Patrolling: give Defend a route and units attack-follow it forever, ping-ponging between
+  the waypoints.
+- Self-preservation: harvesters and dozers flee attackers that would kill them, infantry
+  sidesteps incoming crushers, vehicles crush weak infantry on their own.
+- Smarter target picking: units coordinate targets instead of overkilling one, value enemy
+  economy and specialists properly, and refuse shots that would splash their own base.
+- Siege discipline: attack-moving artillery stops at weapon range instead of driving into
+  the base defenses, the Nuke Cannon sets up and holds like a real emplacement, and deploy
+  units no longer flap between packing and unpacking.
+
+Interface:
+- Global production overview: one strip showing every factory's queue and every building
+  under construction — click to jump, right-click to cancel.
+- Continuous recruitment: set a factory to repeat its queue.
+- Select multiple factories at once and distribute unit orders and upgrades between them.
+- HD command-button icons, generated from your own game files (`tools/assetpatch/`).
+- A camera settings page (zoom limits, scroll speed, middle-mouse pitch).
+
+Every behavior change can be switched off individually (`GENERALS42_*` environment
+switches).
+
+## Maintenance — ongoing work
+
+- Keep syncing from upstream (GeneralsX / TheSuperHackers) for as long as possible.
+- Make sure the campaigns still play through cleanly.
+- Get base Generals (not just Zero Hour) building and working again.
+- Finish the non-Vulkan cleanup: the remaining D3D8-era compatibility scaffolding goes away
+  once nothing needs it.
+- Everything working on Windows and Linux, and it should even work on an Android tablet
+  some day; the code should not care what architecture it runs on.
+- In-game settings for the behavior toggles, and localization for the new interface pages.
+
+## Longer term — where we're going
+
+- Enemy AI, in a big way: not just tweaking the scripted skirmish AI, but analyzing how it
+  actually fights and rebuilding what falls short — up to an AI director shaping the whole
+  opposition.
+- Working on the Generals' Challenge system: making it more fun and more challenging, and
+  maybe growing the number of challenges.
+
+## Platforms
+
+Developed and tested on Linux only for now. Other platforms have not been tried yet.
 
 ## What you need
 
 The game's original assets (the `.big` archives from a retail or EA-app install of Zero Hour
-and base Generals). This repository contains no game content — `tools/assetpatch/` generates
-the few extra data files this fork needs from your own installation.
+and base Generals). This repository contains no game content.
 
-## Building (Linux)
+## Building
 
 ```
 cmake --preset linux64-deploy
@@ -35,15 +92,14 @@ cmake --build build/linux64-deploy --target GeneralsXZH
 scripts/build/linux/deploy-linux-zh.sh
 ```
 
-Requires a Vulkan-capable GPU and driver, CMake, Ninja and vcpkg (fetched dependencies:
-SDL3, FFmpeg, freetype, fontconfig among others). Windows and macOS build presets from the
-upstream projects are not carried in this fork; it builds and is tested on Linux only.
+Requires a Vulkan-capable GPU, CMake, Ninja and vcpkg.
 
-## Lineage and licenses
+## License and legal
 
-This project stands on the shoulders of EA's 2025 GPLv3 source release of Generals/Zero Hour,
-[TheSuperHackers](https://github.com/TheSuperHackers/GeneralsGameCode)' restoration and
-maintenance of that release, and [fbraz3's GeneralsX](https://github.com/fbraz3/GeneralsX)
-cross-platform port. All code is GPLv3; files record their origin in headers and tagged
-comments (`TheSuperHackers @`, `GeneralsX @`, `Retro42 @`). Vendored third-party components
-(AMD Vulkan Memory Allocator, shaderc headers) keep their own licenses.
+All code is GPLv3 (see [LICENSE.md](LICENSE.md)). This project builds on EA's 2025 source
+release, TheSuperHackers' restoration of it, and fbraz3's GeneralsX cross-platform port —
+files record their origin in headers and tagged comments. Vendored third-party components
+keep their own licenses.
+
+EA has not endorsed and does not support this product. All trademarks are the property of
+their respective owners.
