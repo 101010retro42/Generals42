@@ -64,6 +64,9 @@ bool OpenALAudioStream::bufferData(uint8_t *data, size_t data_size, ALenum forma
         return false;
     }
 
+    // Retro42: count it as unrendered until the next update() decides what the source has consumed.
+    m_buffersQueuedSinceUpdate++;
+
     m_current_buffer_idx++;
 
     if (m_current_buffer_idx >= AL_STREAM_BUFFER_COUNT)
@@ -80,29 +83,49 @@ void OpenALAudioStream::update()
     ALint num_queued;
     alGetSourcei(m_source, AL_BUFFERS_QUEUED, &num_queued);
 
-    // GeneralsX @bugfix BenderAI 22/04/2026 Restart before unqueue to avoid dropping freshly queued
-    // briefing buffers when OpenAL reports AL_STOPPED with processed buffers.
-    if ((sourceState == AL_STOPPED || sourceState == AL_INITIAL || sourceState == AL_PAUSED) && num_queued > 0) {
-        play();
-        alGetSourcei(m_source, AL_SOURCE_STATE, &sourceState);
+    ALint processed = 0;
+    alGetSourcei(m_source, AL_BUFFERS_PROCESSED, &processed);
+    DEBUG_LOG(("%i buffers have been processed\n", processed));
+
+    // Retro42: work out how many queued buffers the source has really rendered, then unqueue exactly
+    // those. Getting this count wrong in either direction is audible:
+    //
+    //  - While the source is playing or paused, AL_BUFFERS_PROCESSED is the honest answer.
+    //  - A source that has STOPPED reports its ENTIRE queue as processed, whether or not it ever
+    //    rendered those buffers. Buffers handed over after it stopped (the video path queues a
+    //    decoded frame and then calls update()) are included in that count, so trusting it would
+    //    throw away sound that has not been heard yet.
+    //
+    // So on a stopped source the rendered count is everything except what we queued since the last
+    // update(). Unqueueing before the restart below is what keeps playback moving forward: calling
+    // alSourcePlay() on a stopped source rewinds it to the head of whatever is still queued, so
+    // restarting first would replay up to half a second of speech that already played.
+    ALint rendered;
+    if (sourceState == AL_PLAYING || sourceState == AL_PAUSED) {
+        rendered = processed;
+    }
+    else {
+        rendered = num_queued - (ALint)m_buffersQueuedSinceUpdate;
+        if (rendered < 0) {
+            rendered = 0;
+        }
+        if (rendered > processed) {
+            rendered = processed;
+        }
     }
 
-    ALint processedBeforeUnqueue = 0;
-    alGetSourcei(m_source, AL_BUFFERS_PROCESSED, &processedBeforeUnqueue);
-    DEBUG_LOG(("%i buffers have been processed\n", processedBeforeUnqueue));
-
-    // GeneralsX @bugfix BenderAI 22/04/2026 Only unqueue processed data in active playback states.
-    ALint processedToUnqueue = ((sourceState == AL_PLAYING || sourceState == AL_PAUSED) ? processedBeforeUnqueue : 0);
-    while (processedToUnqueue > 0) {
+    while (rendered > 0) {
         ALuint buffer;
         alSourceUnqueueBuffers(m_source, 1, &buffer);
-        processedToUnqueue--;
+        rendered--;
     }
 
     alGetSourcei(m_source, AL_BUFFERS_QUEUED, &num_queued);
     DEBUG_LOG(("Having %i buffers queued\n", num_queued));
 
-    if (num_queued < AL_STREAM_BUFFER_COUNT / 2 && m_requireDataCallback) {
+    // Retro42: only pull more data while playback is wanted. A stream that was deliberately stopped
+    // is on its way out and must not drag more of the file off disk.
+    if (m_wantPlaying && num_queued < AL_STREAM_BUFFER_COUNT / 2 && m_requireDataCallback) {
         // GeneralsX @bugfix BenderAI 22/04/2026 Do not fake queue growth when callback fails to enqueue data.
         // Ask for more data to be buffered.
         // Only fill up to the half, because some formats can output
@@ -122,10 +145,14 @@ void OpenALAudioStream::update()
     // GeneralsX @bugfix fbraz3 27/04/2026 Restart after refill when a generic speech stream
     // began the frame with an empty queue; otherwise processPlayingList() can release it as
     // stopped before the newly buffered narrator audio ever starts playing.
+    // Retro42: gated on m_wantPlaying so that a stream stopped or paused on purpose stays silent.
+    // Leaving it stopped is also what lets processPlayingList() notice it and release it.
     alGetSourcei(m_source, AL_SOURCE_STATE, &sourceState);
-    if ((sourceState == AL_STOPPED || sourceState == AL_INITIAL || sourceState == AL_PAUSED) && num_queued > 0) {
-        play();
+    if (m_wantPlaying && sourceState != AL_PLAYING && num_queued > 0) {
+        alSourcePlay(m_source);
     }
+
+    m_buffersQueuedSinceUpdate = 0;
 }
 
 void OpenALAudioStream::reset()
@@ -145,6 +172,11 @@ void OpenALAudioStream::reset()
         num_queued--;
     }
     m_current_buffer_idx = 0;
+    // Retro42: the queue is empty and nothing is meant to be playing, so a later update() must not
+    // restart this source. The video path shares one stream between movies and resets it between
+    // them, which is how video sound is kept from carrying on into the next screen.
+    m_wantPlaying = false;
+    m_buffersQueuedSinceUpdate = 0;
 }
 
 bool OpenALAudioStream::isPlaying()

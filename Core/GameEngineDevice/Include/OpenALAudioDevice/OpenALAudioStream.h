@@ -42,9 +42,13 @@ public:
     void update();
     void reset();
 
-    void play() { alSourcePlay(m_source); }
-    void pause() { alSourcePause(m_source); }
-    void stop() { alSourceStop(m_source); }
+    // Retro42: m_wantPlaying records whether the owner of this stream wants sound coming out of it.
+    // update() restarts a source that has run dry, and without this flag it cannot tell a buffer
+    // underrun (restart wanted) from a deliberate stop() or pause() (restart NOT wanted), so every
+    // stop and pause was undone on the next update.
+    void play() { m_wantPlaying = true; alSourcePlay(m_source); }
+    void pause() { m_wantPlaying = false; alSourcePause(m_source); }
+    void stop() { m_wantPlaying = false; alSourceStop(m_source); }
 
     void setVolume(float vol) { alSourcef(m_source, AL_GAIN, vol); }
 
@@ -53,4 +57,10 @@ protected:
     ALuint m_source = 0;
     ALuint m_buffers[AL_STREAM_BUFFER_COUNT] = {};
     unsigned int m_current_buffer_idx = 0;
+    bool m_wantPlaying = false;
+    // Retro42: buffers handed to OpenAL since the last update() call. A stopped source reports its
+    // WHOLE queue as processed, including buffers queued after it stopped that have never been
+    // rendered, so on a stopped source this count is what separates the already-played buffers from
+    // the fresh ones. See the comment in update().
+    unsigned int m_buffersQueuedSinceUpdate = 0;
 };

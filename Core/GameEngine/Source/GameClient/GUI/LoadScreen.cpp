@@ -167,6 +167,14 @@ void LoadScreen::update( Int percent )
 	// redraw all views, update the GUI
 	TheDisplay->draw();
 
+	// Retro42: GameEngine::update() does not run while a map is loading, so the audio manager is only
+	// serviced from here. Without this call a sound started just before the load, such as the general
+	// taunt on the challenge versus screen, plays only what was already buffered and then cuts off.
+	// This narrows that gap, it does not close it: updateLoadProgress() only fires at a few load
+	// milestones, so a single long step such as loading the terrain still leaves the audio unserviced.
+	if (TheAudio)
+		TheAudio->update();
+
 	setFPMode();
 }
 

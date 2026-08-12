@@ -707,7 +707,12 @@ void OpenALAudioManager::resumeAudio(AudioAffect which)
 						continue;
 					}
 				}
-				alSourcePlay(playing->m_stream->getSource());
+				// Retro42: go through the stream rather than calling alSourcePlay() on its source, so
+				// the stream records that playback is wanted again. Without that it would stay silent
+				// the first time it ran out of buffered data after the resume.
+				if (playing->m_stream) {
+					playing->m_stream->play();
+				}
 			}
 		}
 	}
@@ -1045,7 +1050,11 @@ void OpenALAudioManager::stopAudioEvent(AudioHandle handle)
 		if (audio->m_audioEventRTS->getPlayingHandle() == handle) {
 			// found it
 			audio->m_requestStop = true;
-			notifyOfAudioCompletion((UnsignedInt)(audio->m_source), PAT_Stream);
+			// Retro42: hand over this stream's real OpenAL source. m_source is 0 on a streaming entry,
+			// and findPlayingAudioFrom() would have matched a different stream than the one asked for.
+			if (audio->m_stream) {
+				notifyOfAudioCompletion((UnsignedInt)(audio->m_stream->getSource()), PAT_Stream);
+			}
 			break;
 		}
 	}
@@ -1728,9 +1737,13 @@ PlayingAudio* OpenALAudioManager::findPlayingAudioFrom(ALuint source, UnsignedIn
 	}
 
 	if (flags == PAT_Stream) {
+		// Retro42: a streaming entry keeps its OpenAL source inside its OpenALAudioStream and leaves
+		// PlayingAudio::m_source at 0, so matching on m_source matched every stream and returned
+		// whichever one happened to be first in the list. Stopping one speech event could then act on
+		// the music stream instead, which restarts the music track from notifyOfAudioCompletion().
 		for (it = m_playingStreams.begin(); it != m_playingStreams.end(); ++it) {
 			playing = *it;
-			if (playing && playing->m_source == source) {
+			if (playing && playing->m_stream && playing->m_stream->getSource() == source) {
 				return playing;
 			}
 		}
