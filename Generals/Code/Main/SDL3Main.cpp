@@ -19,7 +19,7 @@
 /*
 ** SDL3Main.cpp
 **
-** Entry point for Linux builds using SDL3 windowing and DXVK graphics.
+** Entry point for Linux builds using SDL3 windowing and Vulkan graphics.
 **
 ** TheSuperHackers @feature CnC_Generals_Linux 07/02/2026
 ** Entry point replaces WinMain() for Linux builds.
@@ -239,7 +239,7 @@ int main(int argc, char* argv[])
 
 	fprintf(stderr, "=================================================\n");
 	fprintf(stderr, " Command & Conquer Generals (Linux)\n");
-	fprintf(stderr, " SDL3 + DXVK Build\n");
+	fprintf(stderr, " SDL3 + Vulkan Build\n");
 	fprintf(stderr, "=================================================\n\n");
 
 	try {
@@ -280,16 +280,13 @@ int main(int argc, char* argv[])
 				return 1;
 			}
 
-			// Set DXVK WSI driver before loading Vulkan
-			setenv("DXVK_WSI_DRIVER", "SDL3", 1);
-
 			// GeneralsX @bugfix BenderAI 06/03/2026 - Exclude LLVMpipe Vulkan ICD before loading Vulkan.
 			// libvulkan_lvp.so crashes during static initialization with LLVM 20.x when the Vulkan
 			// loader enumerates all ICDs. Restrict to hardware ICDs first.
 			FilterSoftwareVulkanICDs();
 			FilterPipeWireOpenAL();
 
-			// Load Vulkan library for DXVK DirectX8→Vulkan translation
+			// Load Vulkan library for the native Vulkan backend
 			fprintf(stderr, "INFO: Loading Vulkan library...\n");
 			if (!SDL_Vulkan_LoadLibrary(nullptr)) {
 				fprintf(stderr, "WARNING: Failed to load Vulkan: %s\n", SDL_GetError());
@@ -301,8 +298,8 @@ int main(int argc, char* argv[])
 			Uint32 windowFlags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN;  // Start hidden, show after D3D init
 #ifdef __APPLE__
 			// GeneralsX @bugfix macOS HiDPI: request a native-resolution (Retina) Metal drawable so the
-			// DXVK swapchain renders at physical pixels instead of being upscaled by the compositor.
-			// Requires NSHighResolutionCapable=true in the app bundle, the DXVK SDL3 WSI querying pixels
+			// swapchain renders at physical pixels instead of being upscaled by the compositor.
+			// Requires NSHighResolutionCapable=true in the app bundle, the WSI querying pixels
 			// (SDL_GetWindowSizeInPixels), and the density-aware pillarbox/mouse mapping in DX8Wrapper.
 			windowFlags |= SDL_WINDOW_HIGH_PIXEL_DENSITY;
 #endif

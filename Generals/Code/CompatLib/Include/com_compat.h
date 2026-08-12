@@ -6,10 +6,10 @@
 #include <string.h>  // for memcmp
 
 // GUID structure (Component Object Model)
-// Use DXVK-compatible guard name (GUID_DEFINED, not _GUID_DEFINED)
+// Use the windows_base.h guard name (GUID_DEFINED, not _GUID_DEFINED)
 #ifndef GUID_DEFINED
 #define GUID_DEFINED
-typedef struct GUID {  // DXVK uses "struct GUID", not "struct _GUID"
+typedef struct GUID {  // windows_base.h uses "struct GUID", not "struct _GUID"
     unsigned long  Data1;
     unsigned short Data2;
     unsigned short Data3;
@@ -25,12 +25,12 @@ inline int IsEqualGUID(const GUID &a, const GUID &b) {
 #endif
 
 // GUID reference types
-// GeneralsX @bugfix BenderAI 12/02/2026 Skip if DXVK already defined as macros
-// DXVK's windows_base.h defines these as macros: #define REFGUID const GUID&
-// Our typedef would conflict with the macro expansion. Use DXVK's macros on Linux.
+// GeneralsX @bugfix BenderAI 12/02/2026 Skip if windows_base.h already defined them as macros
+// windows_base.h defines these as macros: #define REFGUID const GUID&
+// Our typedef would conflict with the macro expansion. Use those macros on Linux.
 #ifndef REFGUID_DEFINED
 #define REFGUID_DEFINED
-#ifndef REFGUID  // Only define if DXVK macro doesn't exist
+#ifndef REFGUID  // Only define if the macro does not exist
 #ifdef __cplusplus
 typedef const GUID &REFGUID;
 typedef const GUID &REFIID;
@@ -110,10 +110,10 @@ typedef GUID CLSID;
 #endif
 
 // IUnknown - Base COM interface (all DirectX interfaces inherit from this)
-// GeneralsX @build BenderAI 11/02/2026 Added DXVK guard to prevent redefinition
+// GeneralsX @build BenderAI 11/02/2026 Added a guard to prevent redefinition
 #ifndef __IUnknown_INTERFACE_DEFINED__
 #define __IUnknown_INTERFACE_DEFINED__
-#define _IUNKNOWN_DEFINED  // Prevent DXVK's unknwn.h from redefining
+#define _IUNKNOWN_DEFINED  // Prevent unknwn.h from redefining
 DECLARE_INTERFACE(IUnknown)
 {
     STDMETHOD(QueryInterface)(THIS_ REFIID riid, void **ppvObject) PURE;

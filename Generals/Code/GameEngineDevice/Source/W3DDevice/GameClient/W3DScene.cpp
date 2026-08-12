@@ -877,7 +877,7 @@ void RTS3DScene::updateFixedLightEnvironments(RenderInfoClass & rinfo)
 		m_globalLight[globalLightIndex]->Get_Ambient(&oldAmbient);
 		oldDiffuse *= infantryLightScale;
 		oldAmbient *= infantryLightScale;
-		// GeneralsX @bugfix Mr. Meeseeks 17/06/2026 Clamp infantry lighting to 1.0f to avoid shader overflows under Vulkan/DXVK
+		// GeneralsX @bugfix Mr. Meeseeks 17/06/2026 Clamp infantry lighting to 1.0f to avoid shader overflows under Vulkan
 		static Vector3 id (1.0f, 1.0f, 1.0f);
 		oldDiffuse.Cap_Absolute_To(id);
 		oldAmbient.Cap_Absolute_To(id);

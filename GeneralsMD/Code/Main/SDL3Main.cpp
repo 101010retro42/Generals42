@@ -293,7 +293,7 @@ int main(int argc, char* argv[])
 		CommandLine::parseCommandLineForStartup();
 
 		// Retro42: Vulkan-only. The engine always runs the native Vulkan RHI backend; the old
-		// GENERALS42_RHI_BACKEND gles3/dxvk selection was retired along with those backends.
+		// GENERALS42_RHI_BACKEND backend selection was retired along with those backends.
 
 		// GeneralsX @bugfix Copilot 17/05/2026 Skip SDL3 window bootstrap for CLI/headless replay execution.
 		const bool isHeadlessMode = (TheGlobalData != nullptr && TheGlobalData->m_headless);

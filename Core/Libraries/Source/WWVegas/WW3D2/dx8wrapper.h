@@ -44,8 +44,9 @@
 #include "WWLib/always.h"
 #include "dllist.h"
 // GeneralsX @build BenderAI 10/02/2026
-// Use angle brackets (not quotes) to skip local d3d8.h stub and get DXVK headers
-// DXVK's d3d8.h includes d3d8types.h internally - no manual includes needed
+// Use angle brackets (not quotes) to skip the local d3d8.h stub and get the real headers
+// (min-dx8-sdk on Windows, Dependencies/D3D8Headers elsewhere). d3d8.h includes
+// d3d8types.h internally - no manual includes needed
 #include <d3d8.h>
 #include "WWMath/matrix4.h"
 #include "statistics.h"

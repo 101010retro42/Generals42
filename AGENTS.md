@@ -1,7 +1,7 @@
 # GeneralsX: Instructions for AI Coding Agents
 
 ## What I Am
-GeneralsX is a cross-platform port of Command & Conquer: Generals Zero Hour for **Linux and macOS**, porting legacy Windows DirectX 8 + Miles Sound code to a modern stack (SDL3 + DXVK + OpenAL + 64-bit). This is a **massive C++ game engine** (~500k LOC) preserving retail gameplay while modernizing the platform layer.
+GeneralsX is a cross-platform port of Command & Conquer: Generals Zero Hour for **Linux and macOS**, porting legacy Windows DirectX 8 + Miles Sound code to a modern stack (SDL3 + Vulkan + OpenAL + 64-bit). This is a **massive C++ game engine** (~500k LOC) preserving retail gameplay while modernizing the platform layer.
 
 ## Key Entry Points
 - `GeneralsMD/Code/Main/WinMain.cpp`
@@ -16,7 +16,7 @@ GeneralsX is a cross-platform port of Command & Conquer: Generals Zero Hour for 
 ## Architecture
 | Layer   | Technology          | Replaces                     |
 |---------|---------------------|------------------------------|
-| Graphics| DXVK                | DirectX 8 (d3d8.dll)         |
+| Graphics| Native Vulkan (RHI) | DirectX 8 (d3d8.dll)         |
 | Windowing| SDL3              | Win32 API                    |
 | Audio   | OpenAL (MiniAudio WIP)| Miles Sound System           |
 | Video   | FFmpeg              | Bink Video (intro/videos)    |
@@ -27,7 +27,7 @@ GeneralsX is a cross-platform port of Command & Conquer: Generals Zero Hour for 
 ## Golden Rules
 1. **Single codebase** – Linux and macOS build from same source
 2. **SDL3 everywhere** – No native platform calls in game code
-3. **DXVK everywhere** – DX8 → Vulkan translation on all platforms
+3. **Vulkan everywhere** – one native Vulkan backend on all platforms; the engine keeps its D3D8-shaped internal API but no D3D8 runtime is involved
 4. **OpenAL / MiniAudio Parity** – Cross-platform audio stack. Implementations and bug fixes in one MUST be replicated in the other to maintain strict feature parity.
 5. **64-bit native** – x86_64 only (32-bit via VC6 upstream)
 6. **Retail compatibility** – Original replays and mods must work
@@ -59,7 +59,7 @@ To guarantee cross-play between macOS ARM64 and Linux x86_64 without SyncCrash d
 6. **Deep CRC Memory Buffer Logging** – When a sync crash occurs and the root cause isn't obvious, the game automatically dumps a `Debug/deep_crc_YYYY-MM-DD-HH-MM-SS.bin` file containing a binary snapshot of the last 64 frames of state transfers. Use `scripts/qa/parse_deep_crc.py` to inspect these dumps and identify the exact object ID and state data that first diverged between players. Note: This requires the `RTS_BUILD_OPTION_DEEP_CRC=ON` CMake flag (which is enabled by default).
 
 ## Reference Repositories
-- **fighter19-dxvk-port** – Primary graphics/platform reference (DXVK + SDL3 on Linux)
+- **fighter19-dxvk-port** – Platform reference for the original Linux port (SDL3, D3D8 via DXVK)
 - **jmarshall-win64-modern** – Audio reference (OpenAL implementation, Generals-only)
 - **thesuperhackers-main** – Upstream baseline for regression checks
 
@@ -130,7 +130,7 @@ Docker is the recommended build method on Linux hosts to ensure all toolchain re
 
 ## Backport Rules
 **Backport to Generals when:**
-- Change is platform/backend code (SDL3, DXVK, OpenAL/MiniAudio) or a general bugfix/improvement
+- Change is platform/backend code (SDL3, Vulkan, OpenAL/MiniAudio) or a general bugfix/improvement
 - Change is in shared Core libraries
 - Change is low-risk and clearly applicable
 
@@ -139,14 +139,13 @@ Docker is the recommended build method on Linux hosts to ensure all toolchain re
 - Expansion-specific features
 - High-risk changes to Zero Hour
 
-## DXVK Source of Truth (macOS)
-- Default: GitHub fork branch `generalsx-macos-v2.6` (auto-update enabled)
-- Local mode: `-DSAGE_DXVK_USE_LOCAL_FORK=ON`
-- **Rule**: Never edit files in `build/_deps/...` directly. Always commit fixes in fork repo first.
+## Direct3D 8 headers
+- The engine compiles against D3D8 type declarations but creates no D3D8 device.
+- Windows: `min-dx8-sdk`. Everywhere else: `Dependencies/D3D8Headers` (vendored, see its README).
 
 ## Common Pitfalls
 - **Linux case sensitivity**: Include paths must match exact case. Use `scripts/tooling/cpp/fixIncludesCase.sh`.
-- **DXVK needs Vulkan**: Install `vulkan-tools`, `mesa-vulkan-drivers` or GPU drivers.
+- **Vulkan needed at runtime**: Install `vulkan-tools`, `mesa-vulkan-drivers` or GPU drivers.
 - **-logToCon only in debug**: Available only with `RTS_BUILD_OPTION_DEBUG=ON`.
 - **SDL3 from source**: Fetched via CMake FetchContent. No system package needed.
 - **Manual memory**: Always delete/delete[]. Use STLPort for VC6 legacy builds.
@@ -266,7 +265,6 @@ printf "%s" "$body" | rg '\\n' && echo "HAS_LITERAL_BACKSLASH_N=YES" || echo "HA
 - `GeneralsMD/`: Zero Hour.
 - `Generals/`: base game.
 - `Core/`: shared libraries.
-- `references/`: fbraz3-dxvk
 - `docs/WORKDIR/`: current work docs.
 - `docs/HOWTO/`: user-facing step-by-step tutorials (SagePatch config, etc.)
 - `logs/`: build/run/debug logs.
@@ -283,9 +281,9 @@ The `**` at applyTo means all files, you MUST load it everytime.
 |---|---|---|
 | [.github/instructions/git-commit.instructions.md](.github/instructions/git-commit.instructions.md) | `**` | Commit/PR message standards |
 | [.github/instructions/cpp-conventions.instructions.md](.github/instructions/cpp-conventions.instructions.md) | `**/*.{cpp,h,hpp,c}` | Code style, annotations, platform isolation |
-| [.github/instructions/build.instructions.md](.github/instructions/build.instructions.md) | `cmake/**,CMakeLists.txt,CMakePresets.json` | Build presets, DXVK source of truth |
+| [.github/instructions/build.instructions.md](.github/instructions/build.instructions.md) | `cmake/**,CMakeLists.txt,CMakePresets.json` | Build presets |
 | [.github/instructions/platform-linux.instructions.md](.github/instructions/platform-linux.instructions.md) | `scripts/build/linux/**` | Linux build notes |
-| [.github/instructions/platform-macos.instructions.md](.github/instructions/platform-macos.instructions.md) | `scripts/build/macos/**,references/fbraz3-dxvk/**` | macOS/DXVK build notes |
+| [.github/instructions/platform-macos.instructions.md](.github/instructions/platform-macos.instructions.md) | `scripts/build/macos/**` | macOS build notes |
 | [.github/instructions/docs.instructions.md](.github/instructions/docs.instructions.md) | `**/*.md` | Documentation structure and workflow |
 | [.github/instructions/scripts.instructions.md](.github/instructions/scripts.instructions.md) | `scripts/**` | Script organization and naming |
 

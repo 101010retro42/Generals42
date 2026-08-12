@@ -11,7 +11,7 @@
 
 // GeneralsX @build fbraz 10/02/2026 Bender
 // Need full RECT definition (not just forward declaration) for SetRect() function
-// DXVK windows_base.h provides complete RECT structure
+// windows_base.h provides the complete RECT structure
 #include <windows_base.h>
 
 #include "gdi_compat.h"  // For BITMAPINFOHEADER (already has RECT forward-decl)

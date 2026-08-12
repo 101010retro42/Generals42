@@ -4,7 +4,7 @@ applyTo: '**/*.{cpp,h,hpp,c}'
 
 ## Code Quality & Maintainability
 
-- **Scope discipline**: Focus on cross-platform port (SDL3, DXVK, OpenAL). Avoid unrelated refactors.
+- **Scope discipline**: Focus on cross-platform port (SDL3, Vulkan, OpenAL). Avoid unrelated refactors.
 - **Root cause**: Fix underlying issues, not symptoms. No lazy workarounds.
 - **Isolation**: Platform-specific code stays in platform layers (`Core/GameEngineDevice/`, `Core/Libraries/Source/Platform/`)
 - **Fallback paths**: Keep legacy Windows paths (DX8, Miles) intact behind `#ifdef` guards for VC6 baseline.
@@ -27,10 +27,10 @@ applyTo: '**/*.{cpp,h,hpp,c}'
 **Good** — Platform-specific code isolated in device/platform layers:
 ```cpp
 // Core/GameEngineDevice/Include/w3dgraphicsdevice.h
-#ifdef BUILD_WITH_DXVK
-    #include "dxvk_adapter.h"
+#ifdef _WIN32
+    #include <windows.h>
 #else
-    #include <d3d8.h>
+    #include "CompatLib/Include/windows_compat.h"
 #endif
 ```
 

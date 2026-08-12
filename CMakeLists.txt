@@ -67,7 +67,7 @@ endif()
 
 # Always include DX8 headers (needed for both Windows and Linux builds)
 # On Windows: min-dx8-sdk headers
-# On Linux: DXVK headers (for D3D8→Vulkan translation)
+# Elsewhere: the vendored D3D8 headers (Dependencies/D3D8Headers)
 include(cmake/dx8.cmake)
 
 # SDL3 windowing/input for Linux builds (Phase 1)
@@ -127,7 +127,7 @@ add_subdirectory(resources)
 add_subdirectory(Core)
 
 # GeneralsX @bugfix GitHubCopilot 14/04/2026 CompatLib must be configured on UNIX even when
-# only Generals (not ZH) is built. It sets up d3d8lib INTERFACE includes for DXVK headers
+# only Generals (not ZH) is built. It sets up the d3d8lib INTERFACE includes for the D3D8 headers
 # (windows_base.h) that core_wwcommon depends on transitively. When ZH is built,
 # GeneralsMD/Code/CMakeLists.txt already includes CompatLib via add_subdirectory.
 if(UNIX AND NOT RTS_BUILD_ZEROHOUR)

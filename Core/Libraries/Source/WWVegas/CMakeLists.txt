@@ -8,7 +8,7 @@ target_compile_definitions(core_wwcommon INTERFACE
 
 # GeneralsX @build BenderAI 13/02/2026 d3d8lib is INTERFACE (headers only) - safe for all
 target_link_libraries(core_wwcommon INTERFACE
-    d3d8lib     # INTERFACE target: provides DXVK/DirectX types (DWORD, BOOL, etc.)
+    d3d8lib     # INTERFACE target: provides the DirectX types (DWORD, BOOL, etc.)
     stlport
 )
 

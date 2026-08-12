@@ -974,11 +974,11 @@ void W3DDisplay::init()
 		fprintf(stderr, "DEBUG: WW3D::Init() returned: %d (%s)\n", ww3d_result, error_name);
 
 		if (ww3d_result != WW3D_ERROR_OK) {
-			fprintf(stderr, "ERROR: WW3D::Init() failed with %s - DirectX8/DXVK initialization error\n", error_name);
+			fprintf(stderr, "ERROR: WW3D::Init() failed with %s - graphics initialization error\n", error_name);
 			throw ERROR_INVALID_D3D;	//failed to initialize.  User probably doesn't have DX 8.1
 		}
 
-		// GeneralsX @bugfix felipebraz 16/02/2026 Show window after DirectX8/DXVK initialized
+		// GeneralsX @bugfix felipebraz 16/02/2026 Show window after the renderer is initialized
 		#ifndef _WIN32
 		extern SDL_Window* TheSDL3Window;
 		if (TheSDL3Window) {

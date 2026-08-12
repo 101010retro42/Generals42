@@ -89,7 +89,7 @@ static WW3DFormat findFormat(const WW3DFormat formats[], WW3DFormat fallback = W
 		}
 
 	}
-	// GeneralsX @bugfix W3DRadar: When DXVK/MoltenVK caps query returns no supported
+	// GeneralsX @bugfix W3DRadar: When the caps query returns no supported
 	// format (e.g. CheckDeviceFormat fails on macOS for R8G8B8/R5G6B5), fall back to 
 	// the provided fallback which is guaranteed to be supported on any modern Vulkan-capable GPU. 
 	// Without this, texture creation silently produces a null D3D texture and crashes later in buildTerrainTexture.
@@ -1084,7 +1084,7 @@ void W3DRadar::buildTerrainTexture( TerrainLogic *terrain )
 	surface = m_terrainTexture->Get_Surface_Level();
 	DEBUG_ASSERTCRASH( surface, ("W3DRadar: Can't get surface for terrain texture") );
 	// GeneralsX @bugfix BenderAI 24/02/2026 W3DRadar: Guard against null surface level — can occur
-	// when terrain texture creation silently fails (e.g. DXVK format fallback still not supported).
+	// when terrain texture creation silently fails (e.g. the format fallback is still not supported).
 	// Without this guard the code dereferences a null pointer and crashes at surfaceDesc offset 0x18.
 	if( !surface )
 	{
@@ -1320,7 +1320,7 @@ void W3DRadar::clearShroud()
 		return;
 #endif
 
-	// GeneralsX @bugfix felipebraz 10/06/2025 Defensive null check: on macOS/DXVK the underlying
+	// GeneralsX @bugfix felipebraz 10/06/2025 Defensive null check: on macOS the underlying
 	// D3D texture creation may fail silently (DX8_ErrorCode is a no-op in non-debug builds), leaving
 	// Get_Surface_Level() returning nullptr. reset() already does this for the other textures.
 	if (!m_shroudTexture)

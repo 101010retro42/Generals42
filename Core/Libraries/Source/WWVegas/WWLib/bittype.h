@@ -74,7 +74,7 @@ typedef float				float32;
 typedef double				float64;
 
 // TheSuperHackers @build 09/02/2025 Bender
-// Win32 types: use uint32_t on Linux 64-bit to match DXVK, unsigned long on Windows 32-bit
+// Win32 types: use uint32_t on Linux 64-bit to match the D3D8 headers, unsigned long on Windows 32-bit
 #if defined(__linux__) || defined(__APPLE__)
     // Linux/macOS: long is 64-bit on x86_64, use uint32_t to match Win32 behavior
     typedef uint32_t DWORD;

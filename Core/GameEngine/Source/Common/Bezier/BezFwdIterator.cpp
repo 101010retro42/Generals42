@@ -57,7 +57,7 @@ void BezFwdIterator::start()
 	float d2 = d * d;
 	float d3 = d * d2;
 
-// TheSuperHackers @build fighter19 11/02/2026 Add GLM conditional compilation for Linux DXVK compatibility
+// TheSuperHackers @build fighter19 11/02/2026 Add GLM conditional compilation for the Linux port
 #ifndef SAGE_USE_GLM
 	D3DXVECTOR4 px(mBezSeg.m_controlPoints[0].x, mBezSeg.m_controlPoints[1].x, mBezSeg.m_controlPoints[2].x, mBezSeg.m_controlPoints[3].x);
 	D3DXVECTOR4 py(mBezSeg.m_controlPoints[0].y, mBezSeg.m_controlPoints[1].y, mBezSeg.m_controlPoints[2].y, mBezSeg.m_controlPoints[3].y);

@@ -1470,7 +1470,7 @@ void DX8SkinFVFCategoryContainer::Render()
 					verts[v].nz=(*norm)[2];
 					// Force diffuse to white (0xFFFFFFFF) because Base Game infantry 
 					// often have black vertex colors baked into their W3D files
-					// which causes them to render completely black in DXVK when D3DTA_DIFFUSE is used.
+					// which caused them to render completely black on the D3D8 reference when D3DTA_DIFFUSE is used.
 					verts[v].diffuse=0xFFFFFFFF;
 					if (diffuse) {
 						diffuse++; // Advance the pointer if it exists, to keep it in sync if needed (though we only use it here)
@@ -1515,7 +1515,7 @@ void DX8SkinFVFCategoryContainer::Render()
 		//Flush the meshes which fit in the vertex buffer, applying all texture variations
 		// GeneralsX @bugfix fbraz3 19/06/2026 Force COLOR1 diffuse source and disable D3D lighting for skins.
 		// Skinned mesh verts have diffuse=0xFFFFFFFF baked in (see vertex fill loop above).
-		// With D3DRS_LIGHTING=TRUE and D3DMCS_MATERIAL, DXVK's lighting equation produces black
+		// With D3DRS_LIGHTING=TRUE and D3DMCS_MATERIAL, the D3D8 lighting equation produces black
 		// when no LightEnvironment is set. Forcing COLOR1 makes D3DTA_DIFFUSE=vertex.diffuse=white,
 		// so MODULATE(texture, white)=texture - matching original VC6/D3D8 behavior.
 		DX8Wrapper::Apply_Render_State_Changes();

@@ -89,7 +89,7 @@ typedef float FLOAT;
 #define CONST const
 #endif
 
-// Note: RGNDATA provided by DXVK windows_base.h on Linux
+// Note: RGNDATA provided by windows_base.h on Linux
 // (included via d3d8.h → windows.h). Windows SDK provides on Windows builds.
 
 // TheSuperHackers @build 10/02/2026 Bender

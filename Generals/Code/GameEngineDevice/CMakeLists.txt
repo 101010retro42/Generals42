@@ -185,7 +185,7 @@ if(WIN32)
         Source/Win32Device/GameClient/Win32Mouse.cpp
     )
 else()
-    # Linux-specific files (SDL3, DXVK)
+    # Linux-specific files (SDL3)
     list(APPEND GAMEENGINEDEVICE_SRC
         Source/SDL3GameEngine.cpp
         Include/SDL3GameEngine.h

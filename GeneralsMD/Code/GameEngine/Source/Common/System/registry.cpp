@@ -47,7 +47,7 @@ typedef void* HKEY;  // Stub type for Linux (unused but needed for compilation)
 
 // GeneralsX @build felipebraz 11/02/2026 Phase 1.5 - Linux port
 // Windows Registry API not available on Linux.
-// Approach adapted from fighter19's DXVK port: map registry keys to
+// Approach adapted from fighter19's Linux port: map registry keys to
 // environment variables (CNC_GENERALS_<KEY>, CNC_ZH_<KEY>), with a
 // relative-path fallback for the standard project layout.
 #ifdef _UNIX

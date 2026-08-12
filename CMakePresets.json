@@ -40,7 +40,7 @@
         },
         {
             "name": "linux64-deploy",
-            "displayName": "Linux 64-bit DXVK/SDL3/OpenAL Release",
+            "displayName": "Linux 64-bit Vulkan/SDL3/OpenAL Release",
             "inherits": "default-vcpkg",
             "generator": "Ninja",
             "hidden": false,
@@ -60,7 +60,7 @@
         },
         {
             "name": "linux64-openal",
-            "displayName": "Linux 64-bit DXVK/SDL3/OpenAL Release (Legacy)",
+            "displayName": "Linux 64-bit Vulkan/SDL3/OpenAL Release (Legacy)",
             "inherits": "default-vcpkg",
             "generator": "Ninja",
             "hidden": false,
@@ -138,7 +138,7 @@
         },
         {
             "name": "linux64-miniaudio",
-            "displayName": "Linux 64-bit DXVK/SDL3/MiniAudio Release",
+            "displayName": "Linux 64-bit Vulkan/SDL3/MiniAudio Release",
             "inherits": "linux64-deploy",
             "generator": "Ninja",
             "hidden": false,
@@ -161,20 +161,20 @@
         {
             "name": "linux64-deploy",
             "configurePreset": "linux64-deploy",
-            "displayName": "Build Linux 64-bit DXVK/SDL3/OpenAL Release",
-            "description": "Build Linux 64-bit with DXVK graphics, SDL3 windowing, and OpenAL audio"
+            "displayName": "Build Linux 64-bit Vulkan/SDL3/OpenAL Release",
+            "description": "Build Linux 64-bit with Vulkan graphics, SDL3 windowing, and OpenAL audio"
         },
         {
             "name": "linux64-openal",
             "configurePreset": "linux64-openal",
-            "displayName": "Build Linux 64-bit DXVK/SDL3/OpenAL Release (Legacy)",
-            "description": "Build Linux 64-bit with DXVK graphics, SDL3 windowing, and OpenAL audio (legacy)"
+            "displayName": "Build Linux 64-bit Vulkan/SDL3/OpenAL Release (Legacy)",
+            "description": "Build Linux 64-bit with Vulkan graphics, SDL3 windowing, and OpenAL audio (legacy)"
         },
         {
             "name": "linux64-miniaudio",
             "configurePreset": "linux64-miniaudio",
-            "displayName": "Build Linux 64-bit DXVK/SDL3/MiniAudio Release",
-            "description": "Build Linux 64-bit with DXVK graphics, SDL3 windowing, and MiniAudio audio (experimental)"
+            "displayName": "Build Linux 64-bit Vulkan/SDL3/MiniAudio Release",
+            "description": "Build Linux 64-bit with Vulkan graphics, SDL3 windowing, and MiniAudio audio (experimental)"
         }
     ],
     "workflowPresets": [

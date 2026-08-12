@@ -41,7 +41,7 @@
 
 #include "WWLib/always.h"
 #include "ww3dformat.h"
-// GeneralsX @build fbraz 10/02/2026 Include DXVK d3d8.h on Linux
+// GeneralsX @build fbraz 10/02/2026 Include d3d8.h on Linux (vendored headers)
 #include <d3d8.h>
 
 class DX8Caps

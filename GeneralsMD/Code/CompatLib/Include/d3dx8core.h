@@ -24,7 +24,7 @@ typedef enum eD3DXFilters
     D3DX_FILTER_BOX,
 } eD3DXFilters;
 
-// These defines belong into d3d8 of DXVK-Native
+// These defines belong into the d3d8 headers
 #define D3DPRESENT_RATE_DEFAULT          0x00000000
 #define D3DSGR_CALIBRATE                 0x00000001
 #define D3DSGR_NO_CALIBRATION            0x00000002

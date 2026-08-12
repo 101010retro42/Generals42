@@ -65,7 +65,7 @@ class GameWindow;
  * Replaces Win32-specific window handling with SDL3 on Linux.
  *
  * Features:
- * - SDL3 window creation with Vulkan support (for DXVK)
+ * - SDL3 window creation with Vulkan support
  * - SDL3 event polling integrated with game loop
  * - Factory methods for input (Mouse, Keyboard) and audio managers
  * - Compatible with existing GameEngine subsystems

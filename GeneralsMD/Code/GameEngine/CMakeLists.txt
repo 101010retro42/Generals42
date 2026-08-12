@@ -1176,7 +1176,7 @@ target_link_libraries(z_gameengine PRIVATE
 target_link_libraries(z_gameengine PUBLIC
     corei_gameengine_public
     z_wwvegas
-    d3d8lib  # Ensure DirectX8 headers available (Windows SDK or DXVK)
+    d3d8lib  # Ensure the DirectX 8 headers are available
 )
 
 target_precompile_headers(z_gameengine PRIVATE

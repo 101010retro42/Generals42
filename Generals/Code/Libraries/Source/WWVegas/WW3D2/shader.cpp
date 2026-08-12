@@ -406,7 +406,7 @@ const Blend dstBlendLUT[ShaderClass::DSTBLEND_MAX] =
  * HISTORY:                                                                                    *
  *   4/24/2001  gth : Created.                                                                 *
  *=============================================================================================*/
-// GeneralsX @bugfix Mr. Meeseeks 18/06/2026 Align shader class rendering logic and categories with Zero Hour to fix skinned mesh infantry rendering black on Vulkan/DXVK
+// GeneralsX @bugfix Mr. Meeseeks 18/06/2026 Align shader class rendering logic and categories with Zero Hour to fix skinned mesh infantry rendering black on Vulkan
 void ShaderClass::Apply()
 {
 	unsigned long diff;

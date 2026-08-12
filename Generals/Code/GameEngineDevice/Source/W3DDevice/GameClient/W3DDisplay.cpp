@@ -882,7 +882,7 @@ void W3DDisplay::init()
 		if (WW3D::Init( ApplicationHWnd ) != WW3D_ERROR_OK)
 			throw ERROR_INVALID_D3D;	//failed to initialize.  User probably doesn't have DX 8.1
 
-		// GeneralsX @bugfix felipebraz 16/02/2026 Show window after DirectX8/DXVK initialized
+		// GeneralsX @bugfix felipebraz 16/02/2026 Show window after the renderer is initialized
 		#ifndef _WIN32
 		extern SDL_Window* TheSDL3Window;
 		if (TheSDL3Window) {

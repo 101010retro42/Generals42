@@ -43,13 +43,13 @@ typedef HANDLE HDC;
 typedef HANDLE HBITMAP;
 
 // GeneralsX @build fbraz 10/02/2026 Bender
-// RECT structure: DXVK windows_base.h already defines this (windows_base.h line ~145)
-// Just forward-declare for type safety, actual definition comes from DXVK
+// RECT structure: windows_base.h already defines this (windows_base.h line ~145)
+// Just forward-declare for type safety, actual definition comes from windows_base.h
 struct RECT;
 
 // GeneralsX @build fbraz 11/02/2026 Bender
-// SIZE structure: DXVK windows_base.h already defines this (windows_base.h line ~157)  
-// Just forward-declare for type safety, actual definition (including LPSIZE, PSIZE) comes from DXVK
+// SIZE structure: windows_base.h already defines this (windows_base.h line ~157)  
+// Just forward-declare for type safety, actual definition (including LPSIZE, PSIZE) comes from windows_base.h
 struct SIZE;
 
 // GeneralsX @build fbraz 11/02/2026 BenderAI - TEXTMETRIC structure (font metrics)
@@ -77,7 +77,7 @@ typedef struct tagTEXTMETRIC {
 } TEXTMETRIC;
 
 // GeneralsX @build fbraz 11/02/2026 BenderAI - GDI pointer types
-// LPSIZE: SIZE pointer (SIZE itself provided by DXVK windows_base.h)
+// LPSIZE: SIZE pointer (SIZE itself provided by windows_base.h)
 // LPTEXTMETRIC: TEXTMETRIC pointer  
 typedef SIZE *LPSIZE;
 typedef TEXTMETRIC *LPTEXTMETRIC;

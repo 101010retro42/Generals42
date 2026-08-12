@@ -112,7 +112,7 @@ static_assert(ARRAY_SIZE(TheDrawableIconNames) == MAX_ICONS + 1, "Incorrect arra
 
 // GeneralsX @bugfix GitHubCopilot 24/05/2026 Resolve Drawable caption fonts through a deterministic fallback chain when localized font names are unavailable.
 // GeneralsX @bugfix FelipeBraz 03/06/2026 Preferred known Unicode-supporting fonts (Arial Unicode MS) over configured DrawableCaptionFont
-// to ensure Cyrillic and other non-Latin characters render correctly via DXVK on macOS.
+// to ensure Cyrillic and other non-Latin characters render correctly on macOS.
 static GameFont *ResolveDrawableCaptionFont()
 {
 	GameFont *font = nullptr;

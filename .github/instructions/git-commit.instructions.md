@@ -40,7 +40,7 @@ Must be one of:
 - Name of affected code, file, directory, or logical component
 - Can span multiple scopes if needed (omit scope in that case)
 - Use lowercase with dashes (kebab-case)
-- Examples: `graphics`, `audio-openal`, `cmake-presets`, `dxvk-macos`
+- Examples: `graphics`, `audio-openal`, `cmake-presets`
 
 ### Description/Subject
 
@@ -73,7 +73,7 @@ feat: add SDL3 event handling for cross-platform input
 
 ### Fix with scope and body
 ```
-fix(dxvk-macos): correct MoltenVK initialization on ARM64
+fix(graphics): correct MoltenVK initialization on ARM64
 
 The Meson build was not passing -arch arm64 explicitly,
 causing Rosetta2 to interfere. Updated meson-arm64-native.ini
@@ -131,8 +131,6 @@ docs: update macOS build instructions for Vulkan SDK setup
 - PR title should follow the same format as commit messages
 - the PR description should provide context and link to related issues
 - PR targets must be against main branch of `fbraz3/GeneralsX` repo, unless it's a user instruction to do otherwise (e.g., "Merge to `develop` branch" or "Merge to `feature/xyz` branch")
-- There is a subproject called `dxvk-macos` located under `references/fbraz3-dxvk` folder, which is a fork of the original DXVK project. Commits related to that subproject should be made in that repository and follow the same commit message standards.
-- `fbraz3-dxvk` subproject PRs should target the `generalsx-macos-v2.6` branch of `fbraz3/dxvk` repository, and follow the same commit message standards.
 
 ---
 

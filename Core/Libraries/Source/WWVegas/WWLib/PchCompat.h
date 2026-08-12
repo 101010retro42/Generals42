@@ -25,7 +25,7 @@
  * On Linux/Unix, these headers are replaced with stubs or platform compatibility shims.
  * 
  * TheSuperHackers @build 08/02/2026
- * Phase 1 Linux Port - Graphics Layer (DXVK)
+ * Linux port - graphics layer
  */
 
 #pragma once

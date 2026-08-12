@@ -201,7 +201,7 @@ if(WIN32)
         Source/Win32Device/GameClient/Win32Mouse.cpp
     )
 else()
-    # Linux-specific files (SDL3, OpenAL+FFmpeg audio, DXVK)
+    # Linux-specific files (SDL3, OpenAL+FFmpeg audio)
     list(APPEND GAMEENGINEDEVICE_SRC
         Source/SDL3GameEngine.cpp
         Source/SDL3Device/GameClient/SDL3Mouse.cpp

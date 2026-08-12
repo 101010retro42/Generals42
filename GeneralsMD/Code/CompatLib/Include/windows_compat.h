@@ -2,18 +2,18 @@
 
 #include <string.h>  // For memset, used by GlobalMemoryStatus stub
 
-// GeneralsX @build BenderAI 12/02/2026 Pre-define guards to prevent DXVK conflicts
-// CRITICAL: Define these BEFORE including windows_base.h so DXVK skips its incomplete versions!
+// GeneralsX @build BenderAI 12/02/2026 Pre-define guards to prevent windows_base.h conflicts
+// CRITICAL: Define these BEFORE including windows_base.h so windows_base.h skips its incomplete versions!
 #ifndef _WIN32
-#define _MEMORYSTATUS_DEFINED  // Tell DXVK: we'll provide the full 8-field MEMORYSTATUS later
-#define _IUNKNOWN_DEFINED      // Tell DXVK: we'll provide IUnknown via DECLARE_INTERFACE later
+#define _MEMORYSTATUS_DEFINED  // Tell windows_base.h: we'll provide the full 8-field MEMORYSTATUS later
+#define _IUNKNOWN_DEFINED      // Tell windows_base.h: we'll provide IUnknown via DECLARE_INTERFACE later
 #endif
 
-// GeneralsX @build BenderAI 12/02/2026 Include DXVK Windows types FIRST
-// CRITICAL: On Linux, DXVK provides core Windows types (WINBOOL, LARGE_INTEGER, PALETTEENTRY, etc.)
+// GeneralsX @build BenderAI 12/02/2026 Include the windows_base.h types FIRST
+// CRITICAL: On Linux, windows_base.h provides core Windows types (WINBOOL, LARGE_INTEGER, PALETTEENTRY, etc.)
 // Must be included BEFORE our compatibility layer so d3d8types.h can find them!
 #ifndef _WIN32
-#include <windows_base.h>  // DXVK's minimal Windows API (DWORD, BOOL, WINBOOL, LARGE_INTEGER, etc.)
+#include <windows_base.h>  // minimal Windows API (Dependencies/D3D8Headers) (DWORD, BOOL, WINBOOL, LARGE_INTEGER, etc.)
 #endif
 
 #ifndef CALLBACK
@@ -106,13 +106,13 @@ typedef const void *LPCVOID;
 #define FACILITY_ITF 4  // Interface-specific facility code
 #endif
 
-// Note: PALETTEENTRY, LARGE_INTEGER, RGNDATA provided by DXVK windows_base.h on Linux
+// Note: PALETTEENTRY, LARGE_INTEGER, RGNDATA provided by windows_base.h on Linux
 // (included via d3d8.h). These types are Windows SDK on Windows builds.
 
 #define HIWORD(value) ((((uint32_t)(value) >> 16) & 0xFFFF))
 #define LOWORD(value) (((uint32_t)(value) & 0xFFFF))
 
-// Copied from windows_base.h from DXVK-Native
+// Copied from windows_base.h
 #ifndef MAKE_HRESULT
 #define MAKE_HRESULT(sev, fac, code) \
 	((HRESULT)(((unsigned long)(sev) << 31) | ((unsigned long)(fac) << 16) | ((unsigned long)(code))))

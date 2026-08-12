@@ -28,7 +28,7 @@ Scripts for Linux native and Docker-based builds:
 - `run-macos-zh.sh` - Launch the game
 
 #### `build/windows/` - Windows Build (Pending)
-Reserved for modern Windows toolchain (VS2022 + SDL3 + DXVK + MiniAudio)
+Reserved for modern Windows toolchain (VS2022 + SDL3 + MiniAudio)
 
 ### `env/` - Environment Setup
 
@@ -51,7 +51,6 @@ Reserved for modern Windows toolchain (VS2022 + SDL3 + DXVK + MiniAudio)
 #### `tooling/cpp/maintenance/` - C++ Code Maintenance
 Utilities for large-scale code refactoring and fixes:
 - `fix_*.py` - Targeted fixes (matrix conversions, water rendering, noise, debug logging, Windows API)
-- `monitor-dxvk-build.py` - DXVK build monitoring tool
 - `*_refactor_*.py` - Code transformation scripts (string classes, etc.)
 - `remove_*.py` / `replace_*.py` - Include guard and pragma cleanup
 - `unify_move_files.py` - Move files between Generals/GeneralsMD/Core with CMakeLists.txt updates
