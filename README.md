@@ -17,6 +17,23 @@ groundwork this fork stands on — we expect to keep syncing from it.
 This project is single-player focused; online play is not the focus right now. No new art
 or assets planned either — this is code work relying on what the game already has.
 
+![A Generals42 armoured push](docs/images/showcase/army-assault.jpg)
+
+Native Vulkan, your monitor's resolution, uncapped render rate — with the simulation still
+locked to the speed the game was authored for.
+
+![The production overview strip](docs/images/showcase/overview-zoom.jpg)
+
+Every factory's queue and every building under construction in one strip. Click a tile to jump
+to it, right-click to cancel its last order.
+
+![Build icons drawn from 60x48 art and from 120x96 art](docs/images/showcase/hd-cameos.jpg)
+
+Build icons repointed at the larger art already sitting in your own game files.
+
+**[Features in detail →](docs/showcase.md)** — stances, patrol routes, multi-building selection,
+selection splitting, the camera page, and the rest, with screenshots of each.
+
 ## What we have so far
 
 Rendering and platform:
@@ -37,6 +54,8 @@ Units and AI:
   inside it, instead of watching their post get shelled from just outside their vision.
 - Patrolling: give Defend a route and units attack-follow it forever, ping-ponging between
   the waypoints.
+- Defenders that leave their post to fight return and then turn to face where the attack came
+  from, instead of keeping whatever heading the walk back left them with.
 - Self-preservation: harvesters and dozers flee attackers that would kill them, infantry
   sidesteps incoming crushers, vehicles crush weak infantry on their own.
 - Smarter target picking: units coordinate targets instead of overkilling one, value enemy
@@ -50,7 +69,10 @@ Interface:
   under construction — click to jump, right-click to cancel.
 - Continuous recruitment: set a factory to repeat its queue.
 - Select multiple factories at once and distribute unit orders and upgrades between them.
-- HD command-button icons, generated from your own game files (`tools/assetpatch/`).
+- Split a mixed selection apart by unit type from the command bar.
+- Captured enemy superweapons and base powers fire from your own shortcut bar.
+- HD build icons for units and buildings, generated from your own game files
+  (`tools/assetpatch/`).
 - A camera settings page (zoom limits, scroll speed, middle-mouse pitch).
 
 Every behavior change can be switched off individually (`GENERALS42_*` environment

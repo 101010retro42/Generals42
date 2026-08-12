@@ -3730,8 +3730,13 @@ void ControlBar::populateSpecialPowerShortcut( Player *player)
 					continue;
 
 				// Retro42: don't show a power the player can't actually fire — a science- or
-				// upgrade-locked general ability carried by a captured building. The 3 superweapons
-				// require neither, so they always pass this gate; captured general powers are hidden.
+				// upgrade-locked general ability carried by a captured building. The engine enforces
+				// the same rule sim-side (SpecialPowerModule::canDoSpecialPower checks hasScience),
+				// so a shown-but-dead button would just lie. Six shortcut buttons need neither and
+				// therefore always pass: the three superweapons (Particle Uplink Cannon, Neutron
+				// Missile, SCUD Storm), the Laser general's cannon variant, and the two USA base
+				// abilities — Spy Satellite scan and CIA Intelligence. Promotion-gated powers
+				// (Paradrop, A10, Carpet Bomb, Daisy Cutter, Leaflet Drop, Spectre) stay hidden.
 				if( BitIsSet( cb->getOptions(), NEED_UPGRADE ) )
 				{
 					const UpgradeTemplate *reqUp = cb->getUpgradeTemplate();
