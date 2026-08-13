@@ -45,6 +45,11 @@ Rendering and platform:
 - First run just works: highest quality preset, native resolution, no 2003 hardware quiz.
 - Stutter-free screenshots (background-encoded PNG).
 
+Audio:
+- SDL3_mixer is the sound backend, with 3D sound placement reimplemented to match what the
+  game rendered before. Decoding moved off the game thread, and a batch of speech and
+  scripted-audio fixes came with it.
+
 Units and AI:
 - Group movement rework: no more single-file convoys — groups travel as wide formations that
   narrow at bridges and gaps, then fan back out, and settle into a blob at the destination
