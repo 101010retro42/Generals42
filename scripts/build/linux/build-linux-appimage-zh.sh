@@ -18,7 +18,7 @@ APPIMAGETOOL_SHA256="${APPIMAGETOOL_SHA256:-ed4ce84f0d9caff66f50bcca6ff6f35aae54
 
 SDL3_LIB_DIR="${BUILD_DIR}/_deps/sdl3-build"
 SDL3_IMAGE_LIB_DIR="${BUILD_DIR}/_deps/sdl3_image-build"
-OPENAL_LIB_DIR="${BUILD_DIR}/_deps/openal_soft-build"
+SDL3_MIXER_LIB_DIR="${BUILD_DIR}/_deps/sdl3_mixer-build"
 FFMPEG_LIB_DIR="/usr/lib/x86_64-linux-gnu"
 FFMPEG_DEP_LIB_DIR="/lib/x86_64-linux-gnu"
 BINARY_SRC="${BUILD_DIR}/GeneralsMD/GeneralsXZH"
@@ -143,7 +143,7 @@ chmod +x "${APPDIR}/usr/bin/GeneralsXZH"
 cp "${GAMESPY_LIB}" "${APPDIR}/usr/lib/"
 copy_optional_libs "${SDL3_LIB_DIR}" "libSDL3.so*"
 copy_optional_libs "${SDL3_IMAGE_LIB_DIR}" "libSDL3_image.so*"
-copy_optional_libs "${OPENAL_LIB_DIR}" "libopenal.so*"
+copy_optional_libs "${SDL3_MIXER_LIB_DIR}" "libSDL3_mixer.so*"
 
 # GeneralsX @bugfix GitHubCopilot 10/04/2026 Bundle FFmpeg SONAME-compatible libs to avoid host version mismatch (e.g. Ubuntu 25.10).
 copy_codec_dep "libavcodec.so*"
@@ -292,12 +292,6 @@ if [[ -n "${CNC_GENERALS_PATH:-}" ]]; then
     echo "INFO: AppImage base Generals path: ${CNC_GENERALS_PATH}"
 fi
 
-if [[ -z "${ALSOFT_DISABLE_CPU_EXTS:-}" ]]; then
-    export ALSOFT_DISABLE_CPU_EXTS="all"
-fi
-if [[ -z "${ALSOFT_DRIVERS:-}" ]]; then
-    export ALSOFT_DRIVERS="pulse,alsa,oss,jack,null,wave"
-fi
 
 exec "${APPDIR}/usr/bin/GeneralsXZH" "$@"
 EOF

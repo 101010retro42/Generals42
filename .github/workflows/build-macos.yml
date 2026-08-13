@@ -106,11 +106,11 @@ jobs:
 
           brew install sdl3
 
-          # NOTE: OpenAL Soft is intentionally NOT installed via Homebrew.
-          # It is fetched via CMake FetchContent in cmake/openal.cmake (v1.24.2).
-          # Installing Homebrew openal-soft was unreliable on Apple Silicon M-series:
-          # Intel Homebrew (/usr/local) installs x86_64-only binaries which fail to
-          # link against native arm64 builds. FetchContent compiles for the native arch.
+          # NOTE: audio libraries are intentionally NOT installed via Homebrew.
+          # SDL3_mixer is fetched via CMake FetchContent in cmake/sdl3mixer.cmake, for the same
+          # reason openal-soft was before it: Intel Homebrew (/usr/local) installs x86_64-only
+          # binaries which fail to link against native arm64 builds. FetchContent compiles for
+          # the native arch.
 
           # Verify all tools are available
           cmake --version | head -1

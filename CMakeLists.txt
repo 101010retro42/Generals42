@@ -88,17 +88,7 @@ include(cmake/gamespy.cmake)
 include(cmake/lzhl.cmake)
 include(cmake/stb.cmake)
 
-# GeneralsX @bugfix fbraz 10/03/2026 Include openal.cmake here (before Core subdirectory)
-# so OpenAL::OpenAL target is available when Core/GameEngineDevice/CMakeLists.txt processes.
-# openal.cmake is self-guarded with if(SAGE_USE_OPENAL), so this is always safe to include.
-include(cmake/openal.cmake)
-
-# GeneralsX @feature fbraz 11/06/2026 Include miniaudio.cmake here (before Core subdirectory)
-# so miniaudio_lib target is available when Core/GameEngineDevice/CMakeLists.txt processes.
-# miniaudio.cmake is self-guarded with if(SAGE_USE_MINIAUDIO), so this is always safe to include.
-include(cmake/miniaudio.cmake)
-
-# GeneralsX @feature Retro42 13/08/2026 Include sdl3mixer.cmake here (before Core subdirectory)
+# Retro42 @feature 13/08/2026 Include sdl3mixer.cmake here (before Core subdirectory)
 # so SDL3_mixer::SDL3_mixer is available when Core/GameEngineDevice/CMakeLists.txt processes.
 # sdl3mixer.cmake is self-guarded with if(SAGE_USE_SDL3MIXER), so this is always safe to include.
 include(cmake/sdl3mixer.cmake)

@@ -96,7 +96,6 @@ jobs:
             autoconf-archive \
             libtool \
             libltdl-dev \
-            libopenal-dev \
             libasound2-dev \
             libpulse-dev \
             libaudio-dev \
@@ -240,7 +239,7 @@ jobs:
           find "build/${{ inputs.preset }}/_deps/sdl3_image-build" -name "*.so*" -exec cp -v {} "${RUNTIME_DIR}/" \; 2>/dev/null || true
 
           echo "  Copying OpenAL library..."
-          find "build/${{ inputs.preset }}/_deps/openal_soft-build" -name "*.so*" -exec cp -v {} "${RUNTIME_DIR}/" \; 2>/dev/null || true
+          find "build/${{ inputs.preset }}/_deps/sdl3_mixer-build" -name "libSDL3_mixer.so*" -exec cp -v {} "${RUNTIME_DIR}/" \; 2>/dev/null || true
 
           # GeneralsX @build GitHubCopilot 17/05/2026 Bundle FFmpeg runtime libs transitively so replay CI does not depend on host SONAME layout.
           echo "  Copying FFmpeg runtime libraries..."
@@ -278,8 +277,8 @@ jobs:
             echo "ERROR: Missing required runtime library: libSDL3.so*"
             exit 1
           fi
-          if ! compgen -G "${RUNTIME_DIR}/libopenal.so*" > /dev/null; then
-            echo "ERROR: Missing required runtime library: libopenal.so*"
+          if ! compgen -G "${RUNTIME_DIR}/libSDL3_mixer.so*" > /dev/null; then
+            echo "ERROR: Missing required runtime library: libSDL3_mixer.so*"
             exit 1
           fi
           if ! compgen -G "${RUNTIME_DIR}/libavcodec.so*" > /dev/null; then

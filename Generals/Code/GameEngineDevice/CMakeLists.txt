@@ -195,9 +195,8 @@ else()
         Include/SDL3Device/GameClient/SDL3Keyboard.h
     )
 
-    # GeneralsX @refactor fbraz3 31/03/2026 OpenALAudioDevice sources now in Core/GameEngineDevice
-    # OpenALAudioManager.cpp, OpenALAudioStream.cpp, OpenALAudioCache.cpp and FFmpegFile.cpp
-    # are provided by corei_gameenginedevice_private when SAGE_USE_OPENAL is enabled.
+    # Retro42 @feature 13/08/2026 The audio backend sources live in Core/GameEngineDevice
+    # and are provided by corei_gameenginedevice_private when SAGE_USE_SDL3MIXER is enabled.
 endif()
 
 add_library(g_gameenginedevice STATIC)
@@ -236,23 +235,7 @@ if(SAGE_USE_SDL3)
     target_link_libraries(g_gameenginedevice PUBLIC sdl3lib)
 endif()
 
-# GeneralsX @feature BenderAI 10/03/2026 - OpenAL audio backend (ported from GeneralsMD/Zero Hour)
-# GeneralsX @refactor fbraz3 31/03/2026 Headers/sources now in Core/GameEngineDevice; include dirs via corei_gameenginedevice_private/public
-if(SAGE_USE_OPENAL)
-    include(${CMAKE_SOURCE_DIR}/cmake/openal.cmake)
-    find_package(OpenAL REQUIRED)
-    target_link_libraries(g_gameenginedevice PUBLIC OpenAL::OpenAL)
-endif()
-
-# GeneralsX @feature fbraz 11/06/2026 MiniAudio audio backend (alternative to OpenAL)
-if(SAGE_USE_MINIAUDIO)
-    if(NOT TARGET miniaudio_lib)
-        message(FATAL_ERROR "SAGE_USE_MINIAUDIO is ON but miniaudio_lib target not found. Include cmake/miniaudio.cmake first.")
-    endif()
-    target_link_libraries(g_gameenginedevice PUBLIC miniaudio_lib)
-endif()
-
-# GeneralsX @feature Retro42 13/08/2026 SDL3_mixer audio backend (alternative to OpenAL)
+# Retro42 @feature 13/08/2026 SDL3_mixer audio backend
 if(SAGE_USE_SDL3MIXER)
     if(NOT TARGET SDL3_mixer::SDL3_mixer)
         message(FATAL_ERROR "SAGE_USE_SDL3MIXER is ON but SDL3_mixer::SDL3_mixer was not found. Include cmake/sdl3mixer.cmake first.")

@@ -62,7 +62,7 @@ modules:
           -DFETCHCONTENT_UPDATES_DISCONNECTED=ON \
           -DFETCHCONTENT_SOURCE_DIR_SDL3=/run/build/generalsx/sdl3-src \
           -DFETCHCONTENT_SOURCE_DIR_SDL3_IMAGE=/run/build/generalsx/sdl3-image-src \
-          -DFETCHCONTENT_SOURCE_DIR_OPENAL_SOFT=/run/build/generalsx/openal-soft-src \
+          -DFETCHCONTENT_SOURCE_DIR_SDL3_MIXER=/run/build/generalsx/sdl3-mixer-src \
           -DFETCHCONTENT_SOURCE_DIR_GAMESPY=/run/build/generalsx/gamespy-src \
           -DFETCHCONTENT_SOURCE_DIR_LZHL=/run/build/generalsx/lzhl-src/CompLibHeader \
           -DFETCHCONTENT_SOURCE_DIR_GAMEMATH=/run/build/generalsx/gamemath-src \
@@ -77,7 +77,6 @@ modules:
       - install -d /app/lib
       - if [ -d build-flatpak/_deps/sdl3-build ]; then cp -a build-flatpak/_deps/sdl3-build/libSDL3.so* /app/lib/; fi
       - if [ -d build-flatpak/_deps/sdl3_image-build ]; then cp -a build-flatpak/_deps/sdl3_image-build/libSDL3_image.so* /app/lib/; fi
-      - if [ -d build-flatpak/_deps/openal_soft-build ]; then cp -a build-flatpak/_deps/openal_soft-build/libopenal.so* /app/lib/; fi
       - if [ -d build-flatpak/_deps/sdl3_mixer-build ]; then cp -a build-flatpak/_deps/sdl3_mixer-build/libSDL3_mixer.so* /app/lib/; fi
       - find build-flatpak -name "libgamespy.so*" -type f -exec cp -a {} /app/lib/ \;
       # SagePatch (optional QoL, gated by RTS_BUILD_OPTION_SAGE_PATCH at build).
@@ -162,9 +161,9 @@ modules:
         dest: sdl3-image-src
         strip-components: 1
       - type: archive
-        url: https://github.com/kcat/openal-soft/archive/refs/tags/1.24.2.tar.gz
-        sha256: 7efd383d70508587fbc146e4c508771a2235a5fc8ae05bf6fe721c20a348bd7c
-        dest: openal-soft-src
+        url: https://github.com/libsdl-org/SDL_mixer/releases/download/release-3.2.4/SDL3_mixer-3.2.4.tar.gz
+        sha256: 182a07c745375e113dc740d43964ff21b0be29f29f59876c4dbc4db3d32f6901
+        dest: sdl3-mixer-src
         strip-components: 1
       - type: git
         url: https://github.com/TheAssemblyArmada/GamespySDK.git

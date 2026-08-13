@@ -247,62 +247,10 @@ if(WIN32)
     )
 endif()
 
-# GeneralsX @build BenderAI 13/02/2026 OpenAL audio library for Linux
-# GeneralsX @bugfix fbraz 10/03/2026 Use FetchContent target when available, fallback to find_package
-# GeneralsX @refactor fbraz3 31/03/2026 OpenALAudioDevice moved from GeneralsMD to Core (shared by Generals and Zero Hour)
-if(SAGE_USE_OPENAL)
-    if(TARGET OpenAL::OpenAL)
-        # FetchContent-provided openal-soft: interface includes propagated via target
-        target_link_libraries(corei_gameenginedevice_public INTERFACE OpenAL::OpenAL)
-    else()
-        # System install of OpenAL (Linux with libopenal-dev, etc.)
-        find_package(OpenAL REQUIRED)
-        target_include_directories(corei_gameenginedevice_public INTERFACE ${OPENAL_INCLUDE_DIR})
-        target_link_libraries(corei_gameenginedevice_public INTERFACE ${OPENAL_LIBRARY})
-    endif()
-
-    target_sources(corei_gameenginedevice_private INTERFACE
-        Include/OpenALAudioDevice/OpenALAudioManager.h
-        Include/OpenALAudioDevice/OpenALAudioStream.h
-        Source/OpenALAudioDevice/OpenALAudioManager.cpp
-        Source/OpenALAudioDevice/OpenALAudioStream.cpp
-        Source/OpenALAudioDevice/OpenALAudioCache.cpp
-    )
-    # OpenALAudioCache.h is a private header co-located with its source
-    target_include_directories(corei_gameenginedevice_private INTERFACE
-        ${CMAKE_CURRENT_SOURCE_DIR}/Source/OpenALAudioDevice
-    )
-    # FFmpegFile.cpp is required by OpenALAudioCache for audio decoding;
-    # add it here when RTS_BUILD_OPTION_FFMPEG has not already provided it.
-    if(NOT RTS_BUILD_OPTION_FFMPEG)
-        target_sources(corei_gameenginedevice_private INTERFACE
-            Source/VideoDevice/FFmpeg/FFmpegFile.cpp
-        )
-    endif()
-endif()
-
-# GeneralsX @feature fbraz 11/06/2026 MiniAudio audio library (alternative to OpenAL)
-# miniaudio is a single-header C library that replaces OpenAL + FFmpeg for audio decoding/playback.
-# Reference: https://miniaud.io/
-# Reference: https://github.com/feliwir/CnC_Generals_Zero_Hour (MiniAudio backend by Stephan Vedder)
-if(SAGE_USE_MINIAUDIO)
-    if(NOT TARGET miniaudio_lib)
-        message(FATAL_ERROR "SAGE_USE_MINIAUDIO is ON but miniaudio_lib target not found. Include cmake/miniaudio.cmake first.")
-    endif()
-
-    target_link_libraries(corei_gameenginedevice_public INTERFACE miniaudio_lib)
-
-    target_sources(corei_gameenginedevice_private INTERFACE
-        Include/MiniAudioDevice/MiniAudioManager.h
-        Include/MiniAudioDevice/MiniAudioStream.h
-        Source/MiniAudioDevice/MiniAudioManager.cpp
-        Source/MiniAudioDevice/MiniAudioStream.cpp
-    )
-endif()
-
-# GeneralsX @feature Retro42 13/08/2026 SDL3_mixer audio backend (alternative to OpenAL).
-# The spatialization that OpenAL did inside its driver lives in SDL3MixerAudioSpatializer here;
-# see harness/sdl3mixer-spike/README.md for how it was measured against openal-soft.
+# Retro42 @feature 13/08/2026 SDL3_mixer is the audio backend.
+# The spatialization a driver would normally do lives in SDL3MixerAudioSpatializer here; see
+# harness/sdl3mixer-spike/README.md for how it was measured against openal-soft, which this
+# replaced.
 if(SAGE_USE_SDL3MIXER)
     if(NOT TARGET SDL3_mixer::SDL3_mixer)
         message(FATAL_ERROR "SAGE_USE_SDL3MIXER is ON but SDL3_mixer::SDL3_mixer was not found. Include cmake/sdl3mixer.cmake first.")

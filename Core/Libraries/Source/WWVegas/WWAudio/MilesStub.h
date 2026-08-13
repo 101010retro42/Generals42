@@ -25,13 +25,12 @@
 ** GeneralsX @feature fbraz 11/06/2026 Updated to also work with MiniAudio backend
 ** This header provides minimal type definitions to allow WWAudio.h and related
 ** files to compile without the Miles SDK headers. These are only used when
-** SAGE_USE_OPENAL or SAGE_USE_MINIAUDIO is defined (Linux/macOS builds).
+** SAGE_USE_SDL3MIXER is defined (Linux/macOS builds).
 */
 
 #pragma once
 
-// GeneralsX @feature Retro42 13/08/2026 SDL3_mixer takes the stub too
-#if (defined(SAGE_USE_OPENAL) || defined(SAGE_USE_MINIAUDIO) || defined(SAGE_USE_SDL3MIXER)) && !defined(_MILES_STUB_H)
+#if defined(SAGE_USE_SDL3MIXER) && !defined(_MILES_STUB_H)
 #define _MILES_STUB_H
 
 #if !defined(_WIN32)
