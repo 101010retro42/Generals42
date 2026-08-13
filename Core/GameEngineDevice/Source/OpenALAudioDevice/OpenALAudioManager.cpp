@@ -2805,14 +2805,16 @@ Real OpenALAudioManager::getFileLengthMS(AsciiString strToLoad) const
 	if (strToLoad.isEmpty()) {
 		return 0.0f;
 	}
-	float length = 0.0f;
-
-#ifdef SAGE_USE_FFMPEG
+	// Retro42: this used to be wrapped in #ifdef SAGE_USE_FFMPEG, a macro nothing in the build ever
+	// defined, so the whole body was compiled out and every sound reported a length of zero. That is
+	// not cosmetic: ScriptEngine::isSpeechComplete turns this length into a deadline frame, so a
+	// zero-length speech counts as finished on the frame it starts, and every map script gated on
+	// "has finished speaking" fires immediately. The rest of this backend uses FFmpegFile
+	// unconditionally (OpenALAudioCache, and the streaming path below), so there is no configuration
+	// in which measuring a file is unavailable while decoding one is not -- hence no guard.
 	ALuint handle = m_audioCache->getBufferForFile(OpenFileInfo(&strToLoad));
-	length = m_audioCache->getBufferLength(handle);
+	const Real length = m_audioCache->getBufferLength(handle);
 	m_audioCache->closeBuffer(handle);
-#endif
-
 	return length;
 }
 

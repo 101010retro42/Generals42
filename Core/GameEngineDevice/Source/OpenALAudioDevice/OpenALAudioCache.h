@@ -21,10 +21,6 @@
 // Author: Stephan Vedder, March 2025
 #pragma once
 
-// #ifndef SAGE_USE_FFMPEG
-// #error "SAGE_USE_FFMPEG must be defined to use the OpenALAudioCache."
-// #endif
-
 #include "OpenALAudioDevice/OpenALAudioManager.h"
 #include "VideoDevice/FFmpeg/FFmpegFile.h"
 
