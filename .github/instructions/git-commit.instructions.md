@@ -40,7 +40,7 @@ Must be one of:
 - Name of affected code, file, directory, or logical component
 - Can span multiple scopes if needed (omit scope in that case)
 - Use lowercase with dashes (kebab-case)
-- Examples: `graphics`, `audio-openal`, `cmake-presets`
+- Examples: `graphics`, `audio`, `cmake-presets`
 
 ### Description/Subject
 
@@ -134,4 +134,4 @@ docs: update macOS build instructions for Vulkan SDK setup
 
 ---
 
-**Note**: For GeneralsX code changes, also see `.github/copilot-instructions.md` for the code annotation standard (`// GeneralsX @keyword author DD/MM/YYYY Description`), which complements commit message discipline.
+**Note**: see CONTRIBUTING.md for the code annotation standard (`// Retro42 @keyword DD/MM/YYYY Description`) and the file-header rules, which complement commit message discipline.

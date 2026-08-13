@@ -66,10 +66,16 @@ User facing changes need to be accompanied by comment(s) where the change is mad
 The expected comment format is
 
 ```
-// GeneralsX @keyword author DD/MM/YYYY A meaningful description for this change.
+// Retro42 @keyword DD/MM/YYYY A meaningful description for this change.
 ```
 
-The `GeneralsX` word and `@keyword` are mandatory. `author` and date can be omitted when preferred.
+The `Retro42` word and `@keyword` are mandatory; the date can be omitted when preferred. This fork
+uses its own marker, following the convention it inherited: upstream work carries
+`TheSuperHackers @` or `GeneralsX @`, and ours carries `Retro42 @`.
+
+**Never retag an inherited marker.** A `GeneralsX @bugfix Bender 09/05/2026` line credits the person
+who made that fix, and it stays that way even in a file we have rewritten around it. The markers are
+an attribution chain, not a style choice.
 
 | Keyword          | Use-case                                                    |
 |------------------|-------------------------------------------------------------|
@@ -86,15 +92,41 @@ The `GeneralsX` word and `@keyword` are mandatory. `author` and date can be omit
 Block comment sample
 
 ```
-    // GeneralsX @bugfix JAJames 17/03/2025 Fix uninitialized memory access and add more Windows versions.
+    // Retro42 @bugfix 17/03/2026 Fix uninitialized memory access and add more Windows versions.
     memset(&os_info,0,sizeof(os_info));
 ```
 
 Optionally, the pull request number can be appended to the comment. This can only be done after the pull request has been created.
 
 ```
-// GeneralsX @bugfix JAJames 17/03/2025 Fix uninitialized memory access and add more Windows versions. (#123)
+// Retro42 @bugfix 17/03/2026 Fix uninitialized memory access and add more Windows versions. (#123)
 ```
+
+### File headers
+
+The header on a file is a copyright claim, so it follows the file's provenance rather than being
+boilerplate.
+
+- **Derived from the EA sources** — keep the existing
+  `Command & Conquer Generals Zero Hour(tm) / Copyright 2025 Electronic Arts Inc.` header with the
+  GPLv3 body. This covers files we have heavily modified, and copies of them: if EA-era text
+  survives (`"Mical said..."`, `"Chuybregts"`, `// poolify`), the file is derived.
+- **Written here** — use the fork's own header, as in `GameLogic/UnitStance.h`:
+
+```
+/*
+**  <one line saying what this file is>
+**  Part of Generals42, a GPL source port of Command & Conquer: Generals — Zero Hour.
+**  Copyright 2026 Retro42
+**
+**  <the same GPLv3 body>
+*/
+```
+
+- **Derived from a third party** — say so in the header and name the licence. For example
+  `SDL3MixerAudioSpatializer` is reimplemented from openal-soft (LGPL v2 or later) and its header
+  names the two source files it came from. Do not put EA's copyright on code EA did not write, and
+  do not drop an upstream licence notice because the code was retyped.
 
 ### Pull request documentation
 

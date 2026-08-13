@@ -183,7 +183,10 @@ git merge thesuperhackers/main
 - Build system: merge carefully, test both versions
 
 ## Code Conventions
-- **Annotate changes**: `// GeneralsX @keyword author DD/MM/YYYY Description`
+- **Annotate changes**: `// Retro42 @keyword DD/MM/YYYY Description` (ours). Inherited
+  `TheSuperHackers @` / `GeneralsX @` markers are other people's attribution — keep, never retag.
+- **File headers follow provenance**: EA-derived keeps the EA header, ours uses `Copyright 2026
+  Retro42`, third-party reimplementations name that party and its licence. See CONTRIBUTING.md.
 - **Keywords**: `@bugfix` / `@feature` / `@performance` / `@refactor` / `@tweak` / `@build`
 - **Attribution**: Add upstream PR references with author and GitHub URL
 - **English only**: All code, comments, documentation
@@ -205,7 +208,7 @@ git merge thesuperhackers/main
 
 ## Git Commit Standards
 - **Conventional Commits**: Format must be `<type>(optional scope): <description>`. (e.g. `fix(audio): restart sound groups in reset`)
-- **DO NOT use `@`**: The commit message (both title and body) must never contain an `@` symbol. The `// GeneralsX @keyword` format is strictly for inline code annotations in C++ files. Do not append these signatures to commit messages.
+- **DO NOT use `@`**: The commit message (both title and body) must never contain an `@` symbol. The `// Retro42 @keyword` format is strictly for inline code annotations in C++ files. Do not append these signatures to commit messages.
 - **Imperative mood**: Use "add", "fix", "change" (not "added" or "fixes").
 - **Read the Docs**: For full details, valid types, and PR standards, you **MUST** read `.github/instructions/git-commit.instructions.md`.
 

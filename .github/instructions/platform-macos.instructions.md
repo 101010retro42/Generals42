@@ -6,7 +6,7 @@ applyTo: 'scripts/build/macos/**'
 
 - SDL3 for windowing/input.
 - Native Vulkan through MoltenVK: Vulkan → Metal.
-- OpenAL for audio (MiniAudio is WIP).
+- SDL3_mixer for audio. Untested on macOS: the preset selects it, but nobody here has a Mac.
 - Target: **ARM64 (Apple Silicon)**, macOS 15.0+.
 - Universal binary (arm64 + x86_64) planned.
 
