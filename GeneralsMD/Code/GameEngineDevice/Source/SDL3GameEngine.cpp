@@ -30,7 +30,9 @@
 
 #include "SDL3GameEngine.h"
 // GeneralsX @build Mr. Meeseeks 16/06/2026 Make audio headers mutually exclusive to avoid redefinition conflicts
-#ifdef SAGE_USE_MINIAUDIO
+#ifdef SAGE_USE_SDL3MIXER
+#include "SDL3MixerAudioDevice/SDL3MixerAudioManager.h"
+#elif defined(SAGE_USE_MINIAUDIO)
 #include "MiniAudioDevice/MiniAudioManager.h"
 #elif defined(SAGE_USE_OPENAL)
 #include "OpenALAudioManager.h"
@@ -761,14 +763,17 @@ AudioManager *SDL3GameEngine::createAudioManager(Bool dummy)
 	(void)dummy;
 	fprintf(stderr, "INFO: SDL3GameEngine::createAudioManager()\n");
 
-#ifdef SAGE_USE_MINIAUDIO
+#ifdef SAGE_USE_SDL3MIXER
+	fprintf(stderr, "INFO: Creating SDL3_mixer audio backend\n");
+	return new SDL3MixerAudioManager();
+#elif defined(SAGE_USE_MINIAUDIO)
 	fprintf(stderr, "INFO: Creating MiniAudio audio backend\n");
 	return new MiniAudioManager();
 #elif defined(SAGE_USE_OPENAL)
 	fprintf(stderr, "INFO: Creating OpenAL audio backend\n");
 	return new OpenALAudioManager();
 #else
-	fprintf(stderr, "INFO: Audio backend not available (SAGE_USE_OPENAL/SAGE_USE_MINIAUDIO not defined)\n");
+	fprintf(stderr, "INFO: Audio backend not available (SAGE_USE_OPENAL/SAGE_USE_MINIAUDIO/SAGE_USE_SDL3MIXER not defined)\n");
 	fprintf(stderr, "WARNING: Falls back to parent implementation or silent mode\n");
 	return GameEngine::createAudioManager();  // Call parent (may return stub)
 #endif

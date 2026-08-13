@@ -98,6 +98,11 @@ include(cmake/openal.cmake)
 # miniaudio.cmake is self-guarded with if(SAGE_USE_MINIAUDIO), so this is always safe to include.
 include(cmake/miniaudio.cmake)
 
+# GeneralsX @feature Retro42 13/08/2026 Include sdl3mixer.cmake here (before Core subdirectory)
+# so SDL3_mixer::SDL3_mixer is available when Core/GameEngineDevice/CMakeLists.txt processes.
+# sdl3mixer.cmake is self-guarded with if(SAGE_USE_SDL3MIXER), so this is always safe to include.
+include(cmake/sdl3mixer.cmake)
+
 # GeneralsX @feature BenderAI 21/04/2026 libcurl for in-game update checker (SAGE_UPDATE_CHECK builds)
 # curl.cmake is self-guarded with if(SAGE_UPDATE_CHECK), so always safe to include.
 include(cmake/curl.cmake)

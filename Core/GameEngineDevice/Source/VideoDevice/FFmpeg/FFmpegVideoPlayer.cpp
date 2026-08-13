@@ -49,7 +49,10 @@ extern "C" {
 }
 
 // GeneralsX @build Mr. Meeseeks 17/06/2026 Prioritize MiniAudio backend over OpenAL to prevent redefinition conflicts
-#ifdef SAGE_USE_MINIAUDIO
+#ifdef SAGE_USE_SDL3MIXER
+#include "SDL3MixerAudioDevice/SDL3MixerAudioManager.h"
+#include "SDL3MixerAudioDevice/SDL3MixerAudioStream.h"
+#elif defined(SAGE_USE_MINIAUDIO)
 #include "MiniAudioDevice/MiniAudioManager.h"
 #include "MiniAudioDevice/MiniAudioStream.h"
 #elif defined(SAGE_USE_OPENAL)
@@ -318,7 +321,10 @@ FFmpegVideoStream::FFmpegVideoStream(FFmpegFile* file)
 	m_ffmpegFile->setUserData(this);
 
 	// GeneralsX @build Mr. Meeseeks 17/06/2026 Prioritize MiniAudio backend over OpenAL to prevent redefinition conflicts
-#ifdef SAGE_USE_MINIAUDIO
+#ifdef SAGE_USE_SDL3MIXER
+	SDL3MixerAudioStream* audioStream = (SDL3MixerAudioStream*)TheAudio->getHandleForBink();
+	audioStream->reset();
+#elif defined(SAGE_USE_MINIAUDIO)
 	MiniAudioStream* audioStream = (MiniAudioStream*)TheAudio->getHandleForBink();
 	audioStream->reset();
 #elif defined(SAGE_USE_OPENAL)
@@ -333,7 +339,7 @@ FFmpegVideoStream::FFmpegVideoStream(FFmpegFile* file)
 	while (m_good && m_gotFrame == false)
 		m_good = m_ffmpegFile->decodePacket();
 
-#ifdef SAGE_USE_MINIAUDIO
+#if defined(SAGE_USE_SDL3MIXER) || defined(SAGE_USE_MINIAUDIO)
 	audioStream->setVolume(1.0f);
 	audioStream->play();
 #elif defined(SAGE_USE_OPENAL)
@@ -356,7 +362,14 @@ FFmpegVideoStream::~FFmpegVideoStream()
 	// GeneralsX @bugfix fbraz3 20/04/2026 Stop and clear queued OpenAL buffers so video audio
 	// does not bleed into gameplay after the loading screen closes the stream.
 	// Issue: https://github.com/fbraz3/GeneralsX/issues/38
-#ifdef SAGE_USE_MINIAUDIO
+#ifdef SAGE_USE_SDL3MIXER
+	if (TheAudio)
+	{
+		SDL3MixerAudioStream* audioStream = (SDL3MixerAudioStream*)TheAudio->getHandleForBink();
+		if (audioStream)
+			audioStream->reset();
+	}
+#elif defined(SAGE_USE_MINIAUDIO)
 	if (TheAudio)
 	{
 		MiniAudioStream* audioStream = (MiniAudioStream*)TheAudio->getHandleForBink();
@@ -387,9 +400,11 @@ void FFmpegVideoStream::onFrame(AVFrame *frame, int stream_idx, int stream_type,
 		videoStream->m_frame = av_frame_clone(frame);
 		videoStream->m_gotFrame = true;
 	}
-#if defined(SAGE_USE_OPENAL) || defined(SAGE_USE_MINIAUDIO)
+#if defined(SAGE_USE_OPENAL) || defined(SAGE_USE_MINIAUDIO) || defined(SAGE_USE_SDL3MIXER)
 	else if (stream_type == AVMEDIA_TYPE_AUDIO) {
-#ifdef SAGE_USE_MINIAUDIO
+#ifdef SAGE_USE_SDL3MIXER
+		SDL3MixerAudioStream* audioStream = (SDL3MixerAudioStream*)TheAudio->getHandleForBink();
+#elif defined(SAGE_USE_MINIAUDIO)
 		MiniAudioStream* audioStream = (MiniAudioStream*)TheAudio->getHandleForBink();
 #elif defined(SAGE_USE_OPENAL)
 		OpenALAudioStream* audioStream = (OpenALAudioStream*)TheAudio->getHandleForBink();
@@ -464,7 +479,11 @@ void FFmpegVideoStream::onFrame(AVFrame *frame, int stream_idx, int stream_type,
 			frameData = videoStream->m_audioBuffer;
 		}
 
-#ifdef SAGE_USE_MINIAUDIO
+#ifdef SAGE_USE_SDL3MIXER
+		const SDL_AudioFormat sdlFormat = SDL3MixerAudioManager::getSDLAudioFormat(outputBitsPerSample);
+		audioStream->bufferData(frameData, outputFrameSize, sdlFormat, frame->sample_rate, frame->ch_layout.nb_channels);
+		audioStream->update();
+#elif defined(SAGE_USE_MINIAUDIO)
 		ma_format format = ma_format_unknown;
 		if (outputBitsPerSample == 8) format = ma_format_u8;
 		else if (outputBitsPerSample == 16) format = ma_format_s16;
@@ -487,8 +506,12 @@ void FFmpegVideoStream::onFrame(AVFrame *frame, int stream_idx, int stream_type,
 
 void FFmpegVideoStream::update()
 {
-#ifdef SAGE_USE_MINIAUDIO
+#if defined(SAGE_USE_SDL3MIXER) || defined(SAGE_USE_MINIAUDIO)
+#ifdef SAGE_USE_SDL3MIXER
+	SDL3MixerAudioStream* audioStream = (SDL3MixerAudioStream*)TheAudio->getHandleForBink();
+#else
 	MiniAudioStream* audioStream = (MiniAudioStream*)TheAudio->getHandleForBink();
+#endif
 	if (!audioStream->isPlaying()) {
 		audioStream->play();
 	}

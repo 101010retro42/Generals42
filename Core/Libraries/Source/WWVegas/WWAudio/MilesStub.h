@@ -30,7 +30,8 @@
 
 #pragma once
 
-#if (defined(SAGE_USE_OPENAL) || defined(SAGE_USE_MINIAUDIO)) && !defined(_MILES_STUB_H)
+// GeneralsX @feature Retro42 13/08/2026 SDL3_mixer takes the stub too
+#if (defined(SAGE_USE_OPENAL) || defined(SAGE_USE_MINIAUDIO) || defined(SAGE_USE_SDL3MIXER)) && !defined(_MILES_STUB_H)
 #define _MILES_STUB_H
 
 #if !defined(_WIN32)

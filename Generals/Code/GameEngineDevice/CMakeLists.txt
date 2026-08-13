@@ -252,6 +252,14 @@ if(SAGE_USE_MINIAUDIO)
     target_link_libraries(g_gameenginedevice PUBLIC miniaudio_lib)
 endif()
 
+# GeneralsX @feature Retro42 13/08/2026 SDL3_mixer audio backend (alternative to OpenAL)
+if(SAGE_USE_SDL3MIXER)
+    if(NOT TARGET SDL3_mixer::SDL3_mixer)
+        message(FATAL_ERROR "SAGE_USE_SDL3MIXER is ON but SDL3_mixer::SDL3_mixer was not found. Include cmake/sdl3mixer.cmake first.")
+    endif()
+    target_link_libraries(g_gameenginedevice PUBLIC SDL3_mixer::SDL3_mixer)
+endif()
+
 # GeneralsX @feature BenderAI 10/03/2026 - FFmpeg audio/video decoding
 if(RTS_BUILD_OPTION_FFMPEG)
     if(NOT TARGET PkgConfig::FFMPEG)

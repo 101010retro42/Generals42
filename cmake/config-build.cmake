@@ -15,6 +15,8 @@ option(RTS_BUILD_OPTION_DEEP_CRC "Enable deep CRC snapshots on sync mismatch" ON
 option(SAGE_USE_SDL3 "Use SDL3 for windowing/input (Linux/macOS)" OFF)
 option(SAGE_USE_OPENAL "Use OpenAL for audio backend (Linux/macOS)" OFF)
 option(SAGE_USE_MINIAUDIO "Use MiniAudio for audio backend (Linux/macOS)" OFF)
+# GeneralsX @feature Retro42 13/08/2026 SDL3_mixer audio backend (additive; OpenAL stays the default)
+option(SAGE_USE_SDL3MIXER "Use SDL3_mixer for audio backend (Linux/macOS)" OFF)
 
 # GeneralsX @feature BenderAI 21/04/2026 In-game update checker via GitHub Releases API (SDL3+libcurl builds only)
 # Default ON when SDL3 is enabled, but only if the user has not explicitly set SAGE_UPDATE_CHECK.
@@ -61,6 +63,7 @@ add_feature_info(FFmpegSupport RTS_BUILD_OPTION_FFMPEG "Building with FFmpeg sup
 add_feature_info(DeepCRC RTS_BUILD_OPTION_DEEP_CRC "Enable deep CRC snapshots on sync mismatch")
 add_feature_info(SDL3Windowing SAGE_USE_SDL3 "Using SDL3 for windowing (Linux)")
 add_feature_info(OpenALAudio SAGE_USE_OPENAL "Using OpenAL for audio (Linux)")
+add_feature_info(SDL3MixerAudio SAGE_USE_SDL3MIXER "Using SDL3_mixer for audio (Linux)")
 add_feature_info(UpdateCheck SAGE_UPDATE_CHECK "In-game update check via GitHub Releases API")
 add_feature_info(SagePatch RTS_BUILD_OPTION_SAGE_PATCH "Build SagePatch QoL extras (macOS)")
 add_feature_info(TestHooks SAGE_TEST_HOOKS "Compile the headless test hooks")
@@ -142,6 +145,24 @@ endif()
 if(SAGE_USE_MINIAUDIO)
     target_compile_definitions(core_config INTERFACE SAGE_USE_MINIAUDIO)
     message(STATUS "MiniAudio audio backend enabled")
+endif()
+
+# GeneralsX @feature Retro42 13/08/2026 SDL3_mixer audio backend
+if(SAGE_USE_SDL3MIXER)
+    target_compile_definitions(core_config INTERFACE SAGE_USE_SDL3MIXER)
+    message(STATUS "SDL3_mixer audio backend enabled")
+endif()
+
+# Exactly one audio backend can be compiled in: they each define PlayingAudio and the engine picks
+# one AudioManager at build time.
+set(_sage_audio_backends 0)
+foreach(_backend SAGE_USE_OPENAL SAGE_USE_MINIAUDIO SAGE_USE_SDL3MIXER)
+    if(${_backend})
+        math(EXPR _sage_audio_backends "${_sage_audio_backends} + 1")
+    endif()
+endforeach()
+if(_sage_audio_backends GREATER 1)
+    message(FATAL_ERROR "Enable only one of SAGE_USE_OPENAL, SAGE_USE_MINIAUDIO, SAGE_USE_SDL3MIXER.")
 endif()
 
 # GeneralsX @feature BenderAI 21/04/2026 Update check compile definition

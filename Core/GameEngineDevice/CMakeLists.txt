@@ -300,6 +300,30 @@ if(SAGE_USE_MINIAUDIO)
     )
 endif()
 
+# GeneralsX @feature Retro42 13/08/2026 SDL3_mixer audio backend (alternative to OpenAL).
+# The spatialization that OpenAL did inside its driver lives in SDL3MixerAudioSpatializer here;
+# see harness/sdl3mixer-spike/README.md for how it was measured against openal-soft.
+if(SAGE_USE_SDL3MIXER)
+    if(NOT TARGET SDL3_mixer::SDL3_mixer)
+        message(FATAL_ERROR "SAGE_USE_SDL3MIXER is ON but SDL3_mixer::SDL3_mixer was not found. Include cmake/sdl3mixer.cmake first.")
+    endif()
+    target_link_libraries(corei_gameenginedevice_public INTERFACE SDL3_mixer::SDL3_mixer)
+
+    target_sources(corei_gameenginedevice_private INTERFACE
+        Include/SDL3MixerAudioDevice/SDL3MixerAudioManager.h
+        Include/SDL3MixerAudioDevice/SDL3MixerAudioStream.h
+        Include/SDL3MixerAudioDevice/SDL3MixerAudioSpatializer.h
+        Source/SDL3MixerAudioDevice/SDL3MixerAudioManager.cpp
+        Source/SDL3MixerAudioDevice/SDL3MixerAudioStream.cpp
+        Source/SDL3MixerAudioDevice/SDL3MixerAudioSpatializer.cpp
+        Source/SDL3MixerAudioDevice/SDL3MixerAudioCache.cpp
+    )
+    # SDL3MixerAudioCache.h is a private header co-located with its source
+    target_include_directories(corei_gameenginedevice_private INTERFACE
+        ${CMAKE_CURRENT_SOURCE_DIR}/Source/SDL3MixerAudioDevice
+    )
+endif()
+
 if(RTS_BUILD_OPTION_FFMPEG)
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavcodec libavformat libavutil libswscale)
