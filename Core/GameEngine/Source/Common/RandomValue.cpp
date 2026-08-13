@@ -322,11 +322,16 @@ Real GetGameLogicRandomValueReal( Real lo, Real hi, const char *file, int line )
 // The intended use case for this function are randomized values that are desirable to be synchronized across clients,
 // but should not result in a mismatch if they aren't synchronized; e.g. for scripted audio events.
 //
+// Retro42: this variant reads the logical seed WITHOUT advancing it, unconditionally -- the retail
+// prologue that forwarded to the advancing function is deliberately gone. Its only callers are the
+// three sound-variant picks in AudioEventRTS::generateFilename(), so with the prologue in place the
+// choice of which sound file to play moved the simulation's random stream, and WHEN a looping
+// ambient restarted (a backend timing decision) moved it too. Every client still picks the same
+// sound, because the same seed and inputs give the same answer -- they just do not consume it.
+// This is upstream's own non-retail behaviour, adopted here on its own without RETAIL_COMPATIBLE_CRC,
+// which elsewhere also swaps out AI state machines that this fork's unit-AI work was tuned against.
 Int GetGameLogicRandomValueUnchanged( int lo, int hi, const char *file, int line )
 {
-#if RETAIL_COMPATIBLE_CRC
-	return GetGameLogicRandomValue(lo, hi, file, line);
-#endif
 
 	if (lo >= hi)
 		return hi;
@@ -352,11 +357,16 @@ Int GetGameLogicRandomValueUnchanged( int lo, int hi, const char *file, int line
 // The intended use case for this function are randomized values that are desirable to be synchronized across clients,
 // but should not result in a mismatch if they aren't synchronized; e.g. for scripted audio events.
 //
+// Retro42: this variant reads the logical seed WITHOUT advancing it, unconditionally -- the retail
+// prologue that forwarded to the advancing function is deliberately gone. Its only callers are the
+// three sound-variant picks in AudioEventRTS::generateFilename(), so with the prologue in place the
+// choice of which sound file to play moved the simulation's random stream, and WHEN a looping
+// ambient restarted (a backend timing decision) moved it too. Every client still picks the same
+// sound, because the same seed and inputs give the same answer -- they just do not consume it.
+// This is upstream's own non-retail behaviour, adopted here on its own without RETAIL_COMPATIBLE_CRC,
+// which elsewhere also swaps out AI state machines that this fork's unit-AI work was tuned against.
 Real GetGameLogicRandomValueRealUnchanged( Real lo, Real hi, const char *file, int line )
 {
-#if RETAIL_COMPATIBLE_CRC
-	return GetGameLogicRandomValueReal(lo, hi, file, line);
-#endif
 
 	if (lo >= hi)
 		return hi;

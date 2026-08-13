@@ -425,14 +425,12 @@ AudioHandle AudioManager::addAudioEvent(const AudioEventRTS *eventToAdd)
 	// TheSuperHackers @info Scripted audio events are logical, i.e. synchronized across clients.
 	// In retail mode this early return cannot be taken for such audio events as it skips code that changes the logical game seed values.
 	// In non-retail mode logical audio events are decoupled from the CRC computation, so this early return is allowed.
-#if RETAIL_COMPATIBLE_CRC
-	const Bool logicalAudio = eventToAdd->getIsLogicalAudio();
-#else
-	const Bool logicalAudio = FALSE;
-#endif
+	// Retro42: we take the decoupled behaviour unconditionally, so audio never reaches the code that
+	// moves the logical seed. See GetGameLogicRandomValueUnchanged in RandomValue.cpp for the other
+	// half and for why. Audio that is not for this player is dropped here, before any of it runs.
 	const Bool notForLocal = !eventToAdd->getUninterruptible() && !shouldPlayLocally(eventToAdd);
 
-	if (!logicalAudio && notForLocal)
+	if (notForLocal)
 	{
 		return AHSV_NotForLocal;
 	}
@@ -451,13 +449,9 @@ AudioHandle AudioManager::addAudioEvent(const AudioEventRTS *eventToAdd)
 		}
 	}
 
-#if RETAIL_COMPATIBLE_CRC
-	if (notForLocal)
-	{
-		releaseAudioEventRTS(audioEvent);
-		return AHSV_NotForLocal;
-	}
-#endif
+	// Retro42: the retail build repeated the not-for-local test here, after generateFilename() had
+	// already moved the logical seed. With the decoupled behaviour above, that test has already run
+	// and this one can never fire.
 
 	// cull muted audio
 	if (audioEvent->getVolume() < m_audioSettings->m_minVolume) {
