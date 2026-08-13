@@ -682,6 +682,13 @@ LoadScreen *GameLogic::getLoadScreen( Bool loadingSaveGame )
 	if (getenv("GENERALS42_LOADSAVE") != nullptr)
 		return nullptr;
 
+	// Retro42 test hook: the challenge load screen builds a video buffer for the versus
+	// movie (LoadScreen.cpp ChallengeLoadScreen::init), which needs a real render device and
+	// segfaults under -headless. Skip it so the bench lands straight in the mission. This means a
+	// headless challenge run does NOT exercise the versus screen, only the mission itself.
+	if (getenv("GENERALS42_CHALLENGE") != nullptr && TheGlobalData && TheGlobalData->m_headless)
+		return nullptr;
+
 	switch (m_gameMode)
 	{
 	case GAME_SHELL:
@@ -5085,6 +5092,53 @@ void GameLogic::update()
 																									SAVE_FILE_TYPE_NORMAL );
 			fprintf(stderr, "[SAVEAT] f%d wrote '%s' rc=%d (0=OK)\n",
 				m_frame, TheGameState->getFilePathInSaveDirectory( leaf ).str(), (Int)rc);
+		}
+	}
+
+	// ============================================================================
+	// Retro42 spawn diagnostic - REMOVE - GENERALS42_SPAWNLOG
+	//
+	// Logs every object that has appeared since the previous logic frame. Done by diffing the world
+	// object list rather than hooking creation, because ThingFactory::newObject (and the
+	// GameLogic::friend_createObject beneath it) hand back an object BEFORE the caller places it, so
+	// a probe there reports the origin instead of the spawn point. Diffing here runs after creation
+	// and placement, so the position is the real one, and it catches every route into the world:
+	// script spawns, reinforcements, transport unload and production alike.
+	//
+	//   GENERALS42_SPAWNLOG=1    aircraft only (what the airshow investigation needs)
+	//   GENERALS42_SPAWNLOG=all  every object; a full match creates thousands, so expect volume
+	// ============================================================================
+	{
+		static const char* s_spawnLogEnv = getenv("GENERALS42_SPAWNLOG");
+		if (s_spawnLogEnv != nullptr)
+		{
+			static const Bool s_spawnLogAll = (strcmp(s_spawnLogEnv, "all") == 0);
+			static std::set<ObjectID> s_seenObjects;
+			// Object IDs restart at 1 for each new game, so the shell map's IDs would mask the
+			// mission's. The frame counter also restarts, which is how we notice.
+			static UnsignedInt s_spawnLogLastFrame = 0;
+			if (m_frame < s_spawnLogLastFrame)
+				s_seenObjects.clear();
+			s_spawnLogLastFrame = m_frame;
+			for (Object* obj = getFirstObject(); obj != nullptr; obj = obj->getNextObject())
+			{
+				if (obj->getTemplate() == nullptr)
+					continue;
+				if (!s_spawnLogAll && !obj->isKindOf(KINDOF_AIRCRAFT))
+					continue;
+				const ObjectID id = obj->getID();
+				if (s_seenObjects.find(id) != s_seenObjects.end())
+					continue;
+				s_seenObjects.insert(id);
+				const Coord3D* p = obj->getPosition();
+				const Player* owner = obj->getControllingPlayer();
+				fprintf(stderr, "[SPAWNLOG] f%d id=%d tmpl='%s' pos(%.1f,%.1f,%.1f) player=%d kind=%s\n",
+					m_frame, (Int)id, obj->getTemplate()->getName().str(),
+					p ? p->x : 0.f, p ? p->y : 0.f, p ? p->z : 0.f,
+					owner ? (Int)owner->getPlayerIndex() : -1,
+					obj->isKindOf(KINDOF_AIRCRAFT) ? "aircraft" : "other");
+				fflush(stderr);
+			}
 		}
 	}
 

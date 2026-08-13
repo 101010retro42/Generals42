@@ -34,6 +34,8 @@
 #include "VideoDevice/FFmpeg/FFmpegVideoPlayer.h"
 #include "Common/AudioAffect.h"
 #include "Common/GameAudio.h"
+// Retro42 audio diagnostic - REMOVE
+#include "Common/Retro42AudioProbe.h"
 #include "Common/GameMemory.h"
 #include "Common/GlobalData.h"
 #include "Common/Registry.h"
@@ -322,7 +324,9 @@ FFmpegVideoStream::FFmpegVideoStream(FFmpegFile* file)
 #elif defined(SAGE_USE_OPENAL)
 	// Release the audio handle if it's already in use
 	OpenALAudioStream* audioStream = (OpenALAudioStream*)TheAudio->getHandleForBink();
-	audioStream->reset();
+		RETRO42_AUDIOLOG("video: FFmpegVideoStream OPEN, acquiring+resetting shared bink stream source=%u",
+		(unsigned int)audioStream->getSource());
+		audioStream->reset();
 #endif
 
 	// Decode until we have our first video frame
@@ -363,7 +367,9 @@ FFmpegVideoStream::~FFmpegVideoStream()
 	if (TheAudio)
 	{
 		OpenALAudioStream* audioStream = (OpenALAudioStream*)TheAudio->getHandleForBink();
-		if (audioStream)
+				RETRO42_AUDIOLOG("video: FFmpegVideoStream CLOSE, resetting shared bink stream source=%u",
+			(unsigned int)(audioStream ? audioStream->getSource() : 0));
+				if (audioStream)
 			audioStream->reset();
 	}
 #endif

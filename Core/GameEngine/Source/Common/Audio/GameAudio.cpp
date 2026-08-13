@@ -44,6 +44,8 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/GameAudio.h"
+// Retro42 audio diagnostic - REMOVE
+#include "Common/Retro42AudioProbe.h"
 
 #include "Common/AudioAffect.h"
 #include "Common/AudioEventInfo.h"
@@ -403,22 +405,38 @@ AudioHandle AudioManager::addAudioEvent(const AudioEventRTS *eventToAdd)
 	// Check if audio type is on
 	// TheSuperHackers @info Zero audio volume is not a fail condition, because music, speech and sounds
 	// still need to be in flight in case the user raises the volume on runtime after the audio was already triggered.
+		const char *retro42Type = (soundType == AT_Music) ? "music"
+		: (soundType == AT_Streaming) ? "speech" : "sfx";
+	// Sound effects are the bulk of the traffic (ambient loops alone run to millions of lines in a
+	// long match), so they only appear at level 2. Speech and music stay at level 1.
+	const int retro42Lvl = (soundType == AT_SoundEffect) ? 2 : 1;
+	RETRO42_AUDIOLOG_LVL(retro42Lvl, "addAudioEvent  name='%s' type=%s",
+		eventToAdd->getEventName().str(), retro42Type);
+	
 	switch (soundType)
 	{
 		case AT_Music:
-			if (!isOn(AudioAffect_Music))
+			if (!isOn(AudioAffect_Music)) {
+				RETRO42_AUDIOLOG_LVL(retro42Lvl, "  DENIED name='%s' reason=music-off", eventToAdd->getEventName().str()); // Retro42 PROBE
 				return AHSV_NoSound;
+			}
 			break;
 		case AT_SoundEffect:
-			if (!isOn(AudioAffect_Sound) || !isOn(AudioAffect_Sound3D))
+			if (!isOn(AudioAffect_Sound) || !isOn(AudioAffect_Sound3D)) {
+				RETRO42_AUDIOLOG_LVL(retro42Lvl, "  DENIED name='%s' reason=sfx-off", eventToAdd->getEventName().str()); // Retro42 PROBE
 				return AHSV_NoSound;
+			}
 			break;
 		case AT_Streaming:
 			// if we're currently playing uninterruptable speech, then disallow the addition of this sample
-			if (getDisallowSpeech())
+			if (getDisallowSpeech()) {
+				RETRO42_AUDIOLOG_LVL(retro42Lvl, "  DENIED name='%s' reason=disallow-speech-latch", eventToAdd->getEventName().str()); // Retro42 PROBE
 				return AHSV_NoSound;
-			if (!isOn(AudioAffect_Speech))
+			}
+			if (!isOn(AudioAffect_Speech)) {
+				RETRO42_AUDIOLOG_LVL(retro42Lvl, "  DENIED name='%s' reason=speech-off", eventToAdd->getEventName().str()); // Retro42 PROBE
 				return AHSV_NoSound;
+			}
 			break;
 	}
 
@@ -432,6 +450,7 @@ AudioHandle AudioManager::addAudioEvent(const AudioEventRTS *eventToAdd)
 
 	if (notForLocal)
 	{
+		RETRO42_AUDIOLOG_LVL(retro42Lvl, "  DENIED name='%s' reason=not-for-local", eventToAdd->getEventName().str()); // Retro42 PROBE
 		return AHSV_NotForLocal;
 	}
 
@@ -458,6 +477,7 @@ AudioHandle AudioManager::addAudioEvent(const AudioEventRTS *eventToAdd)
 #ifdef INTENSIVE_AUDIO_DEBUG
 		DEBUG_LOG((" - culled due to muting (%d).", audioEvent->getVolume()));
 #endif
+		RETRO42_AUDIOLOG_LVL(retro42Lvl, "  DENIED name='%s' reason=muted vol=%f", audioEvent->getEventName().str(), (double)audioEvent->getVolume()); // Retro42 PROBE
 		releaseAudioEventRTS(audioEvent);
 		return AHSV_Muted;
 	}
@@ -474,8 +494,11 @@ AudioHandle AudioManager::addAudioEvent(const AudioEventRTS *eventToAdd)
 
 	if( audioEvent )
 	{
+		RETRO42_AUDIOLOG_LVL(retro42Lvl, "  QUEUED name='%s' type=%s handle=%d", // Retro42 PROBE
+			audioEvent->getEventName().str(), retro42Type, (int)audioEvent->getPlayingHandle());
 		return audioEvent->getPlayingHandle();
 	}
+	RETRO42_AUDIOLOG_LVL(retro42Lvl, "  DENIED reason=event-nuked-by-sound-manager"); // Retro42 PROBE
 	return AHSV_NoSound;
 }
 

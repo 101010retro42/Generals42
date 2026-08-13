@@ -54,6 +54,8 @@
 //-----------------------------------------------------------------------------
 #include "Common/NameKeyGenerator.h"
 #include "Common/AudioAffect.h"
+// Retro42 audio diagnostic - REMOVE
+#include "Common/Retro42AudioProbe.h"
 #include "Common/AudioEventRTS.h"
 #include "Common/AudioHandleSpecialValues.h"
 #include "Common/GameAudio.h"
@@ -175,6 +177,10 @@ void LoadScreen::update( Int percent )
 	if (TheAudio)
 		TheAudio->update();
 
+		// One line per pump. The gaps between consecutive timestamps are the windows in which the audio
+	// manager is not serviced at all during a map load.
+	RETRO42_AUDIOLOG("LoadScreen::update pump percent=%d", (int)percent);
+	
 	setFPMode();
 }
 

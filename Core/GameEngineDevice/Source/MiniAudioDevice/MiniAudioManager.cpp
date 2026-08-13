@@ -37,6 +37,8 @@
 #include "Lib/BaseType.h"
 #define MINIAUDIO_IMPLEMENTATION
 #include "MiniAudioDevice/MiniAudioManager.h"
+// Retro42 audio diagnostic - REMOVE
+#include "Common/Retro42AudioProbe.h"
 #include "MiniAudioDevice/MiniAudioStream.h"
 
 #include "Common/AudioAffect.h"
@@ -236,6 +238,8 @@ void MiniAudioManager::stopAudio(AudioAffect which)
 {
 	// GeneralsX @bugfix meerzulee 19/07/2026 FP env guard for audio entry point (see #215)
 	ScopedFPUGuard fpuGuard;
+		RETRO42_AUDIOLOG("stopAudio which=0x%x sounds=%d", (unsigned int)which, (int)m_playingSounds.size());
+	
 	if (BitIsSet(which, AudioAffect_Sound))
 		ma_sound_group_stop(&m_soundGroup);
 	if (BitIsSet(which, AudioAffect_Sound3D))
@@ -251,6 +255,8 @@ void MiniAudioManager::pauseAudio(AudioAffect which)
 {
 	// GeneralsX @bugfix meerzulee 19/07/2026 FP env guard for audio entry point (see #215)
 	ScopedFPUGuard fpuGuard;
+		RETRO42_AUDIOLOG("pauseAudio which=0x%x sounds=%d", (unsigned int)which, (int)m_playingSounds.size());
+	
 	if (BitIsSet(which, AudioAffect_Sound))
 		ma_sound_group_stop(&m_soundGroup);
 	if (BitIsSet(which, AudioAffect_Sound3D))
@@ -266,6 +272,8 @@ void MiniAudioManager::resumeAudio(AudioAffect which)
 {
 	// GeneralsX @bugfix meerzulee 19/07/2026 FP env guard for audio entry point (see #215)
 	ScopedFPUGuard fpuGuard;
+		RETRO42_AUDIOLOG("resumeAudio which=0x%x sounds=%d", (unsigned int)which, (int)m_playingSounds.size());
+	
 	if (BitIsSet(which, AudioAffect_Sound))
 		ma_sound_group_start(&m_soundGroup);
 	if (BitIsSet(which, AudioAffect_Sound3D))
@@ -302,6 +310,12 @@ void MiniAudioManager::playAudioEvent(AudioEventRTS *event)
 	AsciiString fileToPlay = event->getFilename();
 	DEBUG_LOG(("MINIAUDIO: playAudioEvent '%s' type=%d file='%s'\n",
 		event->getEventName().str(), info->m_soundType, fileToPlay.str()));
+		RETRO42_AUDIOLOG_LVL((info->m_soundType == AT_SoundEffect) ? 2 : 1,
+		"playAudioEvent name='%s' type=%s handle=%d file='%s'",
+		event->getEventName().str(),
+		(info->m_soundType == AT_Music) ? "music" : (info->m_soundType == AT_Streaming) ? "speech" : "sfx",
+		(int)event->getPlayingHandle(), fileToPlay.str());
+	
 
 	std::list<PlayingAudio *>::iterator it;
 
@@ -350,7 +364,9 @@ void MiniAudioManager::playAudioEvent(AudioEventRTS *event)
 	// is an expected no-op, not an error — return quietly so the failure log below stays
 	// meaningful for genuinely missing files.
 	if (fileToPlay.isEmpty()) {
-		releasePlayingAudio(audio);
+			RETRO42_AUDIOLOG_LVL((info->m_soundType == AT_SoundEffect) ? 2 : 1,
+			"  BAILED name='%s' reason=no-filename", event->getEventName().str());
+			releasePlayingAudio(audio);
 		return;
 	}
 
@@ -360,7 +376,9 @@ void MiniAudioManager::playAudioEvent(AudioEventRTS *event)
 	if (!file) {
 		DEBUG_LOG(("MiniAudio: Failed to open file: event='%s' type=%d file='%s'\n",
 			event->getEventName().str(), info->m_soundType, fileToPlay.str()));
-		releasePlayingAudio(audio);
+			RETRO42_AUDIOLOG("  BAILED name='%s' reason=file-will-not-open file='%s'",
+			event->getEventName().str(), fileToPlay.str());
+			releasePlayingAudio(audio);
 		return;
 	}
 
@@ -368,7 +386,9 @@ void MiniAudioManager::playAudioEvent(AudioEventRTS *event)
 	if (!ffmpegFile->open(file)) {
 		DEBUG_LOG(("MiniAudio: Failed to open FFmpeg file: event='%s' type=%d file='%s'\n",
 			event->getEventName().str(), info->m_soundType, fileToPlay.str()));
-		delete ffmpegFile;
+			RETRO42_AUDIOLOG("  BAILED name='%s' reason=ffmpeg-will-not-open file='%s'",
+			event->getEventName().str(), fileToPlay.str());
+			delete ffmpegFile;
 		releasePlayingAudio(audio);
 		return;
 	}
@@ -473,7 +493,9 @@ void MiniAudioManager::playAudioEvent(AudioEventRTS *event)
 		}
 		audio->m_type = PAT_Stream;
 		if ((info->m_soundType == AT_Streaming) && event->getUninterruptible()) {
-			setDisallowSpeech(TRUE);
+				RETRO42_AUDIOLOG("  LATCH set reason=uninterruptible-speech-start name='%s'",
+				event->getEventName().str());
+				setDisallowSpeech(TRUE);
 		}
 		break;
 	}
@@ -510,16 +532,26 @@ void MiniAudioManager::playAudioEvent(AudioEventRTS *event)
 	result = ma_sound_start(sound);
 	if (result != MA_SUCCESS) {
 		DEBUG_LOG(("MiniAudio: Failed to start sound: %d for '%s'\n", result, fileToPlay.str()));
-		releasePlayingAudio(audio);
+			RETRO42_AUDIOLOG("  BAILED name='%s' reason=ma_sound_start-failed rc=%d",
+			event->getEventName().str(), (int)result);
+			releasePlayingAudio(audio);
 		return;
 	}
 
-	m_playingSounds.push_back(audio);
+		// Tagged 'kind=stream' for speech and music so gcparse.py pairs it the same way it does for the
+	// OpenAL backend. MiniAudio has no streaming source object, the whole file is already decoded.
+	RETRO42_AUDIOLOG_LVL((info->m_soundType == AT_SoundEffect) ? 2 : 1,
+		"  STARTED name='%s' kind=%s source=0",
+		event->getEventName().str(),
+		(info->m_soundType == AT_SoundEffect) ? "sample" : "stream");
+		m_playingSounds.push_back(audio);
 }
 
 //-------------------------------------------------------------------------------------------------
 void MiniAudioManager::stopAudioEvent(AudioHandle handle)
 {
+		RETRO42_AUDIOLOG_LVL(2, "stopAudioEvent handle=%d", (int)handle);
+	
 	// GeneralsX @bugfix meerzulee 19/07/2026 FP env guard for audio entry point (see #215)
 	ScopedFPUGuard fpuGuard;
 	std::list<PlayingAudio *>::iterator it;
@@ -634,8 +666,14 @@ void MiniAudioManager::releasePlayingAudio(PlayingAudio *release)
 	// ordering: a replacement uninterruptible speech stops the old one BEFORE re-setting the latch.
 	if (releaseInfo && releaseInfo->m_soundType == AT_Streaming
 			&& release->m_audioEventRTS->getUninterruptible() && getDisallowSpeech()) {
-		setDisallowSpeech(FALSE);
+			RETRO42_AUDIOLOG("  LATCH clear reason=uninterruptible-speech-released");
+			setDisallowSpeech(FALSE);
 	}
+		if (releaseInfo && releaseInfo->m_soundType != AT_SoundEffect) {
+		RETRO42_AUDIOLOG("releasePlayingAudio kind=stream name='%s' source=0",
+			release->m_audioEventRTS ? release->m_audioEventRTS->getEventName().str() : "?");
+	}
+	
 
 	if (releaseInfo && releaseInfo->m_soundType == AT_SoundEffect && release->m_sound) {
 		if (release->m_type == PAT_Sample) {
@@ -660,6 +698,8 @@ void MiniAudioManager::stopAllAudioImmediately(void)
 {
 	// GeneralsX @bugfix meerzulee 19/07/2026 FP env guard for audio entry point (see #215)
 	ScopedFPUGuard fpuGuard;
+		RETRO42_AUDIOLOG("stopAllAudioImmediately sounds=%d", (int)m_playingSounds.size());
+	
 	std::list<PlayingAudio *>::iterator it;
 	PlayingAudio *playing;
 
@@ -716,6 +756,8 @@ void MiniAudioManager::stopAllSpeech(void)
 {
 	// GeneralsX @bugfix meerzulee 19/07/2026 FP env guard for audio entry point (see #215)
 	ScopedFPUGuard fpuGuard;
+		RETRO42_AUDIOLOG("stopAllSpeech sounds=%d", (int)m_playingSounds.size());
+	
 	std::list<PlayingAudio *>::iterator it;
 	for (it = m_playingSounds.begin(); it != m_playingSounds.end(); ) {
 		PlayingAudio *playing = (*it);

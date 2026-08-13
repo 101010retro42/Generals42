@@ -62,6 +62,8 @@
 #include "GameClient/View.h"
 
 #include "GameLogic/GameLogic.h"
+// Retro42 audio diagnostic - REMOVE
+#include "Common/Retro42AudioProbe.h"
 #include "GameLogic/TerrainLogic.h"
 // GeneralsX @bugfix fbraz3 24/06/2026 Save and restore FPU precision mode when calling audio manager entrypoints.
 #include "GameLogic/FPUControl.h"
@@ -546,6 +548,8 @@ void OpenALAudioManager::stopAudio(AudioAffect which)
 {
 	// GeneralsX @bugfix meerzulee 19/07/2026 FP env guard for audio entry point (see #215)
 	ScopedFPUGuard fpuGuard;
+		RETRO42_AUDIOLOG("stopAudio which=0x%x streams=%d", (unsigned int)which, (int)m_playingStreams.size());
+	
 	// All we really need to do is:
 	// 1) Remove the EOS callback.
 	// 2) Stop the sample, (so that when we later unload it, bad stuff doesn't happen)
@@ -603,6 +607,8 @@ void OpenALAudioManager::pauseAudio(AudioAffect which)
 {
 	// GeneralsX @bugfix meerzulee 19/07/2026 FP env guard for audio entry point (see #215)
 	ScopedFPUGuard fpuGuard;
+		RETRO42_AUDIOLOG("pauseAudio which=0x%x streams=%d", (unsigned int)which, (int)m_playingStreams.size());
+	
 	std::list<PlayingAudio*>::iterator it;
 
 	PlayingAudio* playing = NULL;
@@ -671,6 +677,8 @@ void OpenALAudioManager::resumeAudio(AudioAffect which)
 {
 	// GeneralsX @bugfix meerzulee 19/07/2026 FP env guard for audio entry point (see #215)
 	ScopedFPUGuard fpuGuard;
+		RETRO42_AUDIOLOG("resumeAudio which=0x%x streams=%d", (unsigned int)which, (int)m_playingStreams.size());
+	
 	std::list<PlayingAudio*>::iterator it;
 
 	PlayingAudio* playing = NULL;
@@ -741,7 +749,12 @@ void OpenALAudioManager::playAudioEvent(AudioEventRTS* event)
 	AudioHandle handleToKill = event->getHandleToKill();
 
 	AsciiString fileToPlay = event->getFilename();
-	PlayingAudio* audio = allocatePlayingAudio();
+		RETRO42_AUDIOLOG_LVL((info->m_soundType == AT_SoundEffect) ? 2 : 1,
+		"playAudioEvent name='%s' type=%s handle=%d file='%s'",
+		event->getEventName().str(),
+		(info->m_soundType == AT_Music) ? "music" : (info->m_soundType == AT_Streaming) ? "speech" : "sfx",
+		(int)event->getPlayingHandle(), fileToPlay.str());
+		PlayingAudio* audio = allocatePlayingAudio();
 	switch (info->m_soundType)
 	{
 	case AT_Music:
@@ -786,7 +799,9 @@ void OpenALAudioManager::playAudioEvent(AudioEventRTS* event)
 		File* file = TheFileSystem->openFile(fileToPlay.str());
 		if (!file) {
 			DEBUG_LOG(("Failed to open file: %s\n", fileToPlay.str()));
-			releasePlayingAudio(audio);
+				RETRO42_AUDIOLOG("  BAILED name='%s' reason=file-will-not-open file='%s'",
+				event->getEventName().str(), fileToPlay.str());
+				releasePlayingAudio(audio);
 			return;
 		}
 
@@ -794,7 +809,9 @@ void OpenALAudioManager::playAudioEvent(AudioEventRTS* event)
 		if (!ffmpegFile->open(file))
 		{
 			DEBUG_LOG(("Failed to open FFmpeg file: %s\n", fileToPlay.str()));
-			releasePlayingAudio(audio);
+				RETRO42_AUDIOLOG("  BAILED name='%s' reason=ffmpeg-will-not-open file='%s'",
+				event->getEventName().str(), fileToPlay.str());
+				releasePlayingAudio(audio);
 			return;
 		}
 
@@ -855,14 +872,22 @@ void OpenALAudioManager::playAudioEvent(AudioEventRTS* event)
 
 		if (stream) {
 			if ((info->m_soundType == AT_Streaming) && event->getUninterruptible()) {
-				setDisallowSpeech(TRUE);
+					RETRO42_AUDIOLOG("  LATCH set reason=uninterruptible-speech-start name='%s'",
+					event->getEventName().str());
+					setDisallowSpeech(TRUE);
 			}
 			// AIL_set_stream_volume_pan(stream, curVolume, 0.5f);
 			playStream(event, stream);
-			m_playingStreams.push_back(audio);
+				RETRO42_AUDIOLOG("  STARTED name='%s' kind=stream source=%u",
+				event->getEventName().str(), (unsigned int)stream->getSource());
+				m_playingStreams.push_back(audio);
 			audio = NULL;
 		}
-		break;
+			else {
+			RETRO42_AUDIOLOG("  BAILED name='%s' reason=no-stream-object handleToKill=%d",
+				event->getEventName().str(), (int)handleToKill);
+		}
+			break;
 	}
 
 	case AT_SoundEffect:
@@ -1013,7 +1038,8 @@ void OpenALAudioManager::stopAudioEvent(AudioHandle handle)
 	DEBUG_LOG(("OPENAL (%d) - Processing stop request: %d\n", TheGameLogic->getFrame(), handle));
 #endif
 
-	std::list<PlayingAudio*>::iterator it;
+		RETRO42_AUDIOLOG_LVL(2, "stopAudioEvent handle=%d", (int)handle);
+		std::list<PlayingAudio*>::iterator it;
 	if (handle == AHSV_StopTheMusic || handle == AHSV_StopTheMusicFade) {
 		// for music, just find the currently playing music stream and kill it.
 		for (it = m_playingStreams.begin(); it != m_playingStreams.end(); ++it) {
@@ -1053,6 +1079,9 @@ void OpenALAudioManager::stopAudioEvent(AudioHandle handle)
 			// Retro42: hand over this stream's real OpenAL source. m_source is 0 on a streaming entry,
 			// and findPlayingAudioFrom() would have matched a different stream than the one asked for.
 			if (audio->m_stream) {
+				RETRO42_AUDIOLOG("stopAudioEvent MATCHED stream name='%s' handle=%d source=%u", // Retro42 PROBE
+					audio->m_audioEventRTS->getEventName().str(), (int)handle,
+					(unsigned int)audio->m_stream->getSource());
 				notifyOfAudioCompletion((UnsignedInt)(audio->m_stream->getSource()), PAT_Stream);
 			}
 			break;
@@ -1228,7 +1257,12 @@ void OpenALAudioManager::releasePlayingAudio(PlayingAudio* release)
 			}
 		}
 	}
-	releaseOpenALHandles(release);	// forces stop of this audio
+		if (release && release->m_type == PAT_Stream) {
+		RETRO42_AUDIOLOG("releasePlayingAudio kind=stream name='%s' source=%u",
+			(release->m_audioEventRTS ? release->m_audioEventRTS->getEventName().str() : "?"),
+			(unsigned int)(release->m_stream ? release->m_stream->getSource() : 0));
+	}
+		releaseOpenALHandles(release);	// forces stop of this audio
 	closeBuffer(release->m_bufferHandle);
 	if (release->m_cleanupAudioEventRTS) {
 		releaseAudioEventRTS(release->m_audioEventRTS);
@@ -1242,6 +1276,9 @@ void OpenALAudioManager::stopAllAudioImmediately(void)
 {
 	// GeneralsX @bugfix meerzulee 19/07/2026 FP env guard for audio entry point (see #215)
 	ScopedFPUGuard fpuGuard;
+		RETRO42_AUDIOLOG("stopAllAudioImmediately streams=%d sounds=%d",
+		(int)m_playingStreams.size(), (int)m_playingSounds.size());
+	
 	std::list<PlayingAudio*>::iterator it;
 	PlayingAudio* playing;
 
@@ -1368,7 +1405,8 @@ void OpenALAudioManager::stopAllSpeech(void)
 {
 	// GeneralsX @bugfix meerzulee 19/07/2026 FP env guard for audio entry point (see #215)
 	ScopedFPUGuard fpuGuard;
-	std::list<PlayingAudio*>::iterator it;
+		RETRO42_AUDIOLOG("stopAllSpeech streams=%d", (int)m_playingStreams.size());
+		std::list<PlayingAudio*>::iterator it;
 	PlayingAudio* playing;
 	for (it = m_playingStreams.begin(); it != m_playingStreams.end(); ) {
 		playing = (*it);
@@ -1394,7 +1432,8 @@ void OpenALAudioManager::stopAllSpeech(void)
 	// without going through either of those places. A caller that stops the speech here and then
 	// fails to start its replacement, for example because the sound file does not open, would
 	// otherwise leave the flag set and every later speech event would be dropped without a sound.
-	setDisallowSpeech(FALSE);
+		RETRO42_AUDIOLOG("  LATCH clear reason=stopAllSpeech");
+		setDisallowSpeech(FALSE);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1666,7 +1705,8 @@ void OpenALAudioManager::notifyOfAudioCompletion(UnsignedInt audioCompleted, Uns
 		return;
 
 	if (getDisallowSpeech() && completionInfo->m_soundType == AT_Streaming) {
-		setDisallowSpeech(FALSE);
+			RETRO42_AUDIOLOG("  LATCH clear reason=stream-completed");
+			setDisallowSpeech(FALSE);
 	}
 
 	if (completionInfo->m_control & AC_LOOP) {
@@ -2573,7 +2613,8 @@ void OpenALAudioManager::processPlayingList(void)
 			const AudioEventInfo* streamInfo = (playing->m_audioEventRTS ? playing->m_audioEventRTS->getAudioEventInfo() : nullptr);
 			if (streamInfo && streamInfo->m_soundType == AT_Streaming && getDisallowSpeech())
 			{
-				setDisallowSpeech(FALSE);
+					RETRO42_AUDIOLOG("  LATCH clear reason=stream-seen-stopped");
+					setDisallowSpeech(FALSE);
 			}
 			//m_stoppedAudio.push_back(playing);
 			releasePlayingAudio(playing);
@@ -3153,7 +3194,8 @@ void* OpenALAudioManager::getHandleForBink(void)
 	if (!m_binkAudio) {
 		DEBUG_LOG(("Creating Bink audio stream\n"));
 		m_binkAudio = NEW OpenALAudioStream;
-	}
+			RETRO42_AUDIOLOG("video: bink stream CREATED source=%u", (unsigned int)m_binkAudio->getSource());
+		}
 	return m_binkAudio;
 }
 
@@ -3162,7 +3204,8 @@ void OpenALAudioManager::releaseHandleForBink(void)
 {
 	if (m_binkAudio) {
 		DEBUG_LOG(("Releasing Bink audio stream\n"));
-		delete m_binkAudio;
+			RETRO42_AUDIOLOG("video: bink stream RELEASED source=%u", (unsigned int)m_binkAudio->getSource());
+			delete m_binkAudio;
 		m_binkAudio = NULL;
 	}
 }

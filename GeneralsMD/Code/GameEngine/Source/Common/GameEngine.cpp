@@ -35,6 +35,9 @@
 #include "Common/FramePacer.h"
 #include "Common/Radar.h"
 #include "Common/PlayerTemplate.h"
+// Retro42 test hook includes - REMOVE with GENERALS42_CHALLENGE
+#include "GameClient/CampaignManager.h"
+#include "GameClient/ChallengeGenerals.h"
 #include "Common/Team.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
@@ -1091,6 +1094,190 @@ extern bool DX8Wrapper_IsWindowed;
 extern HWND ApplicationHWnd;
 
 #ifdef SAGE_TEST_HOOKS
+// ============================================================================
+// Retro42 test hook - GENERALS42_CHALLENGE
+//
+// Starts a General's Challenge match without going through the menus, so the
+// challenge intro (versus screen, mission scripts, general speech) can be
+// exercised headlessly. Mirrors ChallengeMenu.cpp: ChallengeMenuInit (~:329)
+// for the game-info lifecycle, setGeneralCampaign (~:181) for slot 0, and the
+// ButtonPlay handler (~:656) for the MSG_NEW_GAME post.
+//
+// In General's Challenge you pick your OWN general, and the campaign then walks
+// you through the other generals one mission at a time. So "me" selects the
+// campaign and "opponent" selects which mission inside it to jump to, found by
+// matching the mission's map name.
+//
+// Spec: "GENERALS42_CHALLENGE=<opponent>" or
+//       "GENERALS42_CHALLENGE=opponent=<name>;me=<name>;difficulty=<e|n|h>"
+// Default me=infantry, which is the matchup the audio bug was reported on
+// (infantry player, first mission against the air force general).
+// ============================================================================
+
+// Persona index in ChallengeMode.ini, used for "me" (which campaign to play).
+static Int retro42ChallengeGeneralIndex(const char* name)
+{
+	struct { const char* alias; Int index; } table[] = {
+		{ "airforce", 0 }, { "air", 0 }, { "granger", 0 },
+		{ "toxin", 1 }, { "chem", 1 }, { "thrax", 1 },
+		{ "nuke", 2 }, { "tao", 2 },
+		{ "superweapon", 3 }, { "sw", 3 }, { "alexander", 3 },
+		{ "tank", 4 }, { "kwai", 4 },
+		{ "laser", 5 }, { "townes", 5 },
+		{ "stealth", 6 }, { "kassad", 6 },
+		{ "infantry", 7 }, { "fai", 7 },
+		{ "demo", 8 }, { "demolition", 8 }, { "juhziz", 8 },
+		{ "boss", 9 },
+	};
+	for (size_t i = 0; i < sizeof(table)/sizeof(table[0]); ++i)
+		if (stricmp(name, table[i].alias) == 0)
+			return table[i].index;
+	// also accept a bare number
+	if (name[0] >= '0' && name[0] <= '9')
+		return atoi(name);
+	return -1;
+}
+
+// Map-name fragment that identifies the mission fought against a given general.
+static const char* retro42ChallengeMapToken(const char* name)
+{
+	struct { const char* alias; const char* token; } table[] = {
+		{ "airforce", "GC_AirGeneral" }, { "air", "GC_AirGeneral" }, { "granger", "GC_AirGeneral" },
+		{ "toxin", "GC_ChemGeneral" }, { "chem", "GC_ChemGeneral" }, { "thrax", "GC_ChemGeneral" },
+		{ "nuke", "GC_NukeGeneral" }, { "tao", "GC_NukeGeneral" },
+		{ "superweapon", "GC_SuperWeaponsGeneral" }, { "sw", "GC_SuperWeaponsGeneral" },
+		{ "alexander", "GC_SuperWeaponsGeneral" },
+		{ "tank", "GC_TankGeneral" }, { "kwai", "GC_TankGeneral" },
+		{ "laser", "GC_LaserGeneral" }, { "townes", "GC_LaserGeneral" },
+		{ "stealth", "GC_Stealth" }, { "kassad", "GC_Stealth" },
+		{ "boss", "GC_ChinaBoss" },
+	};
+	for (size_t i = 0; i < sizeof(table)/sizeof(table[0]); ++i)
+		if (stricmp(name, table[i].alias) == 0)
+			return table[i].token;
+	return nullptr;
+}
+
+static void startChallengeFromEnv(const char* spec)
+{
+	char opponent[64] = "airforce";
+	char me[64] = "infantry";
+	GameDifficulty difficulty = DIFFICULTY_NORMAL;
+
+	if (strchr(spec, '=') == nullptr)
+	{
+		strncpy(opponent, spec, sizeof(opponent) - 1);
+		opponent[sizeof(opponent) - 1] = 0;
+	}
+	else
+	{
+		const char* p = spec;
+		while (*p)
+		{
+			const char* end = strchr(p, ';');
+			size_t len = end ? (size_t)(end - p) : strlen(p);
+			char buf[128];
+			if (len >= sizeof(buf)) len = sizeof(buf) - 1;
+			memcpy(buf, p, len);
+			buf[len] = 0;
+			char* eq = strchr(buf, '=');
+			if (eq)
+			{
+				*eq = 0;
+				const char* val = eq + 1;
+				if (stricmp(buf, "opponent") == 0) { strncpy(opponent, val, sizeof(opponent)-1); opponent[sizeof(opponent)-1] = 0; }
+				else if (stricmp(buf, "me") == 0) { strncpy(me, val, sizeof(me)-1); me[sizeof(me)-1] = 0; }
+				else if (stricmp(buf, "difficulty") == 0)
+					difficulty = (val[0] == 'e') ? DIFFICULTY_EASY : (val[0] == 'h') ? DIFFICULTY_HARD : DIFFICULTY_NORMAL;
+			}
+			if (!end) break;
+			p = end + 1;
+		}
+	}
+
+	const Int meIndex = retro42ChallengeGeneralIndex(me);
+	const char* mapToken = retro42ChallengeMapToken(opponent);
+	if (meIndex < 0 || meIndex >= NUM_GENERALS || mapToken == nullptr)
+	{
+		fprintf(stderr, "GENERALS42_CHALLENGE: bad spec '%s' (me='%s' opponent='%s')\n", spec, me, opponent);
+		return;
+	}
+	if (TheChallengeGenerals == nullptr || TheCampaignManager == nullptr || ThePlayerTemplateStore == nullptr)
+	{
+		fprintf(stderr, "GENERALS42_CHALLENGE: challenge subsystems not ready\n");
+		return;
+	}
+
+	// --- ChallengeMenuInit: game-info lifecycle ---
+	if (!TheChallengeGameInfo)
+		TheChallengeGameInfo = NEW SkirmishGameInfo;
+	TheChallengeGameInfo->init();
+	TheChallengeGameInfo->clearSlotList();
+	TheChallengeGameInfo->reset();
+	TheChallengeGameInfo->enterGame();
+
+	// --- setGeneralCampaign: pick our own general, put it in slot 0 ---
+	const GeneralPersona* generals = TheChallengeGenerals->getChallengeGenerals();
+	const AsciiString campaign = generals[meIndex].getCampaign();
+	TheCampaignManager->setCampaign(campaign);
+	const Int templateNum = ThePlayerTemplateStore->getTemplateNumByName(generals[meIndex].getPlayerTemplateName());
+	TheChallengeGenerals->setCurrentPlayerTemplateNum(templateNum);
+	const PlayerTemplate* playerTemplate = ThePlayerTemplateStore->getNthPlayerTemplate(templateNum);
+	if (playerTemplate == nullptr)
+	{
+		fprintf(stderr, "GENERALS42_CHALLENGE: no player template for '%s'\n", generals[meIndex].getPlayerTemplateName().str());
+		return;
+	}
+	GameSlot slot;
+	slot.setState(SLOT_PLAYER, playerTemplate->getDisplayName());
+	slot.setPlayerTemplate(templateNum);
+	TheChallengeGameInfo->setSlot(0, slot);
+
+	// --- walk the campaign to the mission fought against the requested general ---
+	Bool found = FALSE;
+	for (Int missionNum = 1; missionNum <= NUM_GENERALS && !found; ++missionNum)
+	{
+		// Campaign::newMission lowercases the mission name before storing it and Campaign::getMission
+		// compares exactly, so the lookup key has to be lower case.
+		AsciiString missionName;
+		missionName.format("mission%02d", missionNum);
+		TheCampaignManager->setCampaignAndMission(campaign, missionName);
+		if (TheCampaignManager->getCurrentMission() == nullptr)
+			break;
+		if (strstr(TheCampaignManager->getCurrentMap().str(), mapToken) != nullptr)
+			found = TRUE;
+	}
+	if (!found)
+	{
+		fprintf(stderr, "GENERALS42_CHALLENGE: campaign '%s' has no mission on map '%s'\n", campaign.str(), mapToken);
+		return;
+	}
+
+	TheWritableGlobalData->m_pendingFile = TheCampaignManager->getCurrentMap();
+	TheChallengeGameInfo->setMap(TheCampaignManager->getCurrentMap());
+
+	if (TheGameLogic && TheGameLogic->isInGame())
+		TheGameLogic->clearGameData();
+
+	TheCampaignManager->setGameDifficulty(difficulty);
+	if (TheScriptEngine)
+		TheScriptEngine->setGlobalDifficulty(difficulty);
+
+	fprintf(stderr, "GENERALS42_CHALLENGE: me=%s(%d) campaign=%s opponent=%s map='%s' difficulty=%d\n",
+		me, meIndex, campaign.str(), opponent, TheCampaignManager->getCurrentMap().str(), (Int)difficulty);
+
+	GameMessage* msg = TheMessageStream->appendMessage(GameMessage::MSG_NEW_GAME);
+	msg->appendIntegerArgument(GAME_SINGLE_PLAYER);
+	msg->appendIntegerArgument(TheCampaignManager->getGameDifficulty());
+	msg->appendIntegerArgument(TheCampaignManager->getRankPoints());
+	msg->appendIntegerArgument(LOGICFRAMES_PER_SECOND);
+
+	InitRandom(0);
+}
+// ============================================================================
+// end Retro42 test hook
+// ============================================================================
+
 // Retro42 test hook: launches a reproducible AI-vs-AI skirmish without going through the menus.
 // Constructs TheSkirmishGameInfo from a GENERALS42_AIMATCH spec and posts MSG_NEW_GAME(GAME_SKIRMISH),
 // mirroring the skirmish menu (SkirmishGameOptionsMenu.cpp init ~:1272, launch ~:432).
@@ -1268,6 +1455,14 @@ void GameEngine::execute()
 	// ~120 frames in, like STARTMAP.
 	const char* aiMatchEnv = getenv("GENERALS42_AIMATCH");
 	int         aiMatchCountdown = aiMatchEnv ? 120 : -1;
+	// Retro42 test hook: GENERALS42_CHALLENGE - headless General's Challenge start
+	// (see startChallengeFromEnv above). Fires once, like AIMATCH.
+	const char* challengeEnv = getenv("GENERALS42_CHALLENGE");
+	int         challengeCountdown = challengeEnv ? 120 : -1;
+	// Retro42 test hook: GENERALS42_QUITAFTER=<n> ends the process n logic frames after
+	// the match is running, so a bench run finishes on its own instead of waiting for a timeout.
+	const char* quitAfterEnv = getenv("GENERALS42_QUITAFTER");
+	const int   quitAfterFrame = quitAfterEnv ? atoi(quitAfterEnv) : -1;
 #endif // SAGE_TEST_HOOKS
 
 	// pretty basic for now
@@ -1322,6 +1517,29 @@ void GameEngine::execute()
 			catch (...)
 			{
 				fprintf(stderr, "GENERALS42_LOADSAVE: exception while loading '%s'\n", autoLoadName);
+			}
+		}
+
+		// Retro42 test hook: deterministic end for bench runs.
+		if (quitAfterFrame > 0 && TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame()
+				&& (Int)TheGameLogic->getFrame() >= quitAfterFrame)
+		{
+			fprintf(stderr, "GENERALS42_QUITAFTER: reached frame %u, quitting\n", TheGameLogic->getFrame());
+			setQuitting(TRUE);
+		}
+
+		// Retro42 test hook: one-shot General's Challenge start. Same gating as AIMATCH —
+		// only once the shell map is actually running, so we do not race the loader.
+		if (challengeCountdown > 0 && TheGameLogic && TheGameLogic->isInShellGame() && TheGameLogic->getFrame() > 30
+				&& --challengeCountdown == 0)
+		{
+			try
+			{
+				startChallengeFromEnv(challengeEnv);
+			}
+			catch (...)
+			{
+				fprintf(stderr, "GENERALS42_CHALLENGE: exception during start\n");
 			}
 		}
 

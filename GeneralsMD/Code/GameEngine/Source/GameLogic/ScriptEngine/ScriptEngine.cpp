@@ -55,6 +55,40 @@
 #include "GameLogic/ScriptActions.h"
 #include "GameLogic/ScriptConditions.h"
 #include "GameLogic/ScriptEngine.h"
+
+// ============================================================================
+// Retro42 script diagnostic - REMOVE - GENERALS42_SCRIPTLOG
+//
+// Traces mission script choreography against the logic frame, to line up camera
+// moves, speech and spawns in one timeline.
+//   GENERALS42_SCRIPTLOG=1  scripts that actually fire, and every action they run
+//   GENERALS42_SCRIPTLOG=2  adds every script evaluated false, which is a firehose
+//
+// Action text comes from ScriptAction::getUiText(), the same human-readable form
+// World Builder shows, so parameters (waypoints, counts, waits) come out for free.
+// ============================================================================
+static int retro42ScriptLogLevel()
+{
+	static int level = -1;
+	if (level < 0)
+	{
+		const char *env = getenv("GENERALS42_SCRIPTLOG");
+		level = (env == nullptr) ? 0 : (atoi(env) > 0 ? atoi(env) : 1);
+	}
+	return level;
+}
+#define RETRO42_SCRIPTLOG(lvl, ...)                                             \
+	do {                                                                        \
+		if (retro42ScriptLogLevel() >= (lvl)) {                                 \
+			fprintf(stderr, "[SCRIPTLOG] f%d ",                                 \
+				TheGameLogic ? (Int)TheGameLogic->getFrame() : -1);             \
+			fprintf(stderr, __VA_ARGS__);                                       \
+			fprintf(stderr, "\n");                                              \
+			fflush(stderr);                                                     \
+		}                                                                       \
+	} while (0)
+// ============================================================================
+
 #include "GameLogic/SidesList.h"
 
 
@@ -6998,7 +7032,10 @@ void ScriptEngine::executeScript( Script *pScript )
 			if (evaluateConditions(pScript)) {
 				// Script Debug window
 				if (pScript->getAction()) {
-					_appendMessage(pScript->getName());
+					// ---- Retro42 script diagnostic - REMOVE ----
+					RETRO42_SCRIPTLOG(1, "FIRED '%s' (team)%s", pScript->getName().str(),
+						pScript->isOneShot() ? " (one shot)" : "");
+										_appendMessage(pScript->getName());
 					executeActions(pScript->getAction());
 				}
 
@@ -7017,11 +7054,32 @@ void ScriptEngine::executeScript( Script *pScript )
 
 	} else {
 		m_conditionTeam = nullptr;
-		// If conditions evaluate to true, execute actions.
-		if (evaluateConditions(pScript)) {
+		// ---- Retro42 script diagnostic - REMOVE ----
+		// Level 2 dumps the gating conditions of every script evaluated, which is what explains
+		// ordering: why a script fired on the frame it did, and what it was waiting for.
+		// Evaluate exactly once: calling evaluateConditions() a second time just to log its result
+		// would run every condition twice, and conditions are not guaranteed free of side effects.
+		const Bool retro42CondResult = evaluateConditions(pScript);
+		if (retro42ScriptLogLevel() >= 2)
+		{
+			AsciiString conds;
+			for (OrCondition *pOr = pScript->getOrCondition(); pOr; pOr = pOr->getNextOrCondition())
+				for (Condition *pC = pOr->getFirstAndCondition(); pC; pC = pC->getNext())
+				{
+					if (conds.isNotEmpty()) conds.concat(" AND ");
+					conds.concat(pC->getUiText());
+				}
+			RETRO42_SCRIPTLOG(2, "  eval '%s' -> %s   [%s]", pScript->getName().str(),
+				retro42CondResult ? "TRUE" : "false", conds.str());
+		}
+				// If conditions evaluate to true, execute actions.
+		if (retro42CondResult) {
 			if (pScript->getAction()) {
 				// Script Debug window
-				_appendMessage(pScript->getName());
+				// ---- Retro42 script diagnostic - REMOVE ----
+				RETRO42_SCRIPTLOG(1, "FIRED '%s'%s", pScript->getName().str(),
+					pScript->isOneShot() ? " (one shot)" : "");
+								_appendMessage(pScript->getName());
 				executeActions(pScript->getAction());
 			}
 
@@ -7633,7 +7691,12 @@ void ScriptEngine::executeActions( ScriptAction *pActionHead )
 	ScriptAction *pCurAction;
 	UnicodeString uStr1;
 	for (pCurAction = pActionHead; pCurAction; pCurAction = pCurAction->getNext()) {
-		switch (pCurAction->getActionType()) {
+		// ---- Retro42 script diagnostic - REMOVE ----
+		if (retro42ScriptLogLevel() >= 1)
+		{
+			RETRO42_SCRIPTLOG(1, "  ACTION %s", pCurAction->getUiText().str());
+		}
+				switch (pCurAction->getActionType()) {
 			default: if (TheScriptActions) TheScriptActions->executeAction(pCurAction); break;
 			case ScriptAction::SET_COUNTER: setCounter(pCurAction);	break;
 			case ScriptAction::SET_TREE_SWAY: setSway(pCurAction); break;

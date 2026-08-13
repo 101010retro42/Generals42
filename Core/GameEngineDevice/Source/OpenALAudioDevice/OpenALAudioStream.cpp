@@ -1,6 +1,8 @@
 #include "OpenALAudioDevice/OpenALAudioStream.h"
 #include "OpenALAudioDevice/OpenALAudioManager.h"
 #include <AL/alext.h>
+// Retro42 audio diagnostic - REMOVE
+#include "Common/Retro42AudioProbe.h"
 
 OpenALAudioStream::OpenALAudioStream()
 { 
@@ -87,6 +89,12 @@ void OpenALAudioStream::update()
     alGetSourcei(m_source, AL_BUFFERS_PROCESSED, &processed);
     DEBUG_LOG(("%i buffers have been processed\n", processed));
 
+        const ALint entryState = sourceState;
+    const ALint entryQueued = num_queued;
+    ALint renderedForLog = 0;
+    bool wantedRefill = false;
+    ALint queuedAfterUnqueue = 0;
+    
     // Retro42: work out how many queued buffers the source has really rendered, then unqueue exactly
     // those. Getting this count wrong in either direction is audible:
     //
@@ -114,7 +122,8 @@ void OpenALAudioStream::update()
         }
     }
 
-    while (rendered > 0) {
+        renderedForLog = rendered;
+        while (rendered > 0) {
         ALuint buffer;
         alSourceUnqueueBuffers(m_source, 1, &buffer);
         rendered--;
@@ -122,6 +131,9 @@ void OpenALAudioStream::update()
 
     alGetSourcei(m_source, AL_BUFFERS_QUEUED, &num_queued);
     DEBUG_LOG(("Having %i buffers queued\n", num_queued));
+        queuedAfterUnqueue = num_queued;
+    wantedRefill = (m_wantPlaying && num_queued < AL_STREAM_BUFFER_COUNT / 2 && m_requireDataCallback != nullptr);
+    
 
     // Retro42: only pull more data while playback is wanted. A stream that was deliberately stopped
     // is on its way out and must not drag more of the file off disk.
@@ -148,10 +160,31 @@ void OpenALAudioStream::update()
     // Retro42: gated on m_wantPlaying so that a stream stopped or paused on purpose stays silent.
     // Leaving it stopped is also what lets processPlayingList() notice it and release it.
     alGetSourcei(m_source, AL_SOURCE_STATE, &sourceState);
-    if (m_wantPlaying && sourceState != AL_PLAYING && num_queued > 0) {
+    const bool restarting = (m_wantPlaying && sourceState != AL_PLAYING && num_queued > 0);
+    if (restarting) {
         alSourcePlay(m_source);
     }
 
+        // Only speak up when something notable happened, so a healthy stream stays silent in the log.
+    {
+        const bool ranDry = (entryState != AL_PLAYING && entryQueued > 0);
+        // A playing stream that asks for more data and gets none is ordinary steady state (the queue
+        // is already as full as the file allows), so only report an empty refill when the source had
+        // actually stopped - that is the starvation case worth seeing.
+        const bool refillGaveNothing = (m_wantPlaying && wantedRefill && num_queued <= queuedAfterUnqueue
+            && entryState != AL_PLAYING);
+        const bool leftStopped = (!m_wantPlaying && sourceState != AL_PLAYING && num_queued > 0);
+        if (ranDry || restarting || refillGaveNothing || leftStopped) {
+            RETRO42_AUDIOLOG("stream %u %s%s%s%s entryState=%s queued=%d->%d processed=%d rendered=%d want=%d",
+                (unsigned int)m_source,
+                ranDry ? "RANDRY " : "", restarting ? "RESTART " : "",
+                refillGaveNothing ? "REFILL-EMPTY " : "", leftStopped ? "LEFT-STOPPED " : "",
+                (entryState == AL_PLAYING) ? "playing" : (entryState == AL_STOPPED) ? "stopped"
+                    : (entryState == AL_PAUSED) ? "paused" : "initial",
+                (int)entryQueued, (int)num_queued, (int)processed, (int)renderedForLog, (int)m_wantPlaying);
+        }
+    }
+    
     m_buffersQueuedSinceUpdate = 0;
 }
 
@@ -171,7 +204,8 @@ void OpenALAudioStream::reset()
         alSourceUnqueueBuffers(m_source, 1, &buf);
         num_queued--;
     }
-    m_current_buffer_idx = 0;
+        RETRO42_AUDIOLOG("stream %u RESET (queue emptied, playback intent cleared)", (unsigned int)m_source);
+        m_current_buffer_idx = 0;
     // Retro42: the queue is empty and nothing is meant to be playing, so a later update() must not
     // restart this source. The video path shares one stream between movies and resets it between
     // them, which is how video sound is kept from carrying on into the next screen.
