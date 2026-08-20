@@ -87,11 +87,10 @@ switches).
 
 - Keep syncing from upstream (GeneralsX / TheSuperHackers) for as long as possible.
 - Make sure the campaigns still play through cleanly.
-- Get base Generals (not just Zero Hour) building and working again.
 - Finish the non-Vulkan cleanup: the remaining D3D8-era compatibility scaffolding goes away
   once nothing needs it.
-- Everything working on Windows and Linux, and it should even work on an Android tablet
-  some day; the code should not care what architecture it runs on.
+- It should even work on an Android tablet some day; the code should not care what
+  architecture it runs on.
 - In-game settings for the behavior toggles, and localization for the new interface pages.
 
 ## Longer term — where we're going
@@ -104,7 +103,12 @@ switches).
 
 ## Platforms
 
-Developed and tested on Linux only for now. Other platforms have not been tried yet.
+Developed and tested on Linux. Windows x64 builds and runs with the same SDL3 + Vulkan
+stack (`windows-vulkan` preset, see `docs/windows-build.md`) — early, but real. Other
+platforms have not been tried yet.
+
+Both games are in: Zero Hour, and base Generals — rebuilt on the same shared engine, with
+its own page of restored and new features in the [showcase](docs/showcase.md).
 
 ## What you need
 
