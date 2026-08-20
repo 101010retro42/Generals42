@@ -706,8 +706,9 @@ void SDL3MixerAudioManager::pauseAmbient(Bool shouldPause)
 }
 
 //-------------------------------------------------------------------------------------------------
-void SDL3MixerAudioManager::playAudioEvent(AudioEventRTS* event)
+void SDL3MixerAudioManager::playAudioEvent(const RefCountPtr<DynamicAudioEventRTS>& eventPtr)
 {
+	AudioEventRTS* event = eventPtr.Peek();
 #ifdef INTENSIVE_AUDIO_DEBUG
 	DEBUG_LOG(("OPENAL (%d) - Processing play request: %d (%s)", TheGameLogic->getFrame(), event->getPlayingHandle(), event->getEventName().str()));
 #endif
@@ -799,7 +800,7 @@ void SDL3MixerAudioManager::playAudioEvent(AudioEventRTS* event)
 		}
 
 		// Put this on here, so that the audio event RTS will be cleaned up regardless.
-		audio->m_audioEventRTS = event;
+		audio->m_audioEventRTS = eventPtr;
 		audio->m_stream = stream;
 		audio->m_bufferHandle = stream ? streamAudio : NULL;
 		audio->m_type = PAT_Stream;
@@ -863,7 +864,7 @@ void SDL3MixerAudioManager::playAudioEvent(AudioEventRTS* event)
 				source = audio->m_track ? allocateSourceId() : 0;
 			}
 			// Push it onto the list of playing things
-			audio->m_audioEventRTS = event;
+			audio->m_audioEventRTS = eventPtr;
 			audio->m_source = source;
 			audio->m_bufferHandle = NULL;
 			audio->m_type = PAT_3DSample;
@@ -920,7 +921,7 @@ void SDL3MixerAudioManager::playAudioEvent(AudioEventRTS* event)
 			}
 
 			// Push it onto the list of playing things
-			audio->m_audioEventRTS = event;
+			audio->m_audioEventRTS = eventPtr;
 			audio->m_source = source;
 			audio->m_bufferHandle = NULL;
 			audio->m_type = PAT_Sample;
@@ -1198,9 +1199,7 @@ void SDL3MixerAudioManager::releasePlayingAudio(PlayingAudio* release)
 	}
 		releaseMixerHandles(release);	// forces stop of this audio
 	closeBuffer(release->m_bufferHandle);
-	if (release->m_cleanupAudioEventRTS) {
-		releaseAudioEventRTS(release->m_audioEventRTS);
-	}
+	// Retro42 @port 20/08/2026 the event is reference counted now; deleting the entry drops our share.
 	delete release;
 	release = NULL;
 }
@@ -1619,7 +1618,7 @@ Bool SDL3MixerAudioManager::isCurrentlyPlaying(AudioHandle handle)
 	AudioRequest* req = NULL;
 	for (ait = m_audioRequests.begin(); ait != m_audioRequests.end(); ++ait) {
 		req = *ait;
-		if (req && req->m_usePendingEvent && req->m_pendingEvent->getPlayingHandle() == handle) {
+		if (req && req->m_pendingEvent != nullptr && req->m_pendingEvent->getPlayingHandle() == handle) {
 			return true;
 		}
 	}
@@ -1669,7 +1668,7 @@ void SDL3MixerAudioManager::notifyOfAudioCompletion(UnsignedInt audioCompleted, 
 	if (playing->m_audioEventRTS->getNextPlayPortion() != PP_Done) {
 		if (playing->m_type == PAT_Sample) {
 			closeBuffer(playing->m_bufferHandle);	// close it so as not to leak it.
-			playing->m_bufferHandle = playSample(playing->m_audioEventRTS, playing);
+			playing->m_bufferHandle = playSample(playing->m_audioEventRTS.Peek(), playing);
 
 			// If we don't have a file now, then we should drop to the stopped status so that 
 			// We correctly close this handle.
@@ -1679,7 +1678,7 @@ void SDL3MixerAudioManager::notifyOfAudioCompletion(UnsignedInt audioCompleted, 
 		}
 		else if (playing->m_type == PAT_3DSample) {
 			closeBuffer(playing->m_bufferHandle);	// close it so as not to leak it.
-			playing->m_bufferHandle = playSample3D(playing->m_audioEventRTS, playing);
+			playing->m_bufferHandle = playSample3D(playing->m_audioEventRTS.Peek(), playing);
 
 			// If we don't have a file now, then we should drop to the stopped status so that 
 			// We correctly close this handle.
@@ -1693,7 +1692,7 @@ void SDL3MixerAudioManager::notifyOfAudioCompletion(UnsignedInt audioCompleted, 
 		// GeneralsX @bugfix BenderAI 11/03/2026 - guard against null audioEventRTS/info
 		const AudioEventInfo* info = (playing->m_audioEventRTS ? playing->m_audioEventRTS->getAudioEventInfo() : nullptr);
 		if (info && info->m_soundType == AT_Music) {
-			playStream(playing->m_audioEventRTS, playing->m_stream);
+			playStream(playing->m_audioEventRTS.Peek(), playing->m_stream);
 
 			return;
 		}
@@ -1983,7 +1982,7 @@ Bool SDL3MixerAudioManager::doesViolateLimit(AudioEventRTS* event) const
 		if (req == NULL) {
 			continue;
 		}
-		if (req->m_usePendingEvent)
+		if (req->m_pendingEvent != nullptr)
 		{
 			if (req->m_pendingEvent->getEventName() == event->getEventName())
 			{
@@ -2098,7 +2097,7 @@ AudioEventRTS* SDL3MixerAudioManager::findLowestPrioritySound(AudioEventRTS* eve
 		//3D
 		for (it = m_playing3DSounds.begin(); it != m_playing3DSounds.end(); ++it)
 		{
-			AudioEventRTS* itEvent = (*it)->m_audioEventRTS;
+			AudioEventRTS* itEvent = (*it)->m_audioEventRTS.Peek();
 			if (!itEvent) continue; // GeneralsX @bugfix BenderAI 11/03/2026
 			const AudioEventInfo* itInfo = itEvent->getAudioEventInfo();
 			if (!itInfo) continue;
@@ -2122,7 +2121,7 @@ AudioEventRTS* SDL3MixerAudioManager::findLowestPrioritySound(AudioEventRTS* eve
 		//2D
 		for (it = m_playingSounds.begin(); it != m_playingSounds.end(); ++it)
 		{
-			AudioEventRTS* itEvent = (*it)->m_audioEventRTS;
+			AudioEventRTS* itEvent = (*it)->m_audioEventRTS.Peek();
 			if (!itEvent) continue; // GeneralsX @bugfix BenderAI 11/03/2026
 			const AudioEventInfo* itInfo = itEvent->getAudioEventInfo();
 			if (!itInfo) continue;
@@ -2204,7 +2203,7 @@ Bool SDL3MixerAudioManager::killLowestPrioritySoundImmediately(AudioEventRTS* ev
 					continue;
 				}
 
-				if (playing->m_audioEventRTS && playing->m_audioEventRTS == lowestPriorityEvent)
+				if (playing->m_audioEventRTS && playing->m_audioEventRTS.Peek() == lowestPriorityEvent)
 				{
 					//Release this 3D sound channel immediately because we are going to play another sound in it's place.
 					releasePlayingAudio(playing);
@@ -2223,7 +2222,7 @@ Bool SDL3MixerAudioManager::killLowestPrioritySoundImmediately(AudioEventRTS* ev
 					continue;
 				}
 
-				if (playing->m_audioEventRTS && playing->m_audioEventRTS == lowestPriorityEvent)
+				if (playing->m_audioEventRTS && playing->m_audioEventRTS.Peek() == lowestPriorityEvent)
 				{
 					//Release this 3D sound channel immediately because we are going to play another sound in it's place.
 					releasePlayingAudio(playing);
@@ -2486,7 +2485,7 @@ void SDL3MixerAudioManager::processPlayingList(void)
 				adjustPlayingVolume(playing);
 			}
 
-			const Coord3D* pos = getCurrentPositionFromEvent(playing->m_audioEventRTS);
+			const Coord3D* pos = getCurrentPositionFromEvent(playing->m_audioEventRTS.Peek());
 			if (pos)
 			{
 				if (playing->m_audioEventRTS->isDead())
@@ -2497,7 +2496,7 @@ void SDL3MixerAudioManager::processPlayingList(void)
 				}
 				else
 				{
-					Real volForConsideration = getEffectiveVolume(playing->m_audioEventRTS);
+					Real volForConsideration = getEffectiveVolume(playing->m_audioEventRTS.Peek());
 					volForConsideration /= (m_sound3DVolume > 0.0f ? m_soundVolume : 1.0f);
 					// GeneralsX @bugfix BenderAI 11/03/2026 - guard against null getAudioEventInfo()
 				const AudioEventInfo* pai = (playing->m_audioEventRTS ? playing->m_audioEventRTS->getAudioEventInfo() : nullptr);
@@ -2640,7 +2639,7 @@ void SDL3MixerAudioManager::processFadingList(void)
 		}
 
 		++playing->m_framesFaded;
-		Real volume = getEffectiveVolume(playing->m_audioEventRTS);
+		Real volume = getEffectiveVolume(playing->m_audioEventRTS.Peek());
 		volume *= (1.0f - 1.0f * playing->m_framesFaded / getAudioSettings()->m_fadeAudioFrames);
 
 		switch (playing->m_type)
@@ -2691,7 +2690,7 @@ void SDL3MixerAudioManager::processStoppedList(void)
 //-------------------------------------------------------------------------------------------------
 Bool SDL3MixerAudioManager::shouldProcessRequestThisFrame(AudioRequest* req) const
 {
-	if (!req->m_usePendingEvent) {
+	if (req->m_pendingEvent == nullptr) {
 		return true;
 	}
 
@@ -2705,7 +2704,7 @@ Bool SDL3MixerAudioManager::shouldProcessRequestThisFrame(AudioRequest* req) con
 //-------------------------------------------------------------------------------------------------
 void SDL3MixerAudioManager::adjustRequest(AudioRequest* req)
 {
-	if (!req->m_usePendingEvent) {
+	if (req->m_pendingEvent == nullptr) {
 		return;
 	}
 
@@ -2716,14 +2715,14 @@ void SDL3MixerAudioManager::adjustRequest(AudioRequest* req)
 //-------------------------------------------------------------------------------------------------
 Bool SDL3MixerAudioManager::checkForSample(AudioRequest* req)
 {
-	if (!req->m_usePendingEvent) {
+	if (req->m_pendingEvent == nullptr) {
 		return true;
 	}
 
 	if (req->m_pendingEvent->getAudioEventInfo() == NULL)
 	{
 		// Fill in event info
-		getInfoForAudioEvent(req->m_pendingEvent);
+		getInfoForAudioEvent(req->m_pendingEvent.Peek());
 	}
 
 	if (req->m_pendingEvent->getAudioEventInfo()->m_type != AT_SoundEffect)
@@ -2731,7 +2730,7 @@ Bool SDL3MixerAudioManager::checkForSample(AudioRequest* req)
 		return true;
 	}
 
-	return m_sound->canPlayNow(req->m_pendingEvent);
+	return m_sound->canPlayNow(req->m_pendingEvent.Peek());
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2928,12 +2927,11 @@ Bool SDL3MixerAudioManager::startNextLoop(PlayingAudio* looping)
 		looping->m_audioEventRTS->generateFilename();
 
 		if (looping->m_audioEventRTS->getDelay() > MSEC_PER_LOGICFRAME_REAL) {
-			// fake it out so that this sound appears done, but also so that it will not
-			// delete the sound on completion (which would suck)
-			looping->m_cleanupAudioEventRTS = false;
+			// fake it out so that this sound appears done; the request takes its own reference
+			// to the event, so nothing is deleted when this playing entry is released.
 			looping->m_requestStop = true;
 
-			AudioRequest* req = allocateAudioRequest(true);
+			AudioRequest* req = allocateAudioRequest();
 			req->m_pendingEvent = looping->m_audioEventRTS;
 			req->m_requiresCheckForSample = true;
 			appendAudioRequest(req);
@@ -2941,10 +2939,10 @@ Bool SDL3MixerAudioManager::startNextLoop(PlayingAudio* looping)
 		}
 
 		if (looping->m_type == PAT_3DSample) {
-			looping->m_bufferHandle = playSample3D(looping->m_audioEventRTS, looping);
+			looping->m_bufferHandle = playSample3D(looping->m_audioEventRTS.Peek(), looping);
 		}
 		else {
-			looping->m_bufferHandle = playSample(looping->m_audioEventRTS, looping);
+			looping->m_bufferHandle = playSample(looping->m_audioEventRTS.Peek(), looping);
 		}
 
 		return looping->m_bufferHandle != 0;
@@ -3224,9 +3222,12 @@ void SDL3MixerAudioManager::friend_forcePlayAudioEventRTS(const AudioEventRTS* e
 		break;
 	}
 
-	// GeneralsX @bugfix BenderAI 11/03/2026 - heap-allocate so releasePlayingAudio can safely
-	// delete it via m_cleanupAudioEventRTS. Stack allocation caused SIGSEGV in delete.
-	AudioEventRTS* event = NEW AudioEventRTS(*eventToPlay);
+	// GeneralsX @bugfix BenderAI 11/03/2026 - heap-allocate so the playing entry can outlive this
+	// call (a stack event crashed on release). Retro42 @port 20/08/2026 now a reference-counted
+	// DynamicAudioEventRTS, same as events that arrive through the request list.
+	RefCountPtr<DynamicAudioEventRTS> eventPtr;
+	eventPtr.Assign_No_Add_Ref(newInstance(DynamicAudioEventRTS)(*eventToPlay));
+	AudioEventRTS* event = eventPtr.Peek();
 
 	event->generateFilename();
 	event->generatePlayInfo();
@@ -3239,7 +3240,7 @@ void SDL3MixerAudioManager::friend_forcePlayAudioEventRTS(const AudioEventRTS* e
 		}
 	}
 
-	playAudioEvent(event);
+	playAudioEvent(eventPtr);
 }
 
 #if defined(_DEBUG) || defined(_INTERNAL)

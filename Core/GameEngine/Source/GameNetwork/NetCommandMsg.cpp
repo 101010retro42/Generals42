@@ -153,9 +153,7 @@ GameMessage *NetGameCommandMsg::constructGameMessage() const
 {
 	GameMessage *retval = newInstance(GameMessage)(m_type);
 
-	AsciiString name;
-	name.format("player%d", getPlayerID());
-	retval->friend_setPlayerIndex( ThePlayerList->findPlayerWithNameKey(TheNameKeyGenerator->nameToKey(name))->getPlayerIndex());
+	retval->friend_setPlayerIndex(ThePlayerList->getPlayerFromSlotIndex(getPlayerID())->getPlayerIndex());
 
 	for (size_t i = 0; i < m_argList.size(); ++i) {
 		const GameMessageArgument* arg = m_argList[i];
@@ -205,6 +203,10 @@ GameMessage *NetGameCommandMsg::constructGameMessage() const
  */
 void NetGameCommandMsg::setGameMessageType(GameMessage::Type type) {
 	m_type = type;
+}
+
+GameMessage::Type NetGameCommandMsg::getGameMessageType() const {
+	return m_type;
 }
 
 NetCommandMsg::Select NetGameCommandMsg::getSmallNetPacketSelect() const {
@@ -920,12 +922,11 @@ UnsignedByte * NetWrapperCommandMsg::getData() {
 	return m_data;
 }
 
-void NetWrapperCommandMsg::setData(UnsignedByte *data, UnsignedInt dataLength)
+void NetWrapperCommandMsg::setData(NetCommandDataChunk &dataChunk)
 {
 	delete[] m_data;
-	m_data = NEW UnsignedByte[dataLength];	// pool[]ify
-	memcpy(m_data, data, dataLength);
-	m_dataLength = dataLength;
+	m_dataLength = dataChunk.size();
+	m_data = dataChunk.release();
 }
 
 UnsignedInt NetWrapperCommandMsg::getDataLength() const {
@@ -1019,11 +1020,11 @@ UnsignedByte * NetFileCommandMsg::getFileData() {
 	return m_data;
 }
 
-void NetFileCommandMsg::setFileData(UnsignedByte *data, UnsignedInt dataLength)
+void NetFileCommandMsg::setFileData(NetCommandDataChunk &dataChunk)
 {
-	m_dataLength = dataLength;
-	m_data = NEW UnsignedByte[dataLength];	// pool[]ify
-	memcpy(m_data, data, dataLength);
+	delete[] m_data;
+	m_dataLength = dataChunk.size();
+	m_data = dataChunk.release();
 }
 
 NetCommandMsg::Select NetFileCommandMsg::getSmallNetPacketSelect() const {

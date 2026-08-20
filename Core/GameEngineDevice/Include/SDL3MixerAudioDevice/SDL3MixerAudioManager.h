@@ -25,6 +25,7 @@
 #pragma once
 #include "Common/AsciiString.h"
 #include "Common/GameAudio.h"
+#include "Common/AudioEventRTS.h"   // Retro42 @port 20/08/2026 DynamicAudioEventRTS for the reference-counted request events
 #include "SDL3MixerAudioDevice/SDL3MixerAudioSpatializer.h"
 #include <SDL3_mixer/SDL_mixer.h>
 
@@ -183,7 +184,7 @@ protected:
 	void initSamplePools(void);
 	void processRequest(AudioRequest *req);
 
-	void playAudioEvent(AudioEventRTS *event);
+	void playAudioEvent(const RefCountPtr<DynamicAudioEventRTS>& eventPtr);
 	void stopAudioEvent(AudioHandle handle);
 	void pauseAudioEvent(AudioHandle handle);
 

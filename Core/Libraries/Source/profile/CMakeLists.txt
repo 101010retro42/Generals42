@@ -34,3 +34,9 @@ target_link_libraries(core_profile_legacy PRIVATE
     core_wwcommon
     corei_always
 )
+
+# Retro42 20/08/2026 core_debug is Windows-only here (see debug/CMakeLists.txt), so the link
+# TheSuperHackers added must follow the same guard.
+if(WIN32)
+    target_link_libraries(core_profile_legacy PRIVATE core_debug)
+endif()

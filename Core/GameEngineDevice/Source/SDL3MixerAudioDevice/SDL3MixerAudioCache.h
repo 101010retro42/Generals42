@@ -38,12 +38,14 @@ struct PlayingAudio
 	SDL3MixerAudioStream* m_stream = NULL;
 
 	PlayingAudioType m_type;
-	AudioEventRTS* m_audioEventRTS;
+	// Retro42 @port 20/08/2026 TheSuperHackers made request events reference counted
+	// (RefCountPtr<DynamicAudioEventRTS>, PR #2774); the playing entry now shares ownership with the
+	// request instead of tracking a m_cleanupAudioEventRTS flag by hand.
+	RefCountPtr<DynamicAudioEventRTS> m_audioEventRTS;
 
 	// The MIX_Audio holding this file's audio data.
 	MIX_Audio* m_bufferHandle = NULL;
 	Bool m_requestStop;
-	Bool m_cleanupAudioEventRTS;
 	Int m_framesFaded;
 
 	// Retro42: distance attenuation, which OpenAL applied inside the driver and this backend folds
@@ -52,9 +54,7 @@ struct PlayingAudio
 
 	PlayingAudio() :
 		m_type(PAT_INVALID),
-		m_audioEventRTS(NULL),
 		m_requestStop(false),
-		m_cleanupAudioEventRTS(true),
 		m_source(0),
 		m_framesFaded(0)
 	{ }
