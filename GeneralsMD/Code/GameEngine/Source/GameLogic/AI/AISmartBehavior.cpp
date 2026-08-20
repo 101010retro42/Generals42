@@ -962,3 +962,51 @@ Bool SmartAI::isSelfPreservationAllowed( const Object* self )
 
 	return TRUE;
 }
+
+// ---------------------------------------------------------------------------------------------------
+// Finishing GLA rebuild holes (see the header). Retro42 @feature 20/08/2026
+// ---------------------------------------------------------------------------------------------------
+Object* SmartAI::findRebuildHoleToFinish( Object* self )
+{
+	static const Bool s_off = (getenv("GENERALS42_NOHOLETHREAT") != NULL && atoi(getenv("GENERALS42_NOHOLETHREAT")) != 0);
+	if (s_off)
+		return NULL;
+	if (self == NULL || !SmartAI::behaviourChangesApply())
+		return NULL;
+
+	// Human-controlled units only: the computer AI keeps its retail acquisition, so this is not a
+	// difficulty change.
+	const Player* owner = self->getControllingPlayer();
+	if (owner == NULL || owner->getPlayerType() != PLAYER_HUMAN)
+		return NULL;
+
+	// A stance that forbids opening fire on the unit's own initiative forbids this too. No movement
+	// happens (in-range only), so the move permission is not required.
+	if (!Stance::mayAutoAcquire( self ))
+		return NULL;
+
+	Weapon* w = self->getCurrentWeapon();
+	if (w == NULL)
+		return NULL;
+	Real range = w->getAttackRange( self );
+	if (range <= 0.0f)
+		return NULL;
+
+	PartitionFilterRelationship   fRel( self, PartitionFilterRelationship::ALLOW_ENEMIES );
+	PartitionFilterAcceptByKindOf fKind( MAKE_KINDOF_MASK(KINDOF_REBUILD_HOLE), KINDOFMASK_NONE );
+	PartitionFilterAlive          fAlive;
+	PartitionFilter* filters[] = { &fRel, &fKind, &fAlive, NULL };
+
+	// FROM_BOUNDINGSPHERE_2D matches how weapon range treats a large footprint (the hole keeps the
+	// dead structure's geometry).
+	Object* hole = ThePartitionManager->getClosestObject( self, range, FROM_BOUNDINGSPHERE_2D, filters );
+	if (hole == NULL)
+		return NULL;
+
+	CanAttackResult result = self->getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, hole, CMD_FROM_AI );
+	if (result != ATTACKRESULT_POSSIBLE && result != ATTACKRESULT_POSSIBLE_AFTER_MOVING)
+		return NULL;
+
+	SMARTAI_LOG("holethreat f%d id=%d finishes hole id=%d\n", TheGameLogic->getFrame(), (Int)self->getID(), (Int)hole->getID());
+	return hole;
+}

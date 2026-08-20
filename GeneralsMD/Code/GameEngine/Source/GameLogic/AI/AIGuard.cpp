@@ -425,6 +425,14 @@ static Bool guardFaceEnabled()
 	return !s_off && SmartAI::behaviourChangesApply();
 }
 
+void AIGuardMachine::setLastEnemyPos( const Coord3D& pos )
+{
+	m_lastEnemyPos = pos;
+	m_hasLastEnemyPos = TRUE;
+	// 10 seconds from the LAST sighting to finish the eventual settle turn.
+	m_settleFacingDeadline = TheGameLogic->getFrame() + 10 * LOGICFRAMES_PER_SECOND;
+}
+
 static void guardSettleFacing( Object* owner, AIGuardMachine* machine )
 {
 	if (!guardFaceEnabled())
@@ -432,6 +440,19 @@ static void guardSettleFacing( Object* owner, AIGuardMachine* machine )
 	const Coord3D* threat = machine->getLastEnemyPos();
 	if (threat == nullptr)
 		return;
+	// Retro42 @bugfix 20/08/2026 Give the turn a deadline. Two stuck shapes showed up in full-match
+	// AILOG traces (and as the play-test report "enemy units walk in place without moving"):
+	// a unit resting INSIDE its locomotor's stop tolerance but OUTSIDE the 2-degree release below
+	// re-asserts forever, and a unit whose turn never runs repeats the same angle wake after wake.
+	// In both, the ANGLE goal stays set, isMoving() stays TRUE, and the walk animation plays at a
+	// standstill indefinitely. After the budget, release the goal and stop re-asserting.
+	if (TheGameLogic->getFrame() > machine->getSettleFacingDeadline())
+	{
+		AIUpdateInterface* lateAi = owner->getAIUpdateInterface();
+		if (lateAi && lateAi->isLocomotorGoalAngle())
+			lateAi->setLocomotorGoalNone();
+		return;
+	}
 	AIUpdateInterface* ai = owner->getAIUpdateInterface();
 	Locomotor* loco = ai ? ai->getCurLocomotor() : nullptr;
 	if (loco == nullptr || loco->getMinSpeed() != 0.0f)
@@ -464,6 +485,7 @@ AIGuardMachine::AIGuardMachine( Object *owner ) :
 	m_nemesisToAttack(INVALID_ID),
 	m_guardMode(GUARDMODE_NORMAL),
 	m_hasLastEnemyPos(FALSE),
+	m_settleFacingDeadline(0),
 	m_pendingAggressorID(INVALID_ID),
 	m_nextAreaScanFrame(0)
 {
@@ -671,7 +693,8 @@ void AIGuardMachine::xfer( Xfer *xfer )
   //    AIUpdate v6 rule from the unit-stances chapter). Bumping one machine's version costs no
   //    behaviour. Note retail leaves this machine's crc() empty -- even m_nemesisToAttack is absent
   //    from it -- so this changes the save format only, never the replay CRC.
-  XferVersion currentVersion = 4;
+  // 5: Retro42 settle-facing deadline (m_settleFacingDeadline)
+  XferVersion currentVersion = 5;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
 
@@ -691,6 +714,10 @@ void AIGuardMachine::xfer( Xfer *xfer )
 	if (version>=4) {
 		xfer->xferObjectID(&m_pendingAggressorID);
 		xfer->xferUnsignedInt(&m_nextAreaScanFrame);
+	}
+
+	if (version>=5) {
+		xfer->xferUnsignedInt(&m_settleFacingDeadline);
 	}
 
 	AsciiString triggerName;

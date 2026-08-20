@@ -4525,6 +4525,25 @@ void GameLogic::update()
 								plB->setPlayerRelationship(plA, ENEMIES);
 								fprintf(stderr, "[SCENARIO] players %d (%s) and %d (%s) set HOSTILE\n",
 									pA, plA->getSide().str(), pB, plB->getSide().str());
+								// Retro42 @diag 20/08/2026 print the EFFECTIVE object-level relation and, when a side
+								// owns nothing, say so -- this exposed a silent falsehood: on a 2-start-position map
+								// with the PLAYABLE seat, ai2 never spawns, its Player owns nothing, and spec spawns
+								// for it fall to the NEUTRAL team, so a staged duel produces no combat at all.
+								Object* oA = nullptr; Object* oB = nullptr;
+								for (Object* o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+								{
+									Player* op = o->getControllingPlayer();
+									if (!op) continue;
+									if (!oA && op == plA) oA = o;
+									if (!oB && op == plB) oB = o;
+								}
+								if (oA && oB)
+									fprintf(stderr, "[SCENARIO] object-level relation A->B=%d B->A=%d (2=ENEMIES)\n",
+										(Int)oA->getRelationship(oB), (Int)oB->getRelationship(oA));
+								else
+									fprintf(stderr, "[SCENARIO] WARNING hostile=%d,%d: a side owns NO objects (A=%s B=%s) -- "
+										"check the map's start-position count vs the slot list\n",
+										pA, pB, oA ? "ok" : "none", oB ? "ok" : "none");
 							}
 							else
 								fprintf(stderr, "[SCENARIO] bad hostile spec %d,%d\n", pA, pB);

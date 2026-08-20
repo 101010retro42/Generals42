@@ -100,6 +100,7 @@ private:
 	GuardMode								m_guardMode;
 	Coord3D									m_lastEnemyPos;			///< Retro42: where the last engaged enemy stood at fight start (settle-facing)
 	Bool										m_hasLastEnemyPos;
+	UnsignedInt							m_settleFacingDeadline;	///< Retro42 20/08/2026: frame after which the settle turn gives up (see guardSettleFacing)
 	ObjectID								m_pendingAggressorID;	///< Retro42 counter-battery: the aggressor the guard condition validated
 	UnsignedInt							m_nextAreaScanFrame;	///< Retro42 counter-battery: throttle for the allies-under-fire scan
 
@@ -123,8 +124,11 @@ public:
 
 	// Retro42 settle-facing: remembered so the guard turns back toward the threat approach
 	// direction once it returns to post (instead of parking rear-on after a fight).
-	void setLastEnemyPos( const Coord3D& pos ) { m_lastEnemyPos = pos; m_hasLastEnemyPos = TRUE; }
+	// Retro42 20/08/2026 the deadline is refreshed with the position: every sighting of the enemy
+	// grants the eventual settle turn a fresh 10-second budget (see guardSettleFacing).
+	void setLastEnemyPos( const Coord3D& pos );
 	const Coord3D *getLastEnemyPos() const { return m_hasLastEnemyPos ? &m_lastEnemyPos : nullptr; }
+	UnsignedInt getSettleFacingDeadline() const { return m_settleFacingDeadline; }
 
 	const PolygonTrigger *getAreaToGuard() const { return m_areaToGuard; }
 	void setAreaToGuard( const PolygonTrigger *area) { m_areaToGuard = area; }

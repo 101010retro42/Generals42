@@ -580,11 +580,15 @@ void SDL3MixerAudioManager::pauseAudio(AudioAffect which)
 	std::list<PlayingAudio*>::iterator it;
 
 	PlayingAudio* playing = NULL;
+	// Retro42 @bugfix 20/08/2026 Pause the tracks, do not stop them. Miles' AIL_stop_sample was a
+	// PAUSE (AIL_end_sample was the stop), so retail kept the samples latent and resumed them.
+	// MIX_StopTrack ends the track and fires the completion callback, whose AC_LOOP handling then
+	// RESTARTED every looping sound (a dragon tank's fire stream kept hissing through the pause).
 	if (BitIsSet(which, AudioAffect_Sound)) {
 		for (it = m_playingSounds.begin(); it != m_playingSounds.end(); ++it) {
 			playing = *it;
 			if (playing && playing->m_track) {
-				MIX_StopTrack(playing->m_track, 0);
+				MIX_PauseTrack(playing->m_track);
 			}
 		}
 	}
@@ -593,7 +597,7 @@ void SDL3MixerAudioManager::pauseAudio(AudioAffect which)
 		for (it = m_playing3DSounds.begin(); it != m_playing3DSounds.end(); ++it) {
 			playing = *it;
 			if (playing && playing->m_track) {
-				MIX_StopTrack(playing->m_track, 0);
+				MIX_PauseTrack(playing->m_track);
 			}
 		}
 	}
@@ -650,11 +654,13 @@ void SDL3MixerAudioManager::resumeAudio(AudioAffect which)
 	std::list<PlayingAudio*>::iterator it;
 
 	PlayingAudio* playing = NULL;
+	// Retro42 @bugfix 20/08/2026 Resume the paused tracks (pauseAudio pauses them now); MIX_PlayTrack
+	// restarted every sound from its beginning.
 	if (BitIsSet(which, AudioAffect_Sound)) {
 		for (it = m_playingSounds.begin(); it != m_playingSounds.end(); ++it) {
 			playing = *it;
-			if (playing && playing->m_track) {
-				MIX_PlayTrack(playing->m_track, 0);
+			if (playing && playing->m_track && MIX_TrackPaused(playing->m_track)) {
+				MIX_ResumeTrack(playing->m_track);
 			}
 		}
 	}
@@ -662,8 +668,8 @@ void SDL3MixerAudioManager::resumeAudio(AudioAffect which)
 	if (BitIsSet(which, AudioAffect_Sound3D)) {
 		for (it = m_playing3DSounds.begin(); it != m_playing3DSounds.end(); ++it) {
 			playing = *it;
-			if (playing && playing->m_track) {
-				MIX_PlayTrack(playing->m_track, 0);
+			if (playing && playing->m_track && MIX_TrackPaused(playing->m_track)) {
+				MIX_ResumeTrack(playing->m_track);
 			}
 		}
 	}
@@ -2905,6 +2911,11 @@ Real SDL3MixerAudioManager::getEffectiveVolume(AudioEventRTS* event) const
 //-------------------------------------------------------------------------------------------------
 Bool SDL3MixerAudioManager::startNextLoop(PlayingAudio* looping)
 {
+	// Retro42 @diag 20/08/2026 one line per loop restart: paired with the GENERALS42_PAUSEAT test
+	// hook this proves the pause behaviour -- the old stop-based pause fired the completion
+	// callback and every looping sound restarted DURING the pause.
+	RETRO42_AUDIOLOG("startNextLoop name='%s'",
+		(looping && looping->m_audioEventRTS) ? looping->m_audioEventRTS->getEventName().str() : "?");
 	closeBuffer(looping->m_bufferHandle);
 	looping->m_bufferHandle = 0;
 

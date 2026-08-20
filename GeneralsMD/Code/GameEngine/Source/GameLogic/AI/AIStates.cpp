@@ -1455,6 +1455,11 @@ StateReturnType AIIdleState::update()
 			{
 				// If we're supposed to attack based on mood, etc, then we will do so.
 				Object* enemy = ai->getNextMoodTarget( true, true );
+				// Retro42 @feature 20/08/2026 nothing armed around: finish a GLA rebuild hole in
+				// weapon range before it rebuilds the defence we just destroyed (see
+				// SmartAI::findRebuildHoleToFinish for the gates; human-only, no walking).
+				if (enemy == nullptr)
+					enemy = SmartAI::findRebuildHoleToFinish( obj );
 				if (enemy)
 				{
 	 				ai->aiAttackObject(enemy, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);

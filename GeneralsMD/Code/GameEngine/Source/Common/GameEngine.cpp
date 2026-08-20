@@ -1541,6 +1541,19 @@ void GameEngine::execute()
 	// the match is running, so a bench run finishes on its own instead of waiting for a timeout.
 	const char* quitAfterEnv = getenv("GENERALS42_QUITAFTER");
 	const int   quitAfterFrame = quitAfterEnv ? atoi(quitAfterEnv) : -1;
+	// Retro42 test hook: GENERALS42_PAUSEAT=<frame>[,<durationFrames>] pauses the running game at
+	// <frame> and unpauses <duration> RENDER loops later (default 300). Built to verify the
+	// pause-audio fix headlessly: with the old MIX_StopTrack pause, looping sounds restarted
+	// through the completion callback DURING the pause -- visible in GENERALS42_AUDIOLOG.
+	const char* pauseAtEnv = getenv("GENERALS42_PAUSEAT");
+	int pauseAtFrame = -1, pauseDuration = 300;
+	if (pauseAtEnv)
+	{
+		pauseAtFrame = atoi(pauseAtEnv);
+		const char* comma = strchr(pauseAtEnv, ',');
+		if (comma) pauseDuration = atoi(comma + 1);
+	}
+	int pauseLoopsLeft = -1;   // render loops remaining while paused
 #endif // SAGE_TEST_HOOKS
 
 	// pretty basic for now
@@ -1595,6 +1608,66 @@ void GameEngine::execute()
 			catch (...)
 			{
 				fprintf(stderr, "GENERALS42_LOADSAVE: exception while loading '%s'\n", autoLoadName);
+			}
+		}
+
+		// Retro42 test hook (2026-08-20): a real client enables retaliation via the option message at
+		// game start; the PLAYABLE hook player never gets one, so human-retaliation scenarios silently
+		// tested nothing (holecheck2: 4 idle Crusaders died to one stinger without firing). Enable it
+		// once the match is running, matching the shipped default of the client option.
+		if ((getenv("GENERALS42_AIMATCH_PLAYABLE") || getenv("GENERALS42_AIMATCH_QUIET"))
+				&& TheGameLogic && TheGameLogic->isInGame()
+				&& !TheGameLogic->isInShellGame() && !TheGameLogic->isStartingNewGame()
+				&& TheGameLogic->getFrame() >= 1 && ThePlayerList)
+		{
+			static Bool s_retaliationSet = FALSE;
+			if (!s_retaliationSet)
+			{
+				s_retaliationSet = TRUE;
+				// Retro42 2026-08-20: GENERALS42_AIMATCH_QUIET=1 -- the AI players keep their start
+				// units but may not produce anything (the script-facing build switches). aiscn
+				// scenarios run INSIDE a live skirmish, and both AI economies marched armies through
+				// staged duels (holecheck2's 8-tank fight was decided by a wandering AI battalion).
+				const Bool quiet = getenv("GENERALS42_AIMATCH_QUIET") != nullptr;
+				// Retro42 2026-08-20: enable retaliation for every HUMAN player (a real client does it
+				// via the option message), and print the roster once -- the playable-seat plumbing has
+				// been wrong before (the local-player pointer stayed on neutral).
+				for (Int pi = 0; pi < ThePlayerList->getPlayerCount(); ++pi)
+				{
+					Player* pl = ThePlayerList->getNthPlayer(pi);
+					if (!pl) continue;
+					if (pl->getPlayerType() == PLAYER_HUMAN)
+						pl->setLogicalRetaliationModeEnabled(TRUE);
+					if (quiet && pl->getPlayerType() == PLAYER_COMPUTER)
+					{
+						pl->setCanBuildUnits(FALSE);
+						pl->setCanBuildBase(FALSE);
+					}
+					fprintf(stderr, "GENERALS42_AIMATCH: p%d type=%d(0=human) side='%s' local=%d retaliation=%d canBuild=%d\n",
+						pi, (Int)pl->getPlayerType(), pl->getSide().str(),
+						(pl == ThePlayerList->getLocalPlayer()) ? 1 : 0,
+						pl->isLogicalRetaliationModeEnabled() ? 1 : 0,
+						pl->getCanBuildUnits() ? 1 : 0);
+				}
+			}
+		}
+
+		// Retro42 test hook: GENERALS42_PAUSEAT (see above). The logic frame counter freezes while
+		// paused, so the unpause countdown runs on RENDER loops.
+		if (pauseAtFrame > 0 && TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame())
+		{
+			if (pauseLoopsLeft < 0 && (Int)TheGameLogic->getFrame() >= pauseAtFrame)
+			{
+				fprintf(stderr, "GENERALS42_PAUSEAT: pausing at frame %u for %d loops\n",
+					TheGameLogic->getFrame(), pauseDuration);
+				TheGameLogic->setGamePaused(TRUE, FALSE);
+				pauseLoopsLeft = pauseDuration;
+			}
+			else if (pauseLoopsLeft > 0 && --pauseLoopsLeft == 0)
+			{
+				fprintf(stderr, "GENERALS42_PAUSEAT: unpausing at frame %u\n", TheGameLogic->getFrame());
+				TheGameLogic->setGamePaused(FALSE, FALSE);
+				pauseAtFrame = -1;   // one-shot
 			}
 		}
 

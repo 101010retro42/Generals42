@@ -977,7 +977,11 @@ protected:
 			if (tmp)
 			{
 				ParticleSystem *sys = TheParticleSystemManager->createParticleSystem(tmp);
-				sys->attachToObject(obj);
+				// Retro42 @bugfix 20/08/2026 The headless particle manager (ParticleSystemManagerDummy)
+				// returns null here while findTemplate still succeeds -- every headless AI match
+				// crashed (SIGSEGV) the moment a helicopter death ran this nugget.
+				if (sys)
+					sys->attachToObject(obj);
 			}
 		}
 

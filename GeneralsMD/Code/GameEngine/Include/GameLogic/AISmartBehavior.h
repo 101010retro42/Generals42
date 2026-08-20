@@ -180,6 +180,17 @@ namespace SmartAI
 	Bool updateWorkerFlee( Object* self, Bool& fleeing, UnsignedInt& nextCheckFrame, Bool isBuilding,
 												 SmartFeature feature = FEATURE_HARVESTER_FLEE );
 
+	// --- Finishing GLA rebuild holes -------------------------------------------------------------
+	// A destroyed GLA structure leaves an unarmed hole that rebuilds it. The engine transfers the
+	// units that were shooting the structure onto the hole (RebuildHoleExposeDie), but nothing ever
+	// RE-acquires a hole: any live threat pulls a unit off it (retaliation, mood targeting) and the
+	// hole then rebuilds the defence in front of an idle army (play-test report 2026-08-20,
+	// reproduced by harness holecheck5). When an idle scan finds no armed victim, this returns an
+	// enemy rebuild hole inside the unit's CURRENT weapon range -- the unit finishes the job it
+	// started without walking anywhere. Human-controlled units only (the computer AI keeps its
+	// retail behaviour); GENERALS42_NOHOLETHREAT=1 restores retail.
+	Object* findRebuildHoleToFinish( Object* self );
+
 	// --- Diagnostics ----------------------------------------------------------------------------
 	// GENERALS42_AILOG: per-decision trace to stderr (zero cost when unset). Use SMARTAI_LOG(...).
 	Bool logEnabled();
