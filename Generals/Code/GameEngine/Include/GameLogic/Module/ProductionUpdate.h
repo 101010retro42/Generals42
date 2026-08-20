@@ -91,6 +91,11 @@ public:
 	ExitDoorType getExitDoor() const { return m_exitDoor; }
 	void setExitDoor(ExitDoorType exitDoor) { m_exitDoor = exitDoor; }
 
+	/// Retro42 repeat-production is Zero Hour only for now; these answer what the shared control-bar
+	/// code needs to draw a plain retail queue — nothing repeats, and every entry is already paid.
+	Bool isRepeating() const { return FALSE; }
+	Bool isPaid() const { return TRUE; }
+
 protected:
 
 	ProductionType m_type;														///< production type
@@ -163,6 +168,10 @@ public:
 
 	/// Retro42 repeat-production: flag an already-queued entry as repeating (no-op in Generals)
 	virtual void markProductionRepeating( ProductionID productionID ) {}
+
+	/// Retro42 repeat-production: logic-side ID allocator for entries the logic queues itself.
+	/// Generals has no repeat-production, so nothing ever queues one — see markProductionRepeating.
+	virtual ProductionID requestLogicUniqueUnitID() { return PRODUCTIONID_INVALID; }
 
 	virtual void cancelAndRefundAllProduction() = 0;
 

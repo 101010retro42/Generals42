@@ -1209,6 +1209,11 @@ void OptionsMenuInit( WindowLayout *layout, void *userData )
 
 	GadgetComboBoxSetSelectedPos( comboBoxResolution, selectedResIndex );
 
+	// Retro42: the swapchain is always sized to the display's native pixels (SDL3Main) and
+	// nothing reads the resolution preference — the combo would be a silent no-op. Show the
+	// active resolution but grey it out.
+	comboBoxResolution->winEnable(FALSE);
+
 	// set the display detail
 	// TheSuperHackers @tweak xezon 24/09/2025 The Detail Combo Box now has the same value order as StaticGameLODLevel for simplicity.
 	// TheSuperHackers @feature xezon 24/09/2025 The Detail Combo Box now has a new options for "Very High".
@@ -1231,6 +1236,10 @@ void OptionsMenuInit( WindowLayout *layout, void *userData )
 	}
 
 	GadgetComboBoxSetSelectedPos(comboBoxDetail, (Int)TheGameLODManager->getStaticLODLevel());
+	// Retro42: quality is forced to VeryHigh in this port (see OptionPreferences::
+	// getStaticGameDetail) — grey the combo like the resolution one above. Planned for removal.
+	if (comboBoxDetail)
+		comboBoxDetail->winEnable(FALSE);
 
 	GadgetSliderSetPosition( sliderTextureResolution, 2-WW3D::Get_Texture_Reduction());
 

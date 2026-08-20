@@ -859,6 +859,8 @@ GlobalData::GlobalData()
 #endif
 	m_minCameraHeight = 100.0f;
 	m_maxCameraHeight = 300.0f;
+	m_stockMinCameraHeight = 100.0f;
+	m_stockMaxCameraHeight = 300.0f;
 	m_terrainDrawDistanceScale = 1.0f;
 	m_terrainHeightAtEdgeOfMap = 0.0f;
 
@@ -1017,6 +1019,7 @@ GlobalData::GlobalData()
 	m_shellMapName.set("Maps\\ShellMap1\\ShellMap1.map");
 	m_shellMapOn =TRUE;
 	m_playIntro = TRUE;
+	m_afterIntro = FALSE;   // Retro42: restored with the header field (see GlobalData.h)
 	m_playSizzle = TRUE;
 	m_loadScreenRender = FALSE;
 
@@ -1201,6 +1204,13 @@ void GlobalData::parseGameDataDefinition( INI* ini )
 	// Adopts upstream refactoring with extended cross-platform support
 	TheWritableGlobalData->m_userDataDir = BuildUserDataPathFromIni();
 	CreateDirectory(TheWritableGlobalData->m_userDataDir.str(), nullptr);
+
+	// Retro42: keep the shipped clamps around — the shell-map menu is framed with the stock
+	// values regardless of the player's camera preferences (see W3DView). Base Generals has no
+	// camera options page, so nothing moves m_max/minCameraHeight away from these afterwards;
+	// capturing here still keeps the pair honest if one is ever added.
+	TheWritableGlobalData->m_stockMaxCameraHeight = TheWritableGlobalData->m_maxCameraHeight;
+	TheWritableGlobalData->m_stockMinCameraHeight = TheWritableGlobalData->m_minCameraHeight;
 
 	// override INI values with user preferences
 	OptionPreferences optionPref;

@@ -887,6 +887,11 @@ public:
 	void groupAttackTeam( const Team *team, Int maxShotsToFire, CommandSourceType cmdSource );							///< attack the given team
 	void groupAttackPosition( const Coord3D *pos, Int maxShotsToFire, CommandSourceType cmdSource );						///< attack given spot
 	void groupAttackMoveToPosition( const Coord3D *pos, Int maxShotsToFire, CommandSourceType cmdSource );	///< Attack move to the location
+	// Retro42: patrol (attack-follow a clicked point path) and per-unit stances are Zero Hour only
+	// for now. The client-side commands are shared code, so these accept the order and drop it —
+	// base Generals behaves exactly as retail until the features are backported.
+	void groupAttackFollowPath( const std::vector<Coord3D>* path, Bool loop, CommandSourceType cmdSource );	///< Retro42 patrol: not implemented in Generals
+	void groupSetStance( Int stance, CommandSourceType cmdSource );	///< Retro42 stances: not implemented in Generals
 	void groupHunt( CommandSourceType cmdSource );														///< begin "seek and destroy"
 	void groupRepair( Object *obj, CommandSourceType cmdSource );						///< repair the given object
 	void groupResumeConstruction( Object *obj, CommandSourceType cmdSource );	///< resume construction on the object

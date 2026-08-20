@@ -67,6 +67,9 @@
 #include "GameClient/SelectionXlat.h"
 
 #include "GameLogic/Module/AIUpdate.h"
+// Retro42 stances: include it explicitly rather than leaning on Zero Hour's AIUpdate.h, which pulls
+// it in only because AIUpdateInterface carries a stance byte there. Base Generals' does not.
+#include "GameLogic/UnitStance.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"

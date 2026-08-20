@@ -1147,6 +1147,7 @@ struct PlayerObjectFindInfo
 	Player* player;
 	Object* obj;
 	SpecialPowerType spType;
+	const SpecialPowerTemplate *spTemplate;
 	const ThingTemplate *thing;
 	UnsignedInt lowestReadyFrame;
 	UnsignedInt highestPercentage;
@@ -1233,6 +1234,61 @@ static void doFindSpecialPowerSourceObject( Object *obj, void *userData )
 					info->lowestReadyFrame = readyFrame;
 					return;
 				}
+			}
+		}
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+// Iterator function
+// Find first object capable of firing the EXACT special power template right now.
+//-------------------------------------------------------------------------------------------------
+static void doFindSpecialPowerSourceObjectByTemplate( Object *obj, void *userData )
+{
+	PlayerObjectFindInfo* info = (PlayerObjectFindInfo*)userData;
+
+	if( info->lowestReadyFrame == 0 )
+	{
+		//We already found the best case scenario, so no need to iterate any more.
+		return;
+	}
+	if( info->spTemplate == NULL )
+		return;
+
+	if( !obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION )
+			&& !obj->testStatus( OBJECT_STATUS_SOLD )
+			&& !obj->isEffectivelyDead() )
+	{
+		SpecialPowerModuleInterface *spmInterface = obj->getSpecialPowerModule( info->spTemplate );
+		if( spmInterface && !spmInterface->isScriptOnly() )
+		{
+			UnsignedInt readyFrame = spmInterface->getReadyFrame();
+
+#if defined(RTS_DEBUG) || defined(_ALLOW_DEBUG_CHEATS_IN_RELEASE)
+			// Everything is ready if timers are debug off'd
+			if( ! TheGlobalData->m_specialPowerUsesDelay )
+				readyFrame = 0;
+#endif
+			// A disabled guy should only be considered as a last resort.  We need it to be counted
+			// so that a disabled button can appear on the shortcut.
+			if( obj->isDisabled() )
+				readyFrame = UINT_MAX - 10;
+
+			if( readyFrame < TheGameLogic->getFrame())
+			{
+				//This special power is ready now and matches, so simply return the
+				//first one.
+				info->obj = obj;
+				info->lowestReadyFrame = 0;
+				return;
+			}
+			else if( readyFrame < info->lowestReadyFrame )
+			{
+				//This special power isn't ready, but it is going to be ready sooner than any others
+				//we checked (or it's the first one we checked).
+				info->obj = obj;
+				info->lowestReadyFrame = readyFrame;
+				return;
 			}
 		}
 	}
@@ -1396,6 +1452,24 @@ Object* Player::findMostReadyShortcutSpecialPowerOfType( SpecialPowerType spType
 	info.spType = spType;
 	info.lowestReadyFrame = 0xffffffff;
 	iterateObjects( doFindSpecialPowerSourceObject, &info );
+	return info.obj;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Like findMostReadyShortcutSpecialPowerOfType, but resolves the source object by the EXACT
+// SpecialPowerTemplate pointer instead of the SpecialPowerType enum.  Needed because cast-
+// validation and firing match modules by exact template pointer; when two templates share one
+// enum (e.g. China carpet bomb variants) the by-type finder could return a building whose module
+// is for the OTHER template, causing validation to fail (red cursor everywhere).
+//-------------------------------------------------------------------------------------------------
+Object* Player::findMostReadyShortcutSpecialPowerForTemplate( const SpecialPowerTemplate* spt )
+{
+	PlayerObjectFindInfo info;
+	info.player = this;
+	info.obj = nullptr;
+	info.spTemplate = spt;
+	info.lowestReadyFrame = 0xffffffff;
+	iterateObjects( doFindSpecialPowerSourceObjectByTemplate, &info );
 	return info.obj;
 }
 

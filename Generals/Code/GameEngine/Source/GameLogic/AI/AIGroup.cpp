@@ -2277,6 +2277,24 @@ void AIGroup::groupAttackMoveToPosition( const Coord3D *pos, Int maxShotsToFire,
 	}
 }
 
+//-------------------------------------------------------------------------------------------------
+/** Retro42 patrol: attack-follow a clicked point path. Zero Hour only for now — it needs the
+	AI_ATTACK_FOLLOW_PATH state and its AICommandParms path argument, neither of which base Generals
+	has. The command reaches here because GUICommandTranslator/GameLogicDispatch are shared code;
+	dropping it leaves the selection doing whatever it was doing, i.e. retail behaviour. */
+//-------------------------------------------------------------------------------------------------
+void AIGroup::groupAttackFollowPath( const std::vector<Coord3D>* path, Bool loop, CommandSourceType cmdSource )
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Retro42 stances: set the group's rung. Zero Hour only for now — base Generals has no per-unit
+	stance layer, so there is no rung to move. See the note above. */
+//-------------------------------------------------------------------------------------------------
+void AIGroup::groupSetStance( Int stance, CommandSourceType cmdSource )
+{
+}
+
 /**
  * Begin "seek and destroy"
  */

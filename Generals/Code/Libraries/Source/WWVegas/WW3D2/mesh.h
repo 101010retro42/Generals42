@@ -127,6 +127,9 @@ public:
 	void								Generate_Culling_Tree();
 	MeshModelClass *				Get_Model();
 	MeshModelClass *				Peek_Model();
+	// GPU skinning (Retro42): the skeleton whose bone matrices deform this skin (from the render
+	// container). NULL for non-skinned/unattached meshes.
+	const HTreeClass *			Peek_HTree() const { return Container ? Container->Get_HTree() : NULL; }
 	uint32							Get_W3D_Flags();
 	const char *					Get_User_Text() const;
 	int								Get_Draw_Call_Count() const;

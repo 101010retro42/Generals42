@@ -371,6 +371,9 @@ public:  // ********************************************************************
 	virtual void message( AsciiString stringManagerLabel, ... );///< display a message to the user
 	virtual void toggleMessages() { m_messagesOn = 1 - m_messagesOn; }	///< toggle messages on/off
 	virtual Bool isMessagesOn() { return m_messagesOn; }	///< are the display messages on
+	/// Retro42: suppress the message area for ONE frame, so transient chatter stays out of a
+	/// screenshot. Re-evaluated every frame, so it cannot stick on.
+	void setMessagesHiddenForFrame( Bool hidden ) { m_hideMessagesThisFrame = hidden; }
 	void freeMessageResources();				///< free resources for the ui messages
 	void freeCustomUiResources();				///< free resources for custom ui elements
 	Color getMessageColor(Bool altColor) { return (altColor)?m_messageColor2:m_messageColor1; }
@@ -530,6 +533,12 @@ public:  // ********************************************************************
 	void setForceMoveMode( Bool enabled )		{ m_forceMoveToMode = enabled; }
 	void setForceAttackMode( Bool enabled )		{ m_forceAttackMode = enabled; }
 	void setPreferSelectionMode( Bool enabled )		{ m_preferSelection = enabled; }
+
+	// Retro42 patrol: the Defend+Alt path being collected client-side, published here so the
+	// waypoint renderer (W3DWaypointBuffer) can preview it while the user is still clicking.
+	void addPendingPatrolPoint( const Coord3D& pt )						{ m_pendingPatrolPoints.push_back( pt ); }
+	void clearPendingPatrolPoints()										{ m_pendingPatrolPoints.clear(); }
+	const std::vector<Coord3D>& getPendingPatrolPoints() const			{ return m_pendingPatrolPoints; }
 
 	void toggleAttackMoveToMode()				{ m_attackMoveToMode = !m_attackMoveToMode; }
 	Bool isInAttackMoveToMode() const		{ return m_attackMoveToMode; }
@@ -894,6 +903,7 @@ protected:
 	Coord2D											m_scrollAmt;
 	Bool												m_isQuitMenuVisible;
 	Bool												m_messagesOn;
+	Bool												m_hideMessagesThisFrame;	///< one-frame suppression (see setMessagesHiddenForFrame)
 
 	Color												m_messageColor1;
 	Color												m_messageColor2;
@@ -932,6 +942,7 @@ protected:
 	Color												m_popupMessageColor;
 
  	Bool												m_waypointMode;			///< are we in waypoint plotting mode?
+	std::vector<Coord3D>				m_pendingPatrolPoints;	///< Retro42 patrol: Defend+Alt points collected but not yet committed
 	Bool												m_forceAttackMode;		///< are we in force attack mode?
 	Bool												m_forceMoveToMode;		///< are we in force move mode?
 	Bool												m_attackMoveToMode;	///< are we in attack move mode?

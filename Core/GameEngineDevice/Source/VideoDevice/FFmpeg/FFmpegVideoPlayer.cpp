@@ -544,6 +544,22 @@ void FFmpegVideoStream::frameRender( VideoBuffer *buffer )
 		return;
 	}
 
+	// Retro42 diag (GENERALS42_VIDEOLOG=1): the movie geometry and the destination pitch, logged
+	// once. Base Generals draws its intro movie as a narrow, column-striped strip while Zero Hour
+	// draws the same code path correctly, so the numbers that differ are the whole question.
+	{
+		static const Bool s_videoLog = (getenv("GENERALS42_VIDEOLOG") != nullptr);
+		static Bool s_logged = FALSE;
+		if (s_videoLog && !s_logged)
+		{
+			s_logged = TRUE;
+			fprintf(stderr, "[VIDEOLOG] src=%ux%u fmt=%d -> buffer=%ux%u pitch=%u (pitch/width=%.3f)\n",
+				width(), height(), (int)m_frame->format,
+				buffer->width(), buffer->height(), buffer->pitch(),
+				buffer->width() ? (double)buffer->pitch() / (double)buffer->width() : 0.0);
+		}
+	}
+
 	int dst_strides[] = { (int)buffer->pitch() };
 	uint8_t *dst_data[] = { buffer_data };
 	[[maybe_unused]] int result =

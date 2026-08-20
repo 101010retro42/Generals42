@@ -307,6 +307,8 @@ private:
 	bool onDoSpecialPowerAtLocation(GameMessage *msg, AIGroupPtr &currentlySelectedGroup);
 	bool onDoSpecialPowerAtObject(GameMessage *msg, AIGroupPtr &currentlySelectedGroup);
 	bool onDoAttackmoveto(GameMessage *msg, AIGroupPtr &currentlySelectedGroup);
+	bool onDoAttackFollowPath(GameMessage *msg, AIGroupPtr &currentlySelectedGroup);	///< Retro42 patrol
+	bool onSetUnitStance(GameMessage *msg, AIGroupPtr &currentlySelectedGroup);	///< Retro42 stances
 	bool onDoForcemoveto(GameMessage *msg, AIGroupPtr &currentlySelectedGroup);
 	bool onDoMoveto(GameMessage *msg, AIGroupPtr &currentlySelectedGroup);
 	bool onAddWaypoint(GameMessage *msg, AIGroupPtr &currentlySelectedGroup);

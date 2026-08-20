@@ -194,6 +194,16 @@ public:
 #endif
 	Real m_maxCameraHeight;
 	Real m_minCameraHeight;
+	// Retro42: the GameData.ini values as shipped, captured before user preferences overwrite
+	// the two fields above. The shell-map menu is framed with THESE (user call: the menu keeps
+	// the designed look no matter how far the player's own camera settings roam). Base Generals
+	// has no camera options page yet, so these simply track the shipped values here.
+	Real m_stockMaxCameraHeight;
+	Real m_stockMinCameraHeight;
+	// Retro42: intro/menu sequencing state (serialize intro -> black -> load screen -> menu
+	// reveal); upstream removed the retail movie-exit machinery this once belonged to, but the
+	// menu-race fixes still key on it.
+	Bool m_afterIntro;
 
 	Real m_terrainDrawDistanceScale;
 

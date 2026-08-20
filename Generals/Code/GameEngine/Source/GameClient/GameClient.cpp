@@ -515,6 +515,14 @@ void GameClient::update()
 
 			TheShell->showShellMap(TRUE);
 			TheShell->showShell();
+			// Retro42 @bugfix 14/08/2026 upstream's Intro class only READS m_playIntro; the retail
+			// block that wrote it FALSE was deleted. The intro-sequence draw skip in W3DDisplay
+			// (shared with Zero Hour) keys on it, so clear it here or the game never starts: the
+			// EA logo plays, then the 3D views and the UI are skipped on every subsequent frame and
+			// base Generals sits on a black screen forever. Zero Hour has carried this fix since
+			// 18/07/2026; this is the same two lines.
+			TheWritableGlobalData->m_playIntro = FALSE;
+			TheWritableGlobalData->m_afterIntro = FALSE;
 		}
 	}
 

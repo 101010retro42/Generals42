@@ -330,6 +330,11 @@ public:
 	// this is used for Chinooks, so the pathfinder doesn't make 'em avoid 'em... for combat drops!
 	virtual ObjectID getBuildingToNotPathAround() const { return INVALID_ID; }
 
+	// Retro42 arrival: TRUE for a group-arrival member that has settled, which makes it immovable to
+	// its own group in the pathfinder. Group arrival is Zero Hour only for now, so nothing here ever
+	// settles and the shared pathfinder keeps its retail behaviour.
+	Bool isSettled() const { return FALSE; }
+
 	// AI Interface implementation -----------------------------------------------------------------------
 	virtual Bool isIdle() const;
 	virtual Bool isAttacking() const;

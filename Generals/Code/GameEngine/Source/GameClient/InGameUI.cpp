@@ -1123,6 +1123,7 @@ InGameUI::InGameUI()
 
 	m_replayWindow = nullptr;
 	m_messagesOn = TRUE;
+	m_hideMessagesThisFrame = FALSE;
 
 	// TheSuperHackers @info the default font, size and positions of the various counters were chosen based on GenTools implementation
 	m_networkLatencyString = nullptr;
@@ -2147,6 +2148,9 @@ void InGameUI::reset()
 
 	// remove any pending GUI command
 	setGUICommand( nullptr );
+
+	// Retro42 patrol: drop any half-collected Defend+Alt path
+	clearPendingPatrolPoints();
 
 	// remove any build available status
 	placeBuildAvailable( nullptr, nullptr );
@@ -3731,7 +3735,9 @@ void InGameUI::postDraw()
 {
 
 	// render our display strings for the messages if on
-	if( m_messagesOn )
+	// (m_hideMessagesThisFrame keeps transient chatter out of a screenshot -- see
+	// setMessagesHiddenForFrame; it is re-evaluated every frame, so it cannot stick)
+	if( m_messagesOn && !m_hideMessagesThisFrame )
 	{
 		Int i, x, y;
 		Color dropColor;
