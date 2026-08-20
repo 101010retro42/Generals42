@@ -5805,12 +5805,12 @@ StateReturnType AIAttackFireWeaponState::onEnter()
 	}
 
 	// GENERALSX auto-crush follow-up: an allied crusher is mid-crush at/near this aim point — hold
-	// auto-fire so our splash/scatter doesn't land on our own tank (play-test: supporting tanks
-	// shelled their own crusher and they killed each other). An EXPLICIT player attack on this very
+	// auto-fire so our splash/scatter doesn't land on our own tank: without the veto, supporting
+	// tanks shell their own crusher and the pair kill each other. An EXPLICIT player attack on this very
 	// victim still fires. ⚠️ Retro42 2026-08-16: "explicit" is the top AI state (a direct attack order
 	// carrying CMD_FROM_PLAYER whose goal IS this victim), NOT getLastCommandSource() alone: a turret
 	// firing at its own idle-scan target while the hull walks a player's move order also reads
-	// CMD_FROM_PLAYER, and that is auto-fire -- the first cut let those shots through.
+	// CMD_FROM_PLAYER, and that is auto-fire, not an explicit order.
 	if (victim)
 	{
 		const AIStateType top = ai->getAIStateType();
@@ -6300,8 +6300,8 @@ StateReturnType AIAttackState::update()
 		// Retro42 capture heartbeat (2026-08-16): an ally is capturing this building -- drop it. The
 		// scan filters stop a unit ACQUIRING such a building, but a guard, a retaliating unit or an
 		// idle unit that was already shooting it when the capture began keeps shooting through
-		// AIAttackState, and that is exactly the play-test report ("guarding tanks and planes
-		// destroy the building my infantry is capturing"). Excepted: force-fire, and a direct
+		// AIAttackState and destroys the building the player's own infantry is capturing.
+		// Excepted: force-fire, and a direct
 		// attack order from the player or a script (top state AI_ATTACK_OBJECT / _AND_FOLLOW /
 		// _FORCE with that command source) -- the player asked for it, so it stays.
 		if (!m_isForceAttacking && PartitionFilterRejectBeingCaptured::mustSpare( source, victim ))

@@ -1612,8 +1612,8 @@ void GameEngine::execute()
 		}
 
 		// Retro42 test hook (2026-08-20): a real client enables retaliation via the option message at
-		// game start; the PLAYABLE hook player never gets one, so human-retaliation scenarios silently
-		// tested nothing (holecheck2: 4 idle Crusaders died to one stinger without firing). Enable it
+		// game start; the PLAYABLE hook player never gets one, so its idle units would die under fire
+		// without ever firing back and a retaliation scenario would silently test nothing. Enable it
 		// once the match is running, matching the shipped default of the client option.
 		if ((getenv("GENERALS42_AIMATCH_PLAYABLE") || getenv("GENERALS42_AIMATCH_QUIET"))
 				&& TheGameLogic && TheGameLogic->isInGame()
@@ -1625,9 +1625,9 @@ void GameEngine::execute()
 			{
 				s_retaliationSet = TRUE;
 				// Retro42 2026-08-20: GENERALS42_AIMATCH_QUIET=1 -- the AI players keep their start
-				// units but may not produce anything (the script-facing build switches). aiscn
-				// scenarios run INSIDE a live skirmish, and both AI economies marched armies through
-				// staged duels (holecheck2's 8-tank fight was decided by a wandering AI battalion).
+				// units but may not produce anything (the script-facing build switches). A scripted
+				// scenario runs INSIDE a live skirmish; without this, the AI economies march armies
+				// through the staged duel and decide it.
 				const Bool quiet = getenv("GENERALS42_AIMATCH_QUIET") != nullptr;
 				// Retro42 2026-08-20: enable retaliation for every HUMAN player (a real client does it
 				// via the option message), and print the roster once -- the playable-seat plumbing has

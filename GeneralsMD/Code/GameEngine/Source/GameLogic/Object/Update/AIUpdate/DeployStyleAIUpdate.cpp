@@ -160,10 +160,9 @@ UpdateSleepTime DeployStyleAIUpdate::update()
 	// ⚠️⚠️ On a PATROL or attack-move, only a real target in range keeps a siege unit deployed --
 	// NOT isInGuardIdleState. Retail deploys idle guarders for a fast response, which is right for a
 	// unit told to hold a spot and fatal for one told to travel: guard-idle never clears, so the
-	// unit deploys at its first waypoint, can no longer move, and the patrol stops dead. Caught by
-	// a scripted patrol benchmark -- retail walked the route, the first cut of this sat at
-	// its spawn point for the entire run. Same deadlock shape as retail's own commented-out deploy
-	// guards, which is exactly what this file is supposed to be avoiding.
+	// unit deploys at its first waypoint, can no longer move, and the patrol stops dead. Same
+	// deadlock shape as retail's own commented-out deploy guards, which is exactly what this file
+	// is supposed to be avoiding.
 	Bool stayPlanted = isInRange || isInGuardIdleState;
 	if( isStaticSiege() && onFightingTravel )
 		stayPlanted = isInRange;
@@ -424,8 +423,8 @@ void DeployStyleAIUpdate::setMyState( DeployStateTypes stateID, Bool reverseDepl
 	static const Bool s_deployLog = (getenv("GENERALS42_DEPLOYLOG") != nullptr);
 	if (s_deployLog && stateID != m_state)
 	{
-		// Order MUST match enum DeployStateTypes in DeployStyleAIUpdate.h exactly. The first cut had
-		// DEPLOY and READY_TO_ATTACK swapped, which mislabelled every trace read from it.
+		// Order MUST match enum DeployStateTypes in DeployStyleAIUpdate.h exactly -- a swapped
+		// entry mislabels every trace read from this log.
 		static const char* s_names[] = { "READY_TO_MOVE", "DEPLOY", "READY_TO_ATTACK", "UNDEPLOY", "ALIGNING_TURRETS" };
 		const Int oldS = (Int)m_state, newS = (Int)stateID;
 		// The four inputs the decision block actually branches on. Printing the transition alone was

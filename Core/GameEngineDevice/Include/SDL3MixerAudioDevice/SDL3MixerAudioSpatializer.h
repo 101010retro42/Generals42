@@ -39,7 +39,7 @@
 //   attenuation  0.000000000 dB max over 162 points
 //   panning      0.00012 dB max, 0.00000 dB RMS over 28,080 channel comparisons
 //   end to end   0.0000 dB, rendered through the real SDL3_mixer
-// See harness/sdl3mixer-spike/ for the harnesses that produced those numbers.
+// Numbers measured against the OpenAL reference implementation before it was removed.
 #pragma once
 
 #include "Lib/BaseType.h"

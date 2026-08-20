@@ -58,7 +58,7 @@ SDL3MixerAudioFileCache::~SDL3MixerAudioFileCache()
 
 //-------------------------------------------------------------------------------------------------
 // Retro42: whether SDL_mixer should decode this file up front or keep it compressed and decode
-// during playback. Measured trade-off (harness/sdl3mixer-spike): predecoding a 3 minute music track
+// during playback. Measured trade-off: predecoding a 3 minute music track
 // costs about 31 MB against about 3 MB compressed, and the whole speech bank would be roughly 1 GB
 // predecoded against 254 MB on disk. Sound effects are short and play often, so decoding them once
 // is the cheapest per voice; speech and music are long and play one at a time, so they stream.

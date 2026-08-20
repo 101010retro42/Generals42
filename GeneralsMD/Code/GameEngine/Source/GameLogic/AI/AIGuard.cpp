@@ -440,12 +440,12 @@ static void guardSettleFacing( Object* owner, AIGuardMachine* machine )
 	const Coord3D* threat = machine->getLastEnemyPos();
 	if (threat == nullptr)
 		return;
-	// Retro42 @bugfix 20/08/2026 Give the turn a deadline. Two stuck shapes showed up in full-match
-	// AILOG traces (and as the play-test report "enemy units walk in place without moving"):
-	// a unit resting INSIDE its locomotor's stop tolerance but OUTSIDE the 2-degree release below
-	// re-asserts forever, and a unit whose turn never runs repeats the same angle wake after wake.
-	// In both, the ANGLE goal stays set, isMoving() stays TRUE, and the walk animation plays at a
-	// standstill indefinitely. After the budget, release the goal and stop re-asserting.
+	// Retro42 @bugfix 20/08/2026 The settle turn gets a deadline. Two shapes can never finish on
+	// their own: a unit resting INSIDE its locomotor's stop tolerance but OUTSIDE the 2-degree
+	// release below re-asserts the goal forever, and a unit whose turn never runs repeats the same
+	// angle wake after wake. In both, the ANGLE goal stays set, isMoving() stays TRUE, and the walk
+	// animation plays at a standstill indefinitely. After the deadline, release the goal and stop
+	// re-asserting.
 	if (TheGameLogic->getFrame() > machine->getSettleFacingDeadline())
 	{
 		AIUpdateInterface* lateAi = owner->getAIUpdateInterface();

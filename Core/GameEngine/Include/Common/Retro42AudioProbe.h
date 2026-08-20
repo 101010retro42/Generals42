@@ -26,9 +26,9 @@
 // Every line is "[AUDIOLOG] t=<ms since first log> f=<logic frame> <text>", so a capture
 // reads with:  grep '\[AUDIOLOG\]' <logfile>
 //
-// Both audio backends carry the same probe points, which is what makes them comparable:
-// a backend swap is validated by diffing speech lifetimes and script frames between two
-// runs of harness/gcbench.sh rather than by listening. See harness/sdl3mixer-spike/README.md.
+// The probe points are stable across audio changes, which is what makes runs comparable:
+// an audio change is validated by diffing speech lifetimes and start/stop frames between
+// two captures rather than by listening.
 
 #pragma once
 
