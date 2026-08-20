@@ -545,6 +545,7 @@ Bool AIGuardMachine::lookForInnerTarget()
 	PartitionFilterSameMapStatus				filterMapStatus(owner);
 	PartitionFilterPolygonTrigger				f3(area);
 	PartitionFilterIsFlying							f4;
+	PartitionFilterRejectBeingCaptured	fCapture(owner);   // Retro42: spare the building an ally is capturing
 	PartitionFilterRelationship					f5(owner, PartitionFilterRelationship::ALLOW_NEUTRAL);
 	PartitionFilterPossibleToEnter			f6(owner, CMD_FROM_AI);
 	PartitionFilterPossibleToHijack			f7(owner, CMD_FROM_AI);
@@ -575,6 +576,7 @@ Bool AIGuardMachine::lookForInnerTarget()
 		filters[count++] = &f2;
 	}
 
+	filters[count++] = &fCapture;
 	filters[count++] = &filterMapStatus;
 
 	// Retro42 static siege: never acquire what we cannot shoot (see the filter above).

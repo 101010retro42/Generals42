@@ -1208,6 +1208,10 @@ Bool SpecialAbilityUpdate::continuePreparation()
         return false;
       }
 
+      // Retro42 capture heartbeat: tell the building it is being taken, every frame of the
+      // preparation, so allied auto-acquire spares it (PartitionFilterRejectBeingCaptured).
+      target->noteBeingCaptured( getObject()->getID() );
+
       if (data->m_doCaptureFX)
       {
         Drawable *targetDraw = target->getDrawable();

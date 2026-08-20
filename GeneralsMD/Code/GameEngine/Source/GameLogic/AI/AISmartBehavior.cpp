@@ -37,6 +37,8 @@
 #include "GameLogic/GameLogic.h"        // TheGameLogic->getFrame()
 #include "GameLogic/TerrainLogic.h"     // map extent for flee clamp
 #include "GameLogic/AI.h"               // aiMoveToPosition
+#include "GameLogic/AIPathfind.h"       // validMovementPosition (auto-crush)
+#include "GameLogic/UnitStance.h"       // behaviourChangesApply -- the one rule
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"   // crusher velocity/heading for the evade
@@ -62,8 +64,10 @@ Bool SmartAI::acqLogEnabled()
 // ---------------------------------------------------------------------------------------------------
 Bool SmartAI::behaviourChangesApply()
 {
-	// See the header for why. One rule, one place.
-	return !(TheGameLogic != NULL && TheGameLogic->isInShellGame());
+	// See the header for why. One rule, one place -- and since 2026-08-16 that place is
+	// Stance::behaviourChangesApply (shared word for word with base Generals): not the menu shell
+	// game, and not a scripted cinematic (input disabled / letterboxed) either.
+	return Stance::behaviourChangesApply();
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -835,6 +839,17 @@ Bool SmartAI::shouldAutoCrush( Object* self, Object* victim )
 		return FALSE;
 	if (!self->canCrushOrSquish( victim, TEST_CRUSH_OR_SQUISH ))
 		return FALSE;
+	// Retro42 (2026-08-16): never decide to crush something standing where I cannot drive. Found
+	// by the base-Generals patrol bench: Rangers on a rock patch were "crushable" by every rule
+	// above, so four tanks 40wu away kept choosing the crush, failed the approach, dropped back to
+	// idle, re-acquired and chose it again -- 90 engagements and 35 seconds before one of them
+	// shot. The destination cell's passability for MY locomotor is one grid lookup; if it fails,
+	// the retail path (shoot it) is what happens next. Same check in base's shouldAutoCrush.
+	const AIUpdateInterface* selfAI = self->getAI();
+	if (selfAI != NULL && TheAI != NULL && TheAI->pathfinder() != NULL
+			&& !TheAI->pathfinder()->validMovementPosition( self->getCrusherLevel() > 0, victim->getLayer(),
+					selfAI->getLocomotorSet(), victim->getPosition() ))
+		return FALSE;
 
 	// committed-damage ledger reader: don't charge a victim ANOTHER CRUSHER has already committed to -- two tanks
 	// driving at the same infantryman is pure waste. Note this deliberately ignores shooters' claims:
@@ -859,13 +874,21 @@ Bool SmartAI::wouldFireHitFriendlyCrusher( Object* self, Object* victim )
 	if (self == NULL || victim == NULL || ThePartitionManager == NULL)
 		return FALSE;
 
-	// Danger ring around the aim point: weapon splash + margin for vs-infantry scatter (shells aimed
-	// at dodging infantry land up to ScatterRadiusVsInfantry off the mark) + the crusher's hull.
-	static const Real s_margin = getenv("GENERALS42_CRUSHGUARD_MARGIN") ? (Real)atof(getenv("GENERALS42_CRUSHGUARD_MARGIN")) : 25.0f;
-	const Real scanR = splashRadiusOf( self ) + s_margin;
-	// An ally only counts as "mid-crush" in the final approach/contact of its own crush; while it's
-	// still driving in from far away the shooters keep firing (softening the target is fine).
-	const Real ENGAGE = 40.0f;
+	// Danger ring around the aim point: my weapon's splash + its scatter against infantry + the
+	// ally's own hull + a margin for the crusher still driving IN (a shell is ~7 frames in flight;
+	// a tank covers a hull length in that time -- measured: hits landed the frame the crusher
+	// arrived at a target that was clear when the shot left). Iterate generously, then test each
+	// ally against its OWN hull radius.
+	static const Real s_margin = getenv("GENERALS42_CRUSHGUARD_MARGIN") ? (Real)atof(getenv("GENERALS42_CRUSHGUARD_MARGIN")) : 30.0f;
+	const Weapon* w = self->getCurrentWeapon();
+	const Real splash  = w ? w->getPrimaryDamageRadius( self ) : 0.0f;
+	const Real scatter = (w && w->getTemplate()) ? w->getTemplate()->getInfantryInaccuracyDist() : 0.0f;
+	const Real reach   = splash + scatter + s_margin;          // + the ally's hull, per ally below
+	const Real scanR   = reach + 48.0f;                        // biggest hull we care about
+	// A crusher counts as "on a crush run" for this long after the crush decision was last live
+	// (wantToSquishTarget stamps the heartbeat every frame it says yes). Bridges the 20-30 frame
+	// retarget gaps between kills, during which the current victim is null.
+	static const UnsignedInt CRUSH_RECENT = 45;
 
 	PartitionFilterRelationship fRel( self, PartitionFilterRelationship::ALLOW_ALLIES );
 	PartitionFilterAlive        fAlive;
@@ -873,6 +896,7 @@ Bool SmartAI::wouldFireHitFriendlyCrusher( Object* self, Object* victim )
 	ObjectIterator* iter = ThePartitionManager->iterateObjectsInRange( victim->getPosition(), scanR, FROM_CENTER_2D, filters );
 	MemoryPoolObjectHolder hold(iter);
 
+	const UnsignedInt now = TheGameLogic->getFrame();
 	for (Object* a = iter->first(); a; a = iter->next())
 	{
 		if (a == self || a->isEffectivelyDead())
@@ -882,15 +906,19 @@ Bool SmartAI::wouldFireHitFriendlyCrusher( Object* self, Object* victim )
 		AIUpdateInterface* aai = a->getAI();
 		if (aai == NULL)
 			continue;
-		Object* c = aai->getCurrentVictim();
-		if (c == NULL || !a->canCrushOrSquish( c, TEST_CRUSH_OR_SQUISH ))
-			continue;                                   // not on a crush errand
-		Real dx = c->getPosition()->x - a->getPosition()->x;
-		Real dy = c->getPosition()->y - a->getPosition()->y;
-		if (dx*dx + dy*dy > ENGAGE*ENGAGE)
-			continue;                                   // its crush is happening somewhere far away
-		SMARTAI_LOG("crushguard id=%d HOLD-FIRE ally=%d crushing=%d near target=%d\n",
-			(Int)self->getID(), (Int)a->getID(), (Int)c->getID(), (Int)victim->getID());
+		// on a crush run right now, or within the last CRUSH_RECENT frames (retarget gap)
+		const UnsignedInt stamp = aai->getLastCrushErrandFrame();
+		if (stamp == 0 || now < stamp || now - stamp > CRUSH_RECENT)
+			continue;
+		// and its hull is inside my danger ring around the aim point -- wherever ITS victim is: a
+		// crusher driving through the clump toward a Redguard further on is still 10wu from mine
+		Real dx = victim->getPosition()->x - a->getPosition()->x;
+		Real dy = victim->getPosition()->y - a->getPosition()->y;
+		const Real ring = reach + a->getGeometryInfo().getBoundingCircleRadius();
+		if (dx*dx + dy*dy > ring*ring)
+			continue;
+		SMARTAI_LOG("crushguard id=%d HOLD-FIRE ally=%d (crush run %u frames ago) target=%d\n",
+			(Int)self->getID(), (Int)a->getID(), (UnsignedInt)(now - stamp), (Int)victim->getID());
 		return TRUE;
 	}
 	return FALSE;

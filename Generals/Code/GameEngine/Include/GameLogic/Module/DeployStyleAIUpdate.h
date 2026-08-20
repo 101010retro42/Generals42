@@ -94,6 +94,7 @@ public:
 
  	virtual void aiDoCommand(const AICommandParms* parms) override;
 	virtual Bool isIdle() const override;
+	virtual Bool isStaticSiege() const override;   ///< Retro42: deploy-to-fire emplacement (see .cpp)
 	virtual UpdateSleepTime update() override;
 
 	UnsignedInt getUnpackTime()					const { return getDeployStyleAIUpdateModuleData()->m_unpackTime; }

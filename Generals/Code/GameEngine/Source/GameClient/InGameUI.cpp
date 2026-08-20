@@ -1512,6 +1512,15 @@ void InGameUI::handleRadiusCursor()
 				m_curRadiusCursor.setPosition(pos);	//world space position of center of decal
 				m_curRadiusCursor.update();
 			}
+			else
+			{
+				// Retro42 @bugfix (same as Zero Hour): a pick with no terrain under the cursor (sky /
+				// off-map — easy to hit now that the camera can pitch freely) used to park the radius
+				// circle at the map corner, which rendered as "the defend circle sits at the top of the
+				// screen". Hide it until the cursor is back over terrain (update() restores opacity on
+				// the next valid pick).
+				m_curRadiusCursor.setOpacity( 0.0f );
+			}
     }
 
   }
@@ -2807,7 +2816,14 @@ void InGameUI::createCommandHint( const GameMessage *msg )
 //#endif
 
 
-	setRadiusCursorNone();
+	// Retro42 @bugfix (same as Zero Hour): don't tear the radius cursor down just to re-create it
+	// below. In GUI command mode (e.g. Defend) this hint evaluation can run several times per frame,
+	// and the per-eval destroy/recreate churn left the decal absent at decal-draw time — the defend
+	// circle vanished (or stranded at a stale spot). Keeping the same-type cursor alive lets
+	// setRadiusCursor's early-out hold one stable decal; every other path still clears/re-sets.
+	if( !(m_mouseMode == MOUSEMODE_GUI_COMMAND && m_pendingGUICommand &&
+				m_pendingGUICommand->getRadiusCursorType() == m_curRcType) )
+		setRadiusCursorNone();
   if ( TheGlobalData->m_doubleClickAttackMove )
   {
     if ( --m_duringDoubleClickAttackMoveGuardHintTimer > 0 )

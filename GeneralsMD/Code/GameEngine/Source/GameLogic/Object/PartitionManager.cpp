@@ -73,6 +73,7 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/StealthUpdate.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/UnitStance.h"
 #include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/Squad.h"
 #include "GameLogic/GhostObject.h"
@@ -5002,6 +5003,28 @@ PartitionFilterRejectBuildings::PartitionFilterRejectBuildings(const Object *o) 
 	{
 		m_acquireEnemies = true;
 	}
+}
+
+//-----------------------------------------------------------------------------
+/*static*/ Bool PartitionFilterRejectBeingCaptured::mustSpare( const Object *self, const Object *other )
+{
+	if (self == nullptr || other == nullptr || !other->isKindOf( KINDOF_STRUCTURE ))
+		return false;
+	if (!Stance::behaviourChangesApply())          // real gameplay only (never the shell map / a cinematic)
+		return false;
+	static const int s_env = getenv("GENERALS42_SPARE_CAPTURE") ? ((atoi(getenv("GENERALS42_SPARE_CAPTURE")) != 0) ? 1 : 0) : -1;
+	if (s_env == 0 && TheGameLogic != nullptr && !TheGameLogic->isInMultiplayerGame())
+		return false;
+	const Object* capturer = other->getRecentCapturer();
+	if (capturer == nullptr)
+		return false;
+	// only MY side's capture is sacred; an enemy taking a third party's building is fair game
+	return self->getRelationship( capturer ) == ALLIES;
+}
+
+Bool PartitionFilterRejectBeingCaptured::allow( Object *other )
+{
+	return !mustSpare( m_self, other );
 }
 
 //-----------------------------------------------------------------------------

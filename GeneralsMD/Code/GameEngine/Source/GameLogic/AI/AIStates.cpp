@@ -1183,6 +1183,7 @@ Bool wantToSquishTarget( State *thisState, void* userData )
 					obj->getControllingPlayer()->getPlayerType()==PLAYER_COMPUTER) {
 					if (obj->canCrushOrSquish(victim)) {
 						if (!obj->isKindOf(KINDOF_DONT_AUTO_CRUSH_INFANTRY)) {
+							obj->getAI()->noteCrushErrand();   // Retro42 crush heartbeat (crush-guard)
 							return true;
 						}
 					}
@@ -1192,6 +1193,7 @@ Bool wantToSquishTarget( State *thisState, void* userData )
 			// GENERALS42_AUTOCRUSH / menu). Player tanks drive over crushable infantry instead of
 			// plinking. Same crushable/allowed guards; does not require the AI-crush INI flag.
 			if (SmartAI::shouldAutoCrush(obj, victim)) {
+				obj->getAI()->noteCrushErrand();   // Retro42 crush heartbeat (crush-guard)
 				return true;
 			}
 		}
@@ -3007,6 +3009,33 @@ Bool AIAttackPursueTargetState::computePath()
 		setAdjustsDestination(true);
 
 		m_goalPosition = m_prevVictimPos;
+
+		// Retro42 (2026-08-16): a CRUSH run must drive THROUGH the victim, not park beside it. Retail
+		// paths to the victim's own cell with an adjusted destination, and that cell is occupied, so
+		// the pathfinder moves the goal to the free cell next to it: the tank stops touching the
+		// infantryman with no momentum, and a crush needs motion -- the retail collide never fires.
+		// Found on the base patrol bench: a Battlemaster 17wu from a Ranger re-chose the crush every
+		// 30 frames for 10 seconds without ever hitting it, while its friends' shells landed on it.
+		// For a squish run aim one hull length PAST the victim and keep the exact goal, so the path
+		// crosses the victim's cell at speed. Gameplay-only rule applies (menu / cinematics keep
+		// retail); if the goal is unreachable the path fails and the approach state shoots instead.
+		if (Stance::behaviourChangesApply() && source->getCrusherLevel() > 0
+				&& SmartAI::shouldAutoCrush( source, victim ))
+		{
+			Coord3D dir;
+			dir.x = m_prevVictimPos.x - source->getPosition()->x;
+			dir.y = m_prevVictimPos.y - source->getPosition()->y;
+			dir.z = 0.0f;
+			const Real len = sqrtf(dir.x*dir.x + dir.y*dir.y);
+			if (len > 1.0f)
+			{
+				const Real overshoot = source->getGeometryInfo().getBoundingCircleRadius() + 8.0f;
+				m_goalPosition.x += dir.x / len * overshoot;
+				m_goalPosition.y += dir.y / len * overshoot;
+				setAdjustsDestination(false);
+			}
+		}
+
 		m_waitingForPath = true;
 		ai->requestPath(&m_goalPosition, false);
 		m_stopIfInRange = false; // we have calculated a position to shoot from, so go there.
@@ -3215,6 +3244,12 @@ StateReturnType AIAttackPursueTargetState::update()
 	StateReturnType code = updateInternal();
 	Object* source = getMachineOwner();
 	AIUpdateInterface *ai = source->getAI();
+
+	// Retro42 crush heartbeat: pursuing a crushable victim IS the crush run (canPursue said yes
+	// because of it), and wantToSquishTarget is not re-evaluated while this state runs -- so the
+	// stamp went stale mid-run and the crush-guard let friends fire the moment the tank was busiest.
+	if (ai && m_isAttackingObject && getMachineGoalObject() && source->canCrushOrSquish( getMachineGoalObject() ))
+		ai->noteCrushErrand();
 
 	if (m_isInitialApproach)
 	{
@@ -5759,10 +5794,19 @@ StateReturnType AIAttackFireWeaponState::onEnter()
 
 	// GENERALSX auto-crush follow-up: an allied crusher is mid-crush at/near this aim point — hold
 	// auto-fire so our splash/scatter doesn't land on our own tank (play-test: supporting tanks
-	// shelled their own crusher and they killed each other). Explicit player force-fire still obeyed.
-	if (victim && ai->getLastCommandSource() != CMD_FROM_PLAYER && SmartAI::wouldFireHitFriendlyCrusher(obj, victim))
+	// shelled their own crusher and they killed each other). An EXPLICIT player attack on this very
+	// victim still fires. ⚠️ Retro42 2026-08-16: "explicit" is the top AI state (a direct attack order
+	// carrying CMD_FROM_PLAYER whose goal IS this victim), NOT getLastCommandSource() alone: a turret
+	// firing at its own idle-scan target while the hull walks a player's move order also reads
+	// CMD_FROM_PLAYER, and that is auto-fire -- the first cut let those shots through.
+	if (victim)
 	{
-		return STATE_FAILURE;
+		const AIStateType top = ai->getAIStateType();
+		const Bool orderedByPlayer = ai->getLastCommandSource() == CMD_FROM_PLAYER
+			&& (top == AI_ATTACK_OBJECT || top == AI_FORCE_ATTACK_OBJECT || top == AI_ATTACK_AND_FOLLOW_OBJECT)
+			&& ai->getGoalObject() == victim;
+		if (!orderedByPlayer && SmartAI::wouldFireHitFriendlyCrusher(obj, victim))
+			return STATE_FAILURE;
 	}
 
 	if (victim && obj->getTeam()->getPrototype()->getTemplateInfo()->m_attackCommonTarget) {
@@ -6237,6 +6281,31 @@ StateReturnType AIAttackState::update()
 					source->getTeam()->setTeamTargetObject(nullptr);
 				}
 				ai->notifyVictimIsDead();	// well, not "dead", but longer attackable
+				return STATE_FAILURE;
+			}
+		}
+
+		// Retro42 capture heartbeat (2026-08-16): an ally is capturing this building -- drop it. The
+		// scan filters stop a unit ACQUIRING such a building, but a guard, a retaliating unit or an
+		// idle unit that was already shooting it when the capture began keeps shooting through
+		// AIAttackState, and that is exactly the play-test report ("guarding tanks and planes
+		// destroy the building my infantry is capturing"). Excepted: force-fire, and a direct
+		// attack order from the player or a script (top state AI_ATTACK_OBJECT / _AND_FOLLOW /
+		// _FORCE with that command source) -- the player asked for it, so it stays.
+		if (!m_isForceAttacking && PartitionFilterRejectBeingCaptured::mustSpare( source, victim ))
+		{
+			AIUpdateInterface *ai = source->getAI();
+			const CommandSourceType src = ai ? ai->getLastCommandSource() : CMD_FROM_AI;
+			const AIStateType top = ai ? ai->getAIStateType() : AI_IDLE;
+			const Bool orderedByPlayer = (src == CMD_FROM_PLAYER || src == CMD_FROM_SCRIPT)
+				&& (top == AI_ATTACK_OBJECT || top == AI_FORCE_ATTACK_OBJECT || top == AI_ATTACK_AND_FOLLOW_OBJECT);
+			if (!orderedByPlayer && ai)
+			{
+				ai->friend_setGoalObject(nullptr);
+				if (victim == source->getTeam()->getTeamTargetObject()) {
+					source->getTeam()->setTeamTargetObject(nullptr);
+				}
+				ai->notifyVictimIsDead();	// not dead -- but no longer ours to shoot
 				return STATE_FAILURE;
 			}
 		}

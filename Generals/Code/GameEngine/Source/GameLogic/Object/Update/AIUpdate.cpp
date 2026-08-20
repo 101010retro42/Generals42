@@ -56,6 +56,7 @@
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/UnitStance.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
@@ -210,6 +211,8 @@ AIUpdateInterface::AIUpdateInterface( Thing *thing, const ModuleData* moduleData
 	m_currentVictimID = INVALID_ID;
 	m_desiredSpeed = FAST_AS_POSSIBLE;
 	m_lastCommandSource = CMD_FROM_AI;
+	m_lastCrushErrandFrame = 0;
+	m_attackFollowPathLoop = FALSE;
 	m_guardMode = GUARDMODE_NORMAL;
 	m_guardTargetType[0] = m_guardTargetType[1] = GUARDTARGET_NONE;
 	m_locationToGuard.zero();
@@ -2649,6 +2652,9 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 		case AICMD_FORCE_ATTACK_OBJECT:
 			privateForceAttackObject(parms->m_obj, parms->m_intValue, parms->m_cmdSource);
 			break;
+		case AICMD_GUARD_RETALIATE:
+			privateGuardRetaliate( parms->m_obj, &parms->m_pos, parms->m_intValue, parms->m_cmdSource );
+			break;
 		case AICMD_ATTACK_TEAM:
 			privateAttackTeam(parms->m_team, parms->m_intValue, parms->m_cmdSource);
 			break;
@@ -2658,6 +2664,12 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 		case AICMD_ATTACKMOVE_TO_POSITION:
 			privateAttackMoveToPosition(&parms->m_pos, parms->m_intValue, parms->m_cmdSource);
 			break;
+		case AICMD_ATTACK_FOLLOW_PATH:
+		{
+			std::vector<Coord3D> coords = parms->m_coords;
+			privateAttackFollowPath(&coords, parms->m_intValue != 0, parms->m_cmdSource);
+			break;
+		}
 		case AICMD_ATTACKFOLLOW_WAYPOINT_PATH:
 			privateAttackFollowWaypointPath(parms->m_waypoint, parms->m_intValue, FALSE, parms->m_cmdSource);
 			break;
@@ -2709,17 +2721,65 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 			privateGoProne(&parms->m_damage, parms->m_cmdSource);
 			break;
 		case AICMD_GUARD_POSITION:
+		{
+			//Kris: Aug 18, 2003 -- If you were retaliating and ordered to enter guard mode,
+			//the state needs to be cleared before doing so or else we leave the state too
+			//late and clear data AFTER we go into the new guard mode causing units to
+			//move to zero (bottom left corner).
+			AIStateMachine *state = getStateMachine();
+			if( state && state->getCurrentStateID() == AI_GUARD_RETALIATE )
+			{
+				state->clear();
+			}
+
 			privateGuardPosition(&parms->m_pos, (GuardMode)parms->m_intValue, parms->m_cmdSource);
 			break;
+		}
 		case AICMD_GUARD_OBJECT:
+		{
+			//Kris: Aug 18, 2003 -- If you were retaliating and ordered to enter guard mode,
+			//the state needs to be cleared before doing so or else we leave the state too
+			//late and clear data AFTER we go into the new guard mode causing units to
+			//move to zero (bottom left corner).
+			AIStateMachine *state = getStateMachine();
+			if( state && state->getCurrentStateID() == AI_GUARD_RETALIATE )
+			{
+				state->clear();
+			}
+
 			privateGuardObject(parms->m_obj, (GuardMode)parms->m_intValue, parms->m_cmdSource);
 			break;
+		}
 		case AICMD_GUARD_TUNNEL_NETWORK:
+		{
+			//Kris: Aug 18, 2003 -- If you were retaliating and ordered to enter guard mode,
+			//the state needs to be cleared before doing so or else we leave the state too
+			//late and clear data AFTER we go into the new guard mode causing units to
+			//move to zero (bottom left corner).
+			AIStateMachine *state = getStateMachine();
+			if( state && state->getCurrentStateID() == AI_GUARD_RETALIATE )
+			{
+				state->clear();
+			}
+
 			privateGuardTunnelNetwork((GuardMode)parms->m_intValue, parms->m_cmdSource);
 			break;
+		}
 		case AICMD_GUARD_AREA:
+		{
+			//Kris: Aug 18, 2003 -- If you were retaliating and ordered to enter guard mode,
+			//the state needs to be cleared before doing so or else we leave the state too
+			//late and clear data AFTER we go into the new guard mode causing units to
+			//move to zero (bottom left corner).
+			AIStateMachine *state = getStateMachine();
+			if( state && state->getCurrentStateID() == AI_GUARD_RETALIATE )
+			{
+				state->clear();
+			}
+
 			privateGuardArea(parms->m_polygon, (GuardMode)parms->m_intValue, parms->m_cmdSource);
 			break;
+		}
 		case AICMD_HACK_INTERNET:
 			privateHackInternet( parms->m_cmdSource );
 			break;
@@ -3335,6 +3395,26 @@ void AIUpdateInterface::privateForceAttackObject( Object *victim, Int maxShotsTo
 		weapon->setMaxShotCount(maxShotsToFire);
 }
 
+//-----------------------------------------------------------------------------------------
+// Retro42 backport from Zero Hour, 2026-08-15. See AIGuardRetaliate.h.
+void AIUpdateInterface::privateGuardRetaliate( Object *victim, const Coord3D *pos, Int maxShotsToFire, CommandSourceType cmdSource )
+{
+	if (!victim) {
+		return;
+	}
+
+	getStateMachine()->clear();
+	getStateMachine()->setGoalObject( victim );
+	setGoalPositionClipped( pos, cmdSource );
+	setLastCommandSource( cmdSource );
+	getStateMachine()->setState( AI_GUARD_RETALIATE );
+
+	// do this after setting it as the current state, as the max-shots-to-fire is reset in AttackState::onEnter()
+	Weapon* weapon = getObject()->getCurrentWeapon();
+	if (weapon)
+		weapon->setMaxShotCount(maxShotsToFire);
+}
+
 
 //----------------------------------------------------------------------------------------
 /**
@@ -3463,6 +3543,28 @@ void AIUpdateInterface::privateAttackMoveToPosition( const Coord3D *pos, Int max
 /**
  * Attack move down a given waypoint path. If asTeam is TRUE, do so as a team.
  */
+/**
+ * Retro42 patrol: attack-follow the given point path, ping-ponging when loop is TRUE. Engagement
+ * en route is bounded by the guard radius (see AIAttackFollowPathState).
+ */
+void AIUpdateInterface::privateAttackFollowPath( std::vector<Coord3D>* path, Bool loop, CommandSourceType cmdSource )
+{
+	if (m_isAiDead || getObject()->isMobile() == FALSE)
+		return;
+
+	if (path->empty())
+		return;
+
+	getStateMachine()->clear();
+	const Coord3D goal = (*path)[0];
+	getStateMachine()->setGoalPosition(&goal);
+	getStateMachine()->setGoalPath( path );
+	m_attackFollowPathLoop = loop;
+	setLastCommandSource( cmdSource );
+	getStateMachine()->setState( AI_ATTACK_FOLLOW_PATH );
+}
+
+//----------------------------------------------------------------------------------------
 void AIUpdateInterface::privateAttackFollowWaypointPath( const Waypoint *way, Int maxShotsToFire, Bool asTeam, CommandSourceType cmdSource )
 {
 	if (m_isAiDead || getObject()->isMobile() == FALSE)
@@ -4350,6 +4452,36 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 			return nullptr;
 
 		Int checkRate = d->m_moodAttackCheckRate;
+
+		// Retro42 attack-move standoff (2026-08-16, from Zero Hour): a long-range unit that is MOVING
+		// must not discover its target on a 2-second timer. On an explicit attack order the approach
+		// state stops the unit the frame its weapon bears (the standoff early-out in AIStates.cpp).
+		// Attack-move has no approach state until a target is acquired, and acquisition is THIS poll
+		// -- so between two polls the unit simply keeps driving. At the default of
+		// LOGICFRAMES_PER_SECOND * 2 = 60 frames that is speed x 2s of ground given away: Nuke
+		// Cannon 20wu/s -> 40wu, Inferno / Tomahawk 30wu/s -> 60wu, on a 300-350 range.
+		//
+		// No new rule -- the existing rule, sampled often enough to mean something. Scoped exactly to
+		// where the overrun happens: isMoving() (a stationary guard cannot overrun), !calledDuringIdle
+		// (idle scans are not servicing a destination), PRIMARY weapon range >= 250 (the same data
+		// gate as standoff; ⚠️ primary, never getLargestWeaponRange -- the Gattling Tank hides a
+		// 350-range anti-air gun in its secondary slot), not aircraft.
+		// GENERALS42_NOAMOVESTANDOFF=1 reverts; GENERALS42_AMOVESCANRATE=<frames> tunes.
+		static const Bool s_amoveStandoff = (getenv("GENERALS42_NOAMOVESTANDOFF") == nullptr);
+		static const Int  s_amoveRate = getenv("GENERALS42_AMOVESCANRATE")
+			? atoi(getenv("GENERALS42_AMOVESCANRATE")) : 6;
+		static const Real s_amoveMinRange = getenv("GENERALS42_STANDOFF_MINRANGE")
+			? (Real)atof(getenv("GENERALS42_STANDOFF_MINRANGE")) : 250.0f;
+		if (s_amoveStandoff && !calledDuringIdle && checkRate > s_amoveRate && s_amoveRate > 0
+				&& Stance::behaviourChangesApply()
+				&& isMoving()
+				&& !obj->isKindOf(KINDOF_AIRCRAFT))
+		{
+			const Weapon *primary = obj->getWeaponInWeaponSlot(PRIMARY_WEAPON);
+			if (primary != nullptr && primary->getAttackRange(obj) >= s_amoveMinRange)
+				checkRate = s_amoveRate;
+		}
+
 		m_nextMoodCheckTime = now + checkRate;
 		if (m_randomlyOffsetMoodCheck)
 		{
@@ -4423,7 +4555,13 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 		flags |= AI::UNFOGGED;
 	}
 
-	Object *newVictim = TheAI->findClosestEnemy(obj, rangeToFindWithin, flags, getAttackInfo());
+	// Retro42 self-harm veto (base port of ZH's, 2026-08-16): a splash-weapon unit AUTO-acquiring
+	// drops targets whose blast would hit our own structures/units and picks the nearest SAFE enemy
+	// (holds only if all are unsafe). Inactive for non-splash units -> no change. Explicit orders
+	// use a different path, so the player can still deliberately fire into their own base.
+	PartitionFilterSplashSelfHarm splashFilter(obj);
+	PartitionFilter* selfHarmFilter = splashFilter.isActive() ? &splashFilter : nullptr;
+	Object *newVictim = TheAI->findClosestEnemy(obj, rangeToFindWithin, flags, getAttackInfo(), selfHarmFilter);
 
 /*
 DEBUG_LOG(("GNMT frame %d: %s %08lx (con %s %08lx) uses range %f, flags %08lx, %s finds %s %08lx",

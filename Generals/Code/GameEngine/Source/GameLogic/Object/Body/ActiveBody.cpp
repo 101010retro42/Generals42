@@ -44,8 +44,12 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/ParticleSys.h"
+#include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Armor.h"
+#include "GameLogic/PartitionManager.h"
+#include "GameLogic/UnitStance.h"   // Retro42 stances: the retaliation call is gated on the rung
+#include "GameLogic/Weapon.h"       // NO_MAX_SHOTS_LIMIT
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Damage.h"
@@ -59,6 +63,18 @@
 
 
 #define YELLOW_DAMAGE_PERCENT (0.25f)
+
+// Retro42 retaliation triage (GENERALS42_RETALIATELOG=1). Off by default and free when unset.
+// Same shape as Zero Hour's GENERALS42_CBLOG. The question it answers is the one that cost this
+// chapter a play-test: the retaliation broadcast has SIX gates in front of it (mode switch, human
+// owner, aggressor test, per-friend test, mobility, can-attack), so "my unit just stood there" has
+// six possible causes that look identical from outside. Each line names which gate stopped it.
+static Bool retaliateLogEnabled()
+{
+	static const Bool s_on = (getenv("GENERALS42_RETALIATELOG") != nullptr
+														&& atoi(getenv("GENERALS42_RETALIATELOG")) != 0);
+	return s_on;
+}
 
 // FORWARD REFERENCES /////////////////////////////////////////////////////////////////////////////
 
@@ -542,6 +558,156 @@ void ActiveBody::attemptDamage( DamageInfo *damageInfo )
 			obj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_REPULSOR ) );
 		}
 	}
+
+	//Retaliate, even if I'm dead -- we'll still get my nearby friends to get revenge!!!
+	//Also only retaliate if we're controlled by a human player and the thing that attacked me
+	//is an enemy.
+	// Retro42 backport from Zero Hour, 2026-08-15. This is the ONLY consumer of
+	// Stance::mayReturnFire in either game -- see shouldRetaliate below and AIGuardRetaliate.h.
+	// Zero Hour holds this object in a `damager` local from the top of attemptDamage; base Generals
+	// looks the killer up where it needs it, so look ours up here. Same ObjectID either way.
+	Object *damager = TheGameLogic->findObjectByID( damageInfo->in.m_sourceID );
+	Player *controllingPlayer = obj->getControllingPlayer();
+	if( controllingPlayer && controllingPlayer->isLogicalRetaliationModeEnabled() && controllingPlayer->getPlayerType() == PLAYER_HUMAN )
+	{
+		if( shouldRetaliateAgainstAggressor(obj, damager))
+		{
+			PartitionFilterPlayerAffiliation f1( controllingPlayer, ALLOW_ALLIES, true );
+			PartitionFilterOnMap filterMapStatus;
+			PartitionFilter *filters[] = { &f1, &filterMapStatus, nullptr };
+
+
+			Real distance = TheAI->getAiData()->m_retaliateFriendsRadius + obj->getGeometryInfo().getBoundingCircleRadius();
+			SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange( obj->getPosition(), distance, FROM_CENTER_2D, filters, ITER_FASTEST );
+			MemoryPoolObjectHolder hold( iter );
+			Int called = 0, declined = 0;
+			for( Object *them = iter->first(); them; them = iter->next() )
+			{
+				if (!shouldRetaliate(them)) {
+					++declined;
+					continue;
+				}
+				AIUpdateInterface *ai = them->getAI();
+				if (ai==nullptr) {
+					++declined;
+					continue;
+				}
+				//If we have AI and we're mobile, then assist!
+				if( !them->isKindOf( KINDOF_IMMOBILE ))
+				{
+					//But only if we can attack it!
+					CanAttackResult result = them->getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, damager, CMD_FROM_AI );
+					if( result == ATTACKRESULT_POSSIBLE_AFTER_MOVING || result == ATTACKRESULT_POSSIBLE )
+					{
+						ai->aiGuardRetaliate( damager, them->getPosition(), NO_MAX_SHOTS_LIMIT, CMD_FROM_AI );
+						++called;
+					}
+					else
+					{
+						++declined;
+					}
+				}
+				else
+				{
+					++declined;
+				}
+			}
+			if (retaliateLogEnabled())
+				fprintf(stderr, "[RETAL] f%d CALL victim=%d %s aggressor=%d %s -> answered=%d declined=%d radius=%.0f\n",
+					(Int)TheGameLogic->getFrame(), (Int)obj->getID(), obj->getTemplate()->getName().str(),
+					(Int)damager->getID(), damager->getTemplate()->getName().str(), called, declined, distance);
+		}
+		else if (retaliateLogEnabled() && damager != nullptr)
+		{
+			fprintf(stderr, "[RETAL] f%d DROP victim=%d %s aggressor=%d %s reason=aggressor-test\n",
+				(Int)TheGameLogic->getFrame(), (Int)obj->getID(), obj->getTemplate()->getName().str(),
+				(Int)damager->getID(), damager->getTemplate()->getName().str());
+		}
+	}
+	else if (retaliateLogEnabled() && damager != nullptr && controllingPlayer != nullptr
+					 && controllingPlayer->getPlayerType() == PLAYER_HUMAN)
+	{
+		// The one gate a player can actually turn off. Worth naming separately, because "nothing
+		// happened" and "the switch is off" look identical from outside.
+		fprintf(stderr, "[RETAL] f%d OFF victim=%d %s -- retaliation mode disabled for this player\n",
+			(Int)TheGameLogic->getFrame(), (Int)obj->getID(), obj->getTemplate()->getName().str());
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+//-------------------------------------------------------------------------------------------------
+Bool ActiveBody::shouldRetaliateAgainstAggressor(Object *obj, Object *damager)
+{
+	/* This considers whether obj should invoke his friends to retaliate against damager.
+		 Note that obj could be a structure, so we don't actually check whether obj will
+		 retaliate, as in many cases he wouldn't. */
+	if (damager==nullptr) {
+		return false;
+	}
+	if (damager->isAirborneTarget()) {
+		return false; // Don't retaliate against aircraft. [8/25/2003]
+	}
+	if (damager->getRelationship( obj ) != ENEMIES) {
+		return false; // only retaliate against enemies.
+	}
+	Real distSqr = ThePartitionManager->getDistanceSquared(obj, damager, FROM_BOUNDINGSPHERE_2D);
+	if (distSqr > sqr(TheAI->getAiData()->m_maxRetaliateDistance)) {
+		return false;
+	}
+	// Only human players retaliate. [8/25/2003]
+	if (obj->getControllingPlayer()->getPlayerType() != PLAYER_HUMAN) {
+		return false;
+	}
+	// Drones never retaliate. [8/25/2003]
+	if (obj->isKindOf(KINDOF_DRONE)) {
+		return false;
+	}
+	return true;
+}
+
+//-------------------------------------------------------------------------------------------------
+//-------------------------------------------------------------------------------------------------
+Bool ActiveBody::shouldRetaliate(Object *obj)
+{
+	// Retro42 (base only, 2026-08-16): retaliation is a Zero Hour system backported here, so in base
+	// it is one of OUR unit-AI changes and answers to the one rule -- real gameplay only, never the
+	// menu shell game, never a scripted mission intro. (Zero Hour keeps it as retail behaviour.)
+	if (!Stance::behaviourChangesApply())
+		return false;
+	// Cannot retaliate objects dont. [8/25/2003]
+	if (obj->isKindOf(KINDOF_CANNOT_RETALIATE)) {
+		return false;
+	}
+	if (obj->isKindOf( KINDOF_IMMOBILE )) {
+		return false;
+	}
+	// Drones never retaliate. [8/25/2003]
+	if (obj->isKindOf(KINDOF_DRONE)) {
+		return false;
+	}
+	// Any unit that isn't idle won't retaliate. [8/25/2003]
+	if (obj->getAI()) {
+		if (!obj->getAI()->isIdle()) {
+			return false;
+		}
+	} else {
+		return false; // Non-ai can't retaliate. [8/26/2003]
+	}
+	// Stealthed units don't retaliate unless they're detected. [8/25/2003]
+	if ( obj->getStatusBits().test( OBJECT_STATUS_STEALTHED ) &&
+		!obj->getStatusBits().test( OBJECT_STATUS_DETECTED ) ) {
+		return false;
+	}
+	// If we're using an ability, don't stop. [8/25/2003]
+	if (obj->testStatus(OBJECT_STATUS_IS_USING_ABILITY)) {
+		return false;
+	}
+	// Retro42 stances: answering the call means aiGuardRetaliate -- walking off to hunt somebody
+	// else's attacker -- so it needs BOTH permissions. Avoid won't shoot and Hold won't leave.
+	if (!Stance::mayReturnFire(obj) || !Stance::mayMoveToAttack(obj)) {
+		return false;
+	}
+	return true;
 }
 
 //-------------------------------------------------------------------------------------------------

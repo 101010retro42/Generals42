@@ -678,6 +678,41 @@ void Player::update()
 		}
 	}
 
+	//Kris: August 25, 2003 (DAY OF CODE LOCK -- NO NEW FEATURES, REALLY!)
+	// Retro42 backport from Zero Hour, 2026-08-15. Base already had the logical flag, its setter and
+	// the Options preference -- but nothing that carried the preference across to the logical side,
+	// so the switch could never be flipped. See AIGuardRetaliate.h.
+	if( ThePlayerList->getLocalPlayer() == this )
+	{
+		UnsignedInt now = TheGameLogic->getFrame();
+		//Only check and post the message once every second so we don't spam the message stream to account for lag.
+		if( now % LOGICFRAMES_PER_SECOND == 0 )
+		{
+			if( TheGlobalData->m_clientRetaliationModeEnabled != isLogicalRetaliationModeEnabled() )
+			{
+				//Post a logical message that will switch the retaliation mode on or off.
+				GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_ENABLE_RETALIATION_MODE );
+				if( msg )
+				{
+#if RETAIL_COMPATIBLE_CRC
+					msg->appendIntegerArgument( getPlayerIndex() );
+#endif
+					msg->appendBooleanArgument( TheGlobalData->m_clientRetaliationModeEnabled );
+
+					// Retro42 retaliation triage (GENERALS42_RETALIATELOG=1), pairs with ActiveBody's
+					// [RETAL] lines. This one fires within a second of any match starting, so it
+					// confirms the preference-to-logic bridge without waiting for a shot to be fired.
+					static const Bool s_log = (getenv("GENERALS42_RETALIATELOG") != nullptr
+																		 && atoi(getenv("GENERALS42_RETALIATELOG")) != 0);
+					if (s_log)
+						fprintf(stderr, "[RETAL] f%d BRIDGE player=%d client=%d logical=%d -> posting\n",
+							(Int)now, (Int)getPlayerIndex(), (Int)TheGlobalData->m_clientRetaliationModeEnabled,
+							(Int)isLogicalRetaliationModeEnabled());
+				}
+			}
+		}
+	}
+
 #if !PRESERVE_TUNNEL_HEAL_STACKING && !RETAIL_COMPATIBLE_CRC
 	// TheSuperHackers @bugfix Stubbjax 26/09/2025 The Tunnel System now heals
 	// all units once per frame instead of once per frame per Tunnel Network.

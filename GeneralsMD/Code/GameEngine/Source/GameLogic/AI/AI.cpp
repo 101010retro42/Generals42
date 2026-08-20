@@ -685,6 +685,10 @@ Object *AI::findClosestEnemy( const Object *me, Real range, UnsignedInt qualifie
 	// never target buildings (unless they can attack)
 	PartitionFilterRejectBuildings filterBldgs(me);
 
+	// Retro42: never auto-acquire the building an ally is capturing (see the filter). Applied
+	// whatever the qualifiers say about buildings -- an attack-move must spare it too.
+	PartitionFilterRejectBeingCaptured filterCapture(me);
+
 	// and only stuff that isn't stealthed (and not detected)
 	// (note that stealthed allies aren't hidden from us, but we're only looking for enemies here)
 	// *** This doesn't cut it anymore. Bombtrucks can be disguised as an enemy member meaning we
@@ -725,6 +729,8 @@ Object *AI::findClosestEnemy( const Object *me, Real range, UnsignedInt qualifie
 
 	if( !(qualifiers & ATTACK_BUILDINGS) )
 		filters[numFilters++] = &filterBldgs;
+
+	filters[numFilters++] = &filterCapture;
 
 	if (qualifiers & WITHIN_ATTACK_RANGE)
 		filters[numFilters++] = &filterWithinAttackRange;

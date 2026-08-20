@@ -73,6 +73,8 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/StealthUpdate.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/UnitStance.h"
+#include "GameLogic/Weapon.h"
 #include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/Squad.h"
 #include "GameLogic/GhostObject.h"
@@ -4992,6 +4994,107 @@ PartitionFilterRejectBuildings::PartitionFilterRejectBuildings(const Object *o) 
 	{
 		m_acquireEnemies = true;
 	}
+}
+
+//-----------------------------------------------------------------------------
+//-----------------------------------------------------------------------------
+static Real splashRadiusOf( const Object* self )
+{
+	if (self == nullptr)
+		return 0.0f;
+	const Weapon* w = self->getCurrentWeapon();
+	if (w == nullptr)
+		return 0.0f;
+	return w->getPrimaryDamageRadius( self );
+}
+
+static Int selfHarmUnitThreshold()
+{
+	static const Int s_thresh = getenv("GENERALS42_SELFHARM_UNITS") ? atoi(getenv("GENERALS42_SELFHARM_UNITS")) : 1;
+	return (s_thresh < 1) ? 1 : s_thresh;
+}
+
+static Bool selfHarmVetoEnabled()
+{
+	static const Bool s_off = (getenv("GENERALS42_SELFHARM") != nullptr && atoi(getenv("GENERALS42_SELFHARM")) == 0);
+	return !s_off && Stance::behaviourChangesApply();
+}
+
+PartitionFilterSplashSelfHarm::PartitionFilterSplashSelfHarm( Object* self )
+	: m_self(self), m_radius(0.0f), m_unitThreshold(1)
+{
+	if (!selfHarmVetoEnabled() || self == nullptr)
+		return;
+	const Real r = splashRadiusOf( self );
+	if (r < 15.0f)
+		return;                                         // not a meaningful splash weapon -> inactive
+	m_radius = r;
+	m_unitThreshold = selfHarmUnitThreshold();
+}
+
+/*static*/ Bool PartitionFilterSplashSelfHarm::wouldSplashHitFriendlies( const Object* self, const Coord3D* pos, Real splashRadius, Int unitThreshold )
+{
+	if (ThePartitionManager == nullptr || self == nullptr || pos == nullptr || splashRadius <= 0.0f)
+		return false;
+
+	PartitionFilterRelationship fRel( self, PartitionFilterRelationship::ALLOW_ALLIES );
+	PartitionFilterAlive        fAlive;
+	PartitionFilter* filters[] = { &fRel, &fAlive, nullptr };
+	ObjectIterator* iter = ThePartitionManager->iterateObjectsInRange( pos, splashRadius, FROM_CENTER_2D, filters );
+	MemoryPoolObjectHolder hold(iter);
+
+	Int structs = 0, units = 0;
+	for (Object* e = iter->first(); e; e = iter->next())
+	{
+		if (e == self || e->isEffectivelyDead())
+			continue;
+		if (e->isKindOf( KINDOF_STRUCTURE ))
+			structs++;
+		else
+			units++;
+	}
+	// Any friendly building in the blast -> never (blowing up your own base is always bad). Friendly
+	// mobile units veto once `unitThreshold` of them are caught.
+	return (structs >= 1) || (units >= unitThreshold);
+}
+
+/*static*/ Bool PartitionFilterSplashSelfHarm::wouldFireSelfHarm( Object* self, const Object* victim )
+{
+	if (!selfHarmVetoEnabled() || self == nullptr || victim == nullptr)
+		return false;
+	const Real r = splashRadiusOf( self );
+	if (r < 15.0f)
+		return false;                                   // not a meaningful splash weapon
+	return wouldSplashHitFriendlies( self, victim->getPosition(), r, selfHarmUnitThreshold() );
+}
+
+Bool PartitionFilterSplashSelfHarm::allow( Object* candidate )
+{
+	if (m_radius <= 0.0f || candidate == nullptr)
+		return true;
+	// Reject (return false) if firing at this candidate would splash our own stuff.
+	return !wouldSplashHitFriendlies( m_self, candidate->getPosition(), m_radius, m_unitThreshold );
+}
+
+/*static*/ Bool PartitionFilterRejectBeingCaptured::mustSpare( const Object *self, const Object *other )
+{
+	if (self == nullptr || other == nullptr || !other->isKindOf( KINDOF_STRUCTURE ))
+		return false;
+	if (!Stance::behaviourChangesApply())          // real gameplay only (never the shell map / a cinematic)
+		return false;
+	static const int s_env = getenv("GENERALS42_SPARE_CAPTURE") ? ((atoi(getenv("GENERALS42_SPARE_CAPTURE")) != 0) ? 1 : 0) : -1;
+	if (s_env == 0 && TheGameLogic != nullptr && !TheGameLogic->isInMultiplayerGame())
+		return false;
+	const Object* capturer = other->getRecentCapturer();
+	if (capturer == nullptr)
+		return false;
+	// only MY side's capture is sacred; an enemy taking a third party's building is fair game
+	return self->getRelationship( capturer ) == ALLIES;
+}
+
+Bool PartitionFilterRejectBeingCaptured::allow( Object *other )
+{
+	return !mustSpare( m_self, other );
 }
 
 //-----------------------------------------------------------------------------

@@ -192,6 +192,9 @@ static const FieldParse TheAIFieldParseTable[] =
  	{ "AIDozerBoredRadiusModifier",	INI::parseReal,nullptr,			offsetof( TAiData, m_aiDozerBoredRadiusModifier ) },
  	{ "AICrushesInfantry",	INI::parseBool,nullptr,			offsetof( TAiData, m_aiCrushesInfantry ) },
 
+ 	{ "MaxRetaliationDistance",	INI::parseReal,nullptr,			offsetof( TAiData, m_maxRetaliateDistance ) },
+ 	{ "RetaliationFriendsRadius",	INI::parseReal,nullptr,			offsetof( TAiData, m_retaliateFriendsRadius ) },
+
 
 
 	{ nullptr,					nullptr,						nullptr,						0 }
@@ -610,6 +613,10 @@ Object *AI::findClosestEnemy( const Object *me, Real range, UnsignedInt qualifie
 	// never target buildings (unless they can attack)
 	PartitionFilterRejectBuildings filterBldgs(me);
 
+	// Retro42: never auto-acquire the building an ally is capturing (see the filter). Applied
+	// whatever the qualifiers say about buildings -- an attack-move must spare it too.
+	PartitionFilterRejectBeingCaptured filterCapture(me);
+
 	// and only stuff that isn't stealthed (and not detected)
 	// (note that stealthed allies aren't hidden from us, but we're only looking for enemies here)
 	// *** This doesn't cut it anymore. Bombtrucks can be disguised as an enemy member meaning we
@@ -650,6 +657,8 @@ Object *AI::findClosestEnemy( const Object *me, Real range, UnsignedInt qualifie
 
 	if( !(qualifiers & ATTACK_BUILDINGS) )
 		filters[numFilters++] = &filterBldgs;
+
+	filters[numFilters++] = &filterCapture;
 
 	if (qualifiers & WITHIN_ATTACK_RANGE)
 		filters[numFilters++] = &filterWithinAttackRange;
@@ -818,6 +827,17 @@ Real AI::getAdjustedVisionRangeForObject(const Object *object, Int factorsToCons
 
 	UnsignedInt moodMatrixVal = ai->getMoodMatrixValue();
 
+	// ⚠️ Retro42 static siege (2026-08-16, from Zero Hour): for a unit that never moves on its own,
+	// "how far will I come to you" is not a meaningful number, so the inner (acquire) and outer
+	// (chase) radii collapse into ONE: what can I shoot from where I am planted. Retail derives both
+	// from VISION -- for a Nuke Cannon that is acquire at 180x1.8=324 and chase to 180x2.2=396, i.e.
+	// it hunts 46wu past its own reach while refusing to acquire the last 26wu of it. Both wrong, and
+	// in opposite directions. (This mirrors the retail rule immediately below, where a CONTAINED
+	// unit also swaps its scaled vision for its weapon range -- same idea, for a unit that likewise
+	// cannot reposition.)
+	if (ai->isStaticSiege())
+		return object->getLargestWeaponRange();
+
 	if (factorsToConsider & AI_VISIONFACTOR_OWNERTYPE)
 	{
 		Bool playerIsHuman = (moodMatrixVal & MM_Controller_Player) != 0;
@@ -942,7 +962,9 @@ m_sideBuildLists(nullptr),
 m_structuresPoorMod(0.0f),
 m_teamWealthyMod(0.0f),
 m_aiDozerBoredRadiusModifier(2.0),
-m_aiCrushesInfantry(true)
+m_aiCrushesInfantry(true),
+m_maxRetaliateDistance(210.0f),
+m_retaliateFriendsRadius(120.0f)
 {
 }
 

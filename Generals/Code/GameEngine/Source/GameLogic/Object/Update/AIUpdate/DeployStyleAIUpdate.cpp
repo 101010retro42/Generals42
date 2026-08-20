@@ -44,6 +44,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/DeployStyleAIUpdate.h"
+#include "GameLogic/UnitStance.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 
 
@@ -63,6 +64,28 @@ DeployStyleAIUpdate::DeployStyleAIUpdate( Thing *thing, const ModuleData* module
 //-------------------------------------------------------------------------------------------------
 DeployStyleAIUpdate::~DeployStyleAIUpdate()
 {
+}
+
+//-------------------------------------------------------------------------------------------------
+// Retro42 (2026-08-16, from Zero Hour): a static siege emplacement -- deploys to fire, has a real
+// minimum range, outranges its own eyes. Gated on REACH rather than on the module, same as Zero
+// Hour, where this module also drives the Sentry Drone (a scout, not a bunker). In base Generals
+// the only DeployStyleAIUpdate unit is the Nuke Cannon (NukeCannonGun range 350, minimum 200), so
+// today this selects exactly that. Consumer: Stance::mayMoveToAttack -- an emplacement never
+// advances on its own initiative whatever rung it is on; an order still moves it.
+// GENERALS42_NOSIEGE=1 restores retail handling entirely; GENERALS42_SIEGE_MINRANGE moves the bar.
+//-------------------------------------------------------------------------------------------------
+Bool DeployStyleAIUpdate::isStaticSiege() const
+{
+	static const Bool s_off = (getenv("GENERALS42_NOSIEGE") != nullptr && atoi(getenv("GENERALS42_NOSIEGE")) != 0);
+	if (s_off || !Stance::behaviourChangesApply())   // real gameplay only (never the shell map / a cinematic)
+		return FALSE;
+	const Object* self = getObject();
+	if (self == nullptr || self->isKindOf( KINDOF_AIRCRAFT ))
+		return FALSE;
+	static const Real s_minReach = getenv("GENERALS42_SIEGE_MINRANGE")
+		? (Real)atof(getenv("GENERALS42_SIEGE_MINRANGE")) : 250.0f;
+	return self->getLargestWeaponRange() >= s_minReach;
 }
 
 //-------------------------------------------------------------------------------------------------

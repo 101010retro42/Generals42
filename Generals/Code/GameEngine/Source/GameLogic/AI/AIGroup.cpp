@@ -2278,18 +2278,27 @@ void AIGroup::groupAttackMoveToPosition( const Coord3D *pos, Int maxShotsToFire,
 }
 
 //-------------------------------------------------------------------------------------------------
-/** Retro42 patrol: attack-follow a clicked point path. Zero Hour only for now — it needs the
-	AI_ATTACK_FOLLOW_PATH state and its AICommandParms path argument, neither of which base Generals
-	has. The command reaches here because GUICommandTranslator/GameLogicDispatch are shared code;
-	dropping it leaves the selection doing whatever it was doing, i.e. retail behaviour. */
+/** Retro42 patrol (backported 2026-08-16): each member independently attack-follows the clicked
+	point path (looping). Until then this body was empty and the Defend+Alt order the shared client
+	code sent was silently dropped. */
 //-------------------------------------------------------------------------------------------------
 void AIGroup::groupAttackFollowPath( const std::vector<Coord3D>* path, Bool loop, CommandSourceType cmdSource )
 {
+	std::list<Object *>::iterator i;
+	for( i = m_memberList.begin(); i != m_memberList.end(); ++i )
+	{
+		AIUpdateInterface *ai = (*i)->getAIUpdateInterface();
+		if (ai)
+		{
+			std::vector<Coord3D> memberPath = *path;	// the ai command consumes the vector
+			ai->aiAttackFollowPath( &memberPath, loop, cmdSource );
+		}
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
-/** Retro42 stances: set the group's rung. Zero Hour only for now — base Generals has no per-unit
-	stance layer, so there is no rung to move. See the note above. */
+/** Retro42 stances: set the group's rung. A negative stance means "cycle": read the rung the group
+	already shares, and step to the next one — a mixed group is collapsed onto a single rung first. */
 //-------------------------------------------------------------------------------------------------
 void AIGroup::groupSetStance( Int stance, CommandSourceType cmdSource )
 {

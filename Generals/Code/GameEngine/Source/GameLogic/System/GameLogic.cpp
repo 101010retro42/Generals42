@@ -63,6 +63,8 @@
 #include "Common/Radar.h"
 #include "Common/RandomValue.h"
 #include "Common/Recorder.h"
+#include "Common/ActionManager.h"
+#include "Common/SpecialPower.h"
 #include "Common/StatsCollector.h"
 #include "Common/ThingFactory.h"
 #include "Common/Team.h"
@@ -146,6 +148,46 @@ enum { OBJ_HASH_SIZE	= 8192 };
 GameLogic *TheGameLogic = nullptr;
 
 static void findAndSelectCommandCenter(Object *obj, void* alreadyFound);
+
+#ifdef SAGE_TEST_HOOKS
+// Retro42: per-player census for headless runs. One line per player that owns anything or has a
+// score: who they are (index, side, human/computer, skirmish AI or not), what they own right now,
+// and what their ScoreKeeper says they built, lost and killed. This exists because a headless match
+// can look busy while one seat sits at built=0/0 forever (GENERALS42_AIMATCH_PLAYABLE gives a seat,
+// not an army), and two long runs were wasted on a test that could not pass before this was
+// measured. Print it before believing any combat result. Called by GENERALS42_CENSUS=<N> (every N
+// frames) and by the AISCENARIO hook at order time and at its result line.
+static void printPlayerCensus(const char* tag, UnsignedInt frame)
+{
+	if (ThePlayerList == nullptr)
+		return;
+	for (Int pi = 0; pi < ThePlayerList->getPlayerCount(); ++pi)
+	{
+		Player* pl = ThePlayerList->getNthPlayer(pi);
+		if (pl == nullptr)
+			continue;
+		Int units = 0, structures = 0;
+		for (Object* obj = TheGameLogic->getFirstObject(); obj != nullptr; obj = obj->getNextObject())
+		{
+			if (obj->isEffectivelyDead() || obj->getControllingPlayer() != pl)
+				continue;
+			if (obj->isKindOf(KINDOF_STRUCTURE)) ++structures; else ++units;
+		}
+		ScoreKeeper* sk = pl->getScoreKeeper();
+		const Int built = sk->getTotalUnitsBuilt() + sk->getTotalBuildingsBuilt();
+		const Int lost = sk->getTotalUnitsLost() + sk->getTotalBuildingsLost();
+		const Int killed = sk->getTotalUnitsDestroyed() + sk->getTotalBuildingsDestroyed();
+		if (units == 0 && structures == 0 && built == 0 && lost == 0 && killed == 0)
+			continue;
+		fprintf(stderr, "[%s] f%u p=%d side=%s type=%s skirmishAI=%d playable=%d own: units=%d structures=%d | built=%d lost=%d killed=%d\n",
+			tag, frame, pi, pl->getSide().str(),
+			pl->getPlayerType() == PLAYER_HUMAN ? "human" : "computer",
+			(Int)pl->isSkirmishAIPlayer(), (Int)pl->isPlayableSide(),
+			units, structures, built, lost, killed);
+	}
+	fflush(stderr);
+}
+#endif // SAGE_TEST_HOOKS
 
 
 // ------------------------------------------------------------------------------------------------
@@ -3514,6 +3556,630 @@ void GameLogic::update()
 	TheWeaponStore->UPDATE();
 	TheLocomotorStore->UPDATE();
 	TheVictoryConditions->UPDATE();
+
+	// Retro42: headless test hooks, compiled in only with -DSAGE_TEST_HOOKS=ON (defaults OFF, see
+	// cmake/config-build.cmake). Every block below is driven by an environment variable and does
+	// nothing when that variable is unset.
+#ifdef SAGE_TEST_HOOKS
+	// GENERALS42_CENSUS=<N>: per-player census every N logic frames (see printPlayerCensus above).
+	{
+		static const Int s_censusInterval = getenv("GENERALS42_CENSUS") ? atoi(getenv("GENERALS42_CENSUS")) : 0;
+		if (s_censusInterval > 0 && m_frame > 0 && (m_frame % s_censusInterval) == 0
+				&& isInGame() && !isInShellGame())
+			printPlayerCensus("CENSUS", m_frame);
+	}
+
+	// Retro42 test hook (GENERALS42_AISCENARIO): spawn unit groups mid-game, make two players
+	// hostile, issue group move / attack-move orders, and report arrival or quiescence. Backported
+	// 2026-08-16 from Zero Hour as the SUBSET needed to stage two hostile groups and watch them fight
+	// (docs/base-generals-feature-inventory.md, §4 step 1). Keys ported: atframe=, radius=, spawn=,
+	// order=, amove=, hostile=, guard= (step 5 needed it), attack= (step 6 needed it), plus
+	// GENERALS42_SCENARIO_KEEPRUNNING, patrol= (with the patrol backport), and one key Zero Hour did
+	// not have, power= (issue a named special power at another group's first member — how step 5
+	// stages a capture). Deliberately NOT ported from Zero Hour: gate=, then=, enter=, stance=,
+	// grab=, GENERALS42_PASSDUMP,
+	// GENERALS42_SCN_CAM, the [SCENARIO-FROZEN] trace, and the KILLTECH / TRACKPLAYER / AISTATS /
+	// SAVEAT hooks that sit next to it there. Add them when a test needs them, not before.
+	// Spec: "atframe=<N>;spawn=<playerIdx>,<Template>,<count>,<x>,<y>[,<spacing>];...;
+	//        hostile=<pA>,<pB>;order=<grp>[+<grp2>],<x>,<y>;amove=<grp>[+<grp2>],<x>,<y>;
+	//        guard=<grp>,<x>,<y>;attack=<grp>,<victimGrp>;power=<grp>,<victimGrp>,<SpecialPowerName>;
+	//        radius=<R>"
+	// Spawn groups are numbered in spec order. Units spawn in a square grid around (x,y). Each
+	// order= / amove= is issued as a real GROUP order (TheAI->createGroup + groupMoveToPosition /
+	// groupAttackMoveToPosition, CMD_FROM_PLAYER) — the same code path as a player right-click.
+	// guard= is the Defend button (groupGuardPosition, GUARDMODE_NORMAL); a guard never "arrives",
+	// so pair it with KEEPRUNNING. Only order=/amove= members are arrival-tracked.
+	// One [SCENARIO-DONE] line = frames-to-arrive + stuck-unit-frames + arrival spread; a
+	// [SCENARIO-CENSUS] block before it says who owned what and who killed what.
+	{
+		static const char* s_scenarioSpec = getenv("GENERALS42_AISCENARIO");
+		static Int s_scenarioPhase = s_scenarioSpec ? 0 : -1; // -1 off, 0 waiting, 1 polling, 2 done
+		if (s_scenarioPhase == 0 || s_scenarioPhase == 1)
+		{
+			static Int s_atFrame = 90;
+			static Real s_radius = 120.0f;
+			static Coord3D s_goal = { 0, 0, 0 };          // first order's goal (elongation axis)
+			static std::vector<Coord3D> s_unitGoal;       // per-unit goal (per-group orders)
+			static UnsignedInt s_orderFrame = 0;
+			static std::vector<ObjectID> s_orderedUnits;
+			// power= orders, issued two frames after the spawn (see the parse block)
+			static std::vector<Int> s_pendingPowerGroup, s_pendingPowerVictim;
+			static std::vector<AsciiString> s_pendingPowerName;
+			static std::vector<ObjectID> s_powerUnits;
+			static std::vector<Int> s_powerUnitGroup;
+			static std::vector<Coord3D> s_lastPos;
+			static std::vector<Bool> s_arrived;
+			static std::vector<ObjectID> s_spawnedAll;    // EVERY spawned unit, ordered or not
+			static std::vector<Bool> s_gone;              // per s_spawnedAll: reported as dead/missing already
+			static Coord3D s_spawnCenter = { 0, 0, 0 };
+			static UnsignedInt s_firstArrivalFrame = 0;
+			static Real s_postArrivalTravel = 0;
+			static Int s_stuckUnitFrames = 0;
+
+			// parse atframe up front — the full spec parse below only runs once the gate passes,
+			// which would otherwise make atframe values above the default unreachable
+			static Bool s_atFrameParsed = FALSE;
+			if (!s_atFrameParsed)
+			{
+				s_atFrameParsed = TRUE;
+				const char* af = strstr(s_scenarioSpec, "atframe=");
+				if (af) s_atFrame = atoi(af + 8);
+			}
+
+			if (s_scenarioPhase == 0 && isInGame() && !isInShellGame() && (Int)m_frame >= s_atFrame)
+			{
+				// parse and execute the spawn/order spec once
+				Int groupCounter = 0;
+				std::vector<Int> spawnGroupOf;      // aligned with s_orderedUnits pre-filter
+				std::vector<Int> orderGroup;
+				std::vector<Int> orderGroupB;       // optional second merged group per order (-1 = none)
+				std::vector<Coord3D> orderGoals;
+				std::vector<Bool> orderIsAmove;     // amove= issues groupAttackMoveToPosition (the player's A-click)
+				std::vector<Int> guardGroup;        // guard=<grp>,<x>,<y>
+				std::vector<Coord3D> guardGoals;
+				std::vector<Int> powerGroup;        // power=<grp>,<victimGrp>,<SpecialPowerName>
+				std::vector<Int> powerVictimGroup;
+				std::vector<AsciiString> powerName;
+				std::vector<Int> attackGroup;       // attack=<grp>,<victimGrp> issues groupAttackObject
+				std::vector<Int> attackVictimGroup;
+				std::vector<Int> patrolGroup;       // patrol=<grp>,<x1>,<y1>,<x2>,<y2>[,...] issues groupAttackFollowPath (loop)
+				std::vector< std::vector<Coord3D> > patrolPaths;
+				const char* p = s_scenarioSpec;
+				while (*p)
+				{
+					const char* end = strchr(p, ';');
+					size_t len = end ? (size_t)(end - p) : strlen(p);
+					char buf[256];
+					if (len >= sizeof(buf)) len = sizeof(buf) - 1;
+					memcpy(buf, p, len);
+					buf[len] = 0;
+					char* eq = strchr(buf, '=');
+					if (eq)
+					{
+						*eq = 0;
+						char* val = eq + 1;
+						if (strcmp(buf, "atframe") == 0) s_atFrame = atoi(val);
+						else if (strcmp(buf, "radius") == 0) s_radius = (Real)atof(val);
+						else if (strcmp(buf, "spawn") == 0)
+						{
+							char* tok = strtok(val, ",");
+							Int playerIdx = tok ? atoi(tok) : -1;
+							tok = strtok(nullptr, ",");
+							AsciiString templateName = tok ? tok : "";
+							tok = strtok(nullptr, ",");
+							Int count = tok ? atoi(tok) : 1;
+							tok = strtok(nullptr, ",");
+							Real cx = tok ? (Real)atof(tok) : 0;
+							tok = strtok(nullptr, ",");
+							Real cy = tok ? (Real)atof(tok) : 0;
+							tok = strtok(nullptr, ",");
+							Real spacing = tok ? (Real)atof(tok) : 35.0f;
+
+							Player* owner = (playerIdx >= 0 && playerIdx < ThePlayerList->getPlayerCount())
+								? ThePlayerList->getNthPlayer(playerIdx) : nullptr;
+							const ThingTemplate* tmpl = TheThingFactory->findTemplate(templateName);
+							if (owner == nullptr || tmpl == nullptr)
+							{
+								fprintf(stderr, "[SCENARIO] bad spawn spec (player %d, template '%s')\n", playerIdx, templateName.str());
+							}
+							else
+							{
+								Int side = REAL_TO_INT_CEIL(sqrtf((Real)count));
+								Object* firstObj = nullptr;
+								for (Int u = 0; u < count; ++u)
+								{
+									Coord3D pos;
+									pos.x = cx + (u % side) * spacing - (side - 1) * spacing * 0.5f;
+									pos.y = cy + (u / side) * spacing - (side - 1) * spacing * 0.5f;
+									pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+									Object* obj = TheThingFactory->newObject(tmpl, owner->getDefaultTeam());
+									if (obj)
+									{
+										obj->setPosition(&pos);
+										TheAI->pathfinder()->addObjectToPathfindMap(obj);
+										s_orderedUnits.push_back(obj->getID());
+										spawnGroupOf.push_back(groupCounter);
+										s_spawnedAll.push_back(obj->getID());
+										s_gone.push_back(FALSE);
+										if (firstObj == nullptr) firstObj = obj;
+									}
+								}
+								// hasAI / crusher / staticSiege: what the engine thinks this template IS, so a
+								// run can tell "the feature did not fire" from "this unit never qualified"
+								fprintf(stderr, "[SCENARIO] f%d group %d: spawned %d x %s for player %d (%s) at (%.0f,%.0f) hasAI=%d crusher=%d staticSiege=%d\n",
+									m_frame, groupCounter, count, templateName.str(), playerIdx, owner->getSide().str(), cx, cy,
+									(Int)(firstObj && firstObj->getAI() != nullptr),
+									firstObj ? (Int)firstObj->getCrusherLevel() : -1,
+									(Int)(firstObj && firstObj->getAI() && firstObj->getAI()->isStaticSiege()));
+							}
+							++groupCounter;
+						}
+						else if (strcmp(buf, "order") == 0 || strcmp(buf, "amove") == 0)
+						{
+							// group spec may merge two spawn groups into ONE move group: "order=0+1,x,y";
+							// "amove=..." is identical but issues an ATTACK-MOVE (auto-acquire en route)
+							orderIsAmove.push_back(strcmp(buf, "amove") == 0);
+							char* tok = strtok(val, ",");
+							Int grp = tok ? atoi(tok) : -1;
+							Int grp2 = -1;
+							if (tok)
+							{
+								char* plus = strchr(tok, '+');
+								if (plus) grp2 = atoi(plus + 1);
+							}
+							Coord3D g = { 0, 0, 0 };
+							tok = strtok(nullptr, ",");
+							g.x = tok ? (Real)atof(tok) : 0;
+							tok = strtok(nullptr, ",");
+							g.y = tok ? (Real)atof(tok) : 0;
+							g.z = TheTerrainLogic->getGroundHeight(g.x, g.y);
+							orderGroup.push_back(grp);
+							orderGroupB.push_back(grp2);
+							orderGoals.push_back(g);
+							if (orderGroup.size() == 1)
+								s_goal = g; // elongation axis reference
+						}
+						else if (strcmp(buf, "hostile") == 0)
+						{
+							// hostile=<pA>,<pB> — make two players mutual ENEMIES. Without it, spawned groups
+							// that belong to non-hostile players never fire at each other.
+							char* tok = strtok(val, ",");
+							Int pA = tok ? atoi(tok) : -1;
+							tok = strtok(nullptr, ",");
+							Int pB = tok ? atoi(tok) : -1;
+							Player* plA = (pA >= 0 && pA < ThePlayerList->getPlayerCount())
+								? ThePlayerList->getNthPlayer(pA) : nullptr;
+							Player* plB = (pB >= 0 && pB < ThePlayerList->getPlayerCount())
+								? ThePlayerList->getNthPlayer(pB) : nullptr;
+							if (plA && plB)
+							{
+								plA->setPlayerRelationship(plB, ENEMIES);
+								plB->setPlayerRelationship(plA, ENEMIES);
+								fprintf(stderr, "[SCENARIO] players %d (%s) and %d (%s) set HOSTILE\n",
+									pA, plA->getSide().str(), pB, plB->getSide().str());
+							}
+							else
+								fprintf(stderr, "[SCENARIO] bad hostile spec %d,%d\n", pA, pB);
+						}
+						else if (strcmp(buf, "guard") == 0)
+						{
+							char* tok = strtok(val, ",");
+							Int grp = tok ? atoi(tok) : -1;
+							Coord3D g = { 0, 0, 0 };
+							tok = strtok(nullptr, ",");
+							g.x = tok ? (Real)atof(tok) : 0;
+							tok = strtok(nullptr, ",");
+							g.y = tok ? (Real)atof(tok) : 0;
+							g.z = TheTerrainLogic->getGroundHeight(g.x, g.y);
+							guardGroup.push_back(grp);
+							guardGoals.push_back(g);
+						}
+						else if (strcmp(buf, "power") == 0)
+						{
+							char* tok = strtok(val, ",");
+							Int grp = tok ? atoi(tok) : -1;
+							tok = strtok(nullptr, ",");
+							Int victimGrp = tok ? atoi(tok) : -1;
+							tok = strtok(nullptr, ",");
+							powerGroup.push_back(grp);
+							powerVictimGroup.push_back(victimGrp);
+							powerName.push_back(tok ? tok : "");
+						}
+						else if (strcmp(buf, "patrol") == 0)
+						{
+							// patrol=<grpIdx>,<x1>,<y1>,<x2>,<y2>[,...] — the group attack-follows the point
+							// LOOP (groupAttackFollowPath, loop=true), engaging within the guard radius. A
+							// patrol never "arrives", so pair with KEEPRUNNING and read GENERALS42_AILOG=1.
+							char* tok = strtok(val, ",");
+							Int grp = tok ? atoi(tok) : -1;
+							std::vector<Coord3D> pts;
+							for (;;)
+							{
+								char* tx = strtok(nullptr, ",");
+								char* ty = strtok(nullptr, ",");
+								if (tx == nullptr || ty == nullptr) break;
+								Coord3D g;
+								g.x = (Real)atof(tx);
+								g.y = (Real)atof(ty);
+								g.z = TheTerrainLogic->getGroundHeight(g.x, g.y);
+								pts.push_back(g);
+							}
+							patrolGroup.push_back(grp);
+							patrolPaths.push_back(pts);
+						}
+						else if (strcmp(buf, "attack") == 0)
+						{
+							// attack=<grpIdx>,<victimGrpIdx> — the group ATTACKS the first member of the
+							// other group (groupAttackObject, the right-click-on-an-enemy order). Needed
+							// because auto-acquire is capped by VISION, so a victim placed beyond the
+							// shooter's weapon range is usually beyond its eyes too and no engagement
+							// ever starts — which is exactly the setup a counter-battery test needs.
+							char* tok = strtok(val, ",");
+							Int grp = tok ? atoi(tok) : -1;
+							tok = strtok(nullptr, ",");
+							attackGroup.push_back(grp);
+							attackVictimGroup.push_back(tok ? atoi(tok) : -1);
+						}
+						else
+							fprintf(stderr, "[SCENARIO] key '%s' is not in the base-Generals subset, ignored\n", buf);
+					}
+					p = end ? end + 1 : p + len;
+				}
+
+				// track only units that (a) can take an order and (b) belong to a group that HAS an
+				// order — orderless groups are obstacles or punchbags, not subjects.
+				std::vector<ObjectID> movable;
+				Int ordered = 0;
+				for (size_t o = 0; o < orderGroup.size(); ++o)
+				{
+					AIGroupPtr moveGroup = TheAI->createGroup();
+					Int members = 0;
+					for (size_t i = 0; i < s_orderedUnits.size(); ++i)
+					{
+						if (spawnGroupOf[i] != orderGroup[o] && spawnGroupOf[i] != orderGroupB[o])
+							continue;
+						Object* obj = findObjectByID(s_orderedUnits[i]);
+						AIUpdateInterface* ai = obj ? obj->getAI() : nullptr;
+						if (ai == nullptr)
+							continue;
+						moveGroup->add(obj);
+						++members;
+						++ordered;
+						s_spawnCenter.x += obj->getPosition()->x;
+						s_spawnCenter.y += obj->getPosition()->y;
+						movable.push_back(s_orderedUnits[i]);
+						s_unitGoal.push_back(orderGoals[o]);
+						s_lastPos.push_back(*obj->getPosition());
+						s_arrived.push_back(FALSE);
+					}
+					if (members > 0)
+					{
+						if (orderIsAmove[o])
+							moveGroup->groupAttackMoveToPosition(&orderGoals[o], NO_MAX_SHOTS_LIMIT, CMD_FROM_PLAYER);
+						else
+							moveGroup->groupMoveToPosition(&orderGoals[o], false, CMD_FROM_PLAYER);
+					}
+					fprintf(stderr, "[SCENARIO] group %s %d: %d members -> (%.0f,%.0f)\n",
+						orderIsAmove[o] ? "AMOVE" : "order", (Int)o, members, orderGoals[o].x, orderGoals[o].y);
+				}
+
+				// guard= orders (Defend button semantics). Not arrival-tracked.
+				for (size_t o = 0; o < guardGroup.size(); ++o)
+				{
+					AIGroupPtr guardAIGroup = TheAI->createGroup();
+					Int members = 0;
+					for (size_t i = 0; i < s_orderedUnits.size(); ++i)
+					{
+						if (spawnGroupOf[i] != guardGroup[o])
+							continue;
+						Object* obj = findObjectByID(s_orderedUnits[i]);
+						if (obj == nullptr || obj->getAI() == nullptr)
+							continue;
+						guardAIGroup->add(obj);
+						++members;
+					}
+					if (members > 0)
+						guardAIGroup->groupGuardPosition(&guardGoals[o], GUARDMODE_NORMAL, CMD_FROM_PLAYER);
+					fprintf(stderr, "[SCENARIO] group GUARD %d: %d members at (%.0f,%.0f)\n",
+						(Int)o, members, guardGoals[o].x, guardGoals[o].y);
+				}
+
+				// power= orders: the group fires the named special power at the FIRST member of the
+				// victim group (groupDoSpecialPowerAtObject, the same call the command bar makes).
+				// The store's canDo checks still apply, so a power the unit does not have, or a
+				// target it cannot use it on, is refused silently — the [SCENARIO] line prints the
+				// template id it resolved so a typo shows up.
+				// patrol= orders. Not arrival-tracked (a loop never arrives).
+				for (size_t o = 0; o < patrolGroup.size(); ++o)
+				{
+					AIGroupPtr patrolAIGroup = TheAI->createGroup();
+					Int members = 0;
+					for (size_t i = 0; i < s_orderedUnits.size(); ++i)
+					{
+						if (spawnGroupOf[i] != patrolGroup[o])
+							continue;
+						Object* obj = findObjectByID(s_orderedUnits[i]);
+						if (obj == nullptr || obj->getAI() == nullptr)
+							continue;
+						patrolAIGroup->add(obj);
+						++members;
+					}
+					if (members > 0 && !patrolPaths[o].empty())
+						patrolAIGroup->groupAttackFollowPath(&patrolPaths[o], TRUE, CMD_FROM_PLAYER);
+					fprintf(stderr, "[SCENARIO] group PATROL %d: %d members, %d loop points\n",
+						(Int)o, members, (Int)patrolPaths[o].size());
+				}
+
+				// attack= orders (right-click-on-an-enemy semantics). Attackers are arrival-tracked with
+				// their own position as the goal, so the run polls (and ends) on them like any order.
+				for (size_t o = 0; o < attackGroup.size(); ++o)
+				{
+					Object* victim = nullptr;
+					for (size_t i = 0; i < s_orderedUnits.size() && victim == nullptr; ++i)
+						if (spawnGroupOf[i] == attackVictimGroup[o])
+							victim = findObjectByID(s_orderedUnits[i]);
+					AIGroupPtr atkAIGroup = TheAI->createGroup();
+					Int members = 0;
+					for (size_t i = 0; i < s_orderedUnits.size(); ++i)
+					{
+						if (spawnGroupOf[i] != attackGroup[o])
+							continue;
+						Object* obj = findObjectByID(s_orderedUnits[i]);
+						if (obj == nullptr || obj->getAI() == nullptr)
+							continue;
+						atkAIGroup->add(obj);
+						++members;
+						movable.push_back(s_orderedUnits[i]);
+						s_unitGoal.push_back(*obj->getPosition());
+						s_lastPos.push_back(*obj->getPosition());
+						s_arrived.push_back(FALSE);
+					}
+					if (members > 0 && victim != nullptr)
+						atkAIGroup->groupAttackObject(victim, NO_MAX_SHOTS_LIMIT, CMD_FROM_PLAYER);
+					fprintf(stderr, "[SCENARIO] group ATTACK %d: %d members -> group %d victim %d\n",
+						(Int)o, members, attackVictimGroup[o], victim ? (Int)victim->getID() : -1);
+				}
+
+				// power= is DEFERRED two frames: the spawned units have not revealed the shroud yet on
+				// their spawn frame, and canDoSpecialPowerAtObject refuses a shrouded target for a
+				// human seat. Snapshot who is in which spawn group; issued in phase 1 below.
+				for (size_t o = 0; o < powerGroup.size(); ++o)
+				{
+					s_pendingPowerGroup.push_back(powerGroup[o]);
+					s_pendingPowerVictim.push_back(powerVictimGroup[o]);
+					s_pendingPowerName.push_back(powerName[o]);
+				}
+				if (!powerGroup.empty())
+				{
+					s_powerUnits = s_orderedUnits;      // still every spawned unit at this point
+					s_powerUnitGroup = spawnGroupOf;
+				}
+
+				s_orderedUnits.swap(movable);
+				if (ordered > 0)
+				{
+					s_spawnCenter.x /= ordered;
+					s_spawnCenter.y /= ordered;
+				}
+				fprintf(stderr, "[SCENARIO] spec=%s\n", s_scenarioSpec);
+				fprintf(stderr, "[SCENARIO] f%d ordered %d units (%d orders) radius=%.0f\n",
+					m_frame, ordered, (Int)orderGroup.size(), s_radius);
+				printPlayerCensus("SCENARIO-CENSUS", m_frame);
+				s_orderFrame = m_frame;
+				s_scenarioPhase = 1;
+			}
+			else if (s_scenarioPhase == 1)
+			{
+				if (!s_pendingPowerGroup.empty() && m_frame >= s_orderFrame + 2)
+				{
+					for (size_t o = 0; o < s_pendingPowerGroup.size(); ++o)
+					{
+						Object* victim = nullptr;
+						for (size_t i = 0; i < s_powerUnits.size() && victim == nullptr; ++i)
+							if (s_powerUnitGroup[i] == s_pendingPowerVictim[o])
+								victim = findObjectByID(s_powerUnits[i]);
+						const SpecialPowerTemplate* spt = TheSpecialPowerStore->findSpecialPowerTemplate(s_pendingPowerName[o]);
+						AIGroupPtr powerAIGroup = TheAI->createGroup();
+						Int members = 0, canDo = -1;
+						for (size_t i = 0; i < s_powerUnits.size(); ++i)
+						{
+							if (s_powerUnitGroup[i] != s_pendingPowerGroup[o])
+								continue;
+							Object* obj = findObjectByID(s_powerUnits[i]);
+							if (obj == nullptr)
+								continue;
+							if (canDo < 0 && victim && spt)
+								canDo = (Int)TheActionManager->canDoSpecialPowerAtObject(obj, victim, CMD_FROM_PLAYER, spt, 0);
+							powerAIGroup->add(obj);
+							++members;
+						}
+						if (members > 0 && victim != nullptr && spt != nullptr)
+							powerAIGroup->groupDoSpecialPowerAtObject(spt->getID(), victim, 0);
+						fprintf(stderr, "[SCENARIO] f%d group POWER %d: %d members -> '%s' (id %u) at group %d victim %d canDo=%d\n",
+							m_frame, (Int)o, members, s_pendingPowerName[o].str(), spt ? spt->getID() : 0u,
+							s_pendingPowerVictim[o], victim ? (Int)victim->getID() : -1, canDo);
+					}
+					s_pendingPowerGroup.clear();
+					s_pendingPowerVictim.clear();
+					s_pendingPowerName.clear();
+				}
+				// travel axis for the elongation (queueing) metric
+				Real axX = s_goal.x - s_spawnCenter.x, axY = s_goal.y - s_spawnCenter.y;
+				Real axLen = sqrtf(axX * axX + axY * axY);
+				if (axLen > 1.0f) { axX /= axLen; axY /= axLen; } else { axX = 1; axY = 0; }
+
+				Bool allArrived = TRUE;
+				Bool allIdle = (m_frame - s_orderFrame > 150); // grace period before quiescence counts
+				Real maxDistSq = 0;
+				Int alive = 0, arrivedCount = 0;
+				Real minAlong = 1e9f, maxAlong = -1e9f, minPerp = 1e9f, maxPerp = -1e9f;
+				Real progressSum = 0;
+				// say once, per SPAWNED unit (ordered or not), that it left the run and what the last
+				// damage on it was. Two reasons this exists: a unit that dies to a killer that is
+				// already gone is never counted as "lost" by the ScoreKeeper, so the census alone can
+				// under-report a fight (Alpine Assault's train did that); and the damage TYPE is how a
+				// run tells a crush (DAMAGE_CRUSH = 1) from a shot without a screen.
+				for (size_t i = 0; i < s_spawnedAll.size(); ++i)
+				{
+					if (s_gone[i])
+						continue;
+					Object* obj = findObjectByID(s_spawnedAll[i]);
+					if (obj != nullptr && !obj->isEffectivelyDead())
+						continue;
+					s_gone[i] = TRUE;
+					if (obj == nullptr)
+						fprintf(stderr, "[SCENARIO-GONE] f%d id=%d object no longer exists\n", m_frame, (Int)s_spawnedAll[i]);
+					else
+					{
+						const DamageInfo* di = obj->getBodyModule()->getLastDamageInfo();
+						fprintf(stderr, "[SCENARIO-GONE] f%d id=%d %s dead at (%.0f,%.0f) lastDamage: type=%d amount=%.0f source=%d\n",
+							m_frame, (Int)s_spawnedAll[i], obj->getTemplate()->getName().str(),
+							obj->getPosition()->x, obj->getPosition()->y,
+							di ? (Int)di->in.m_damageType : -1, di ? di->in.m_amount : 0.0f,
+							di ? (Int)di->in.m_sourceID : -1);
+					}
+				}
+
+				for (size_t i = 0; i < s_orderedUnits.size(); ++i)
+				{
+					Object* obj = findObjectByID(s_orderedUnits[i]);
+					if (obj == nullptr || obj->isEffectivelyDead())
+						continue;
+					++alive;
+					const Coord3D* pos = obj->getPosition();
+					Real dx = pos->x - s_unitGoal[i].x, dy = pos->y - s_unitGoal[i].y;
+					Real dSq = dx * dx + dy * dy;
+					if (dSq > maxDistSq) maxDistSq = dSq;
+
+					Real moveDx = pos->x - s_lastPos[i].x, moveDy = pos->y - s_lastPos[i].y;
+					if (dSq <= s_radius * s_radius)
+					{
+						++arrivedCount;
+						if (!s_arrived[i])
+						{
+							s_arrived[i] = TRUE;
+							if (s_firstArrivalFrame == 0)
+								s_firstArrivalFrame = m_frame;
+						}
+						// movement while inside the goal area = shuffle/dance metric
+						s_postArrivalTravel += sqrtf(moveDx * moveDx + moveDy * moveDy);
+					}
+					else
+						allArrived = FALSE;
+					s_lastPos[i] = *pos;
+
+					Real relX = pos->x - s_spawnCenter.x, relY = pos->y - s_spawnCenter.y;
+					Real along = relX * axX + relY * axY;
+					Real perp = relX * -axY + relY * axX;
+					if (along < minAlong) minAlong = along;
+					if (along > maxAlong) maxAlong = along;
+					if (perp < minPerp) minPerp = perp;
+					if (perp > maxPerp) maxPerp = perp;
+					progressSum += along;
+
+					AIUpdateInterface* ai = obj->getAI();
+					if (ai && ai->isBlockedAndStuck())
+						++s_stuckUnitFrames;
+					if (ai && (ai->getAIStateType() != AI_IDLE || ai->isWaitingForPath()))
+						allIdle = FALSE;
+				}
+
+				// spawned STRUCTURES are punchbags in these tests; their health is the metric that says
+				// whether anyone shot them, which the census cannot show
+				if (((m_frame - s_orderFrame) % 150) == 0)
+				{
+					for (size_t i = 0; i < s_spawnedAll.size(); ++i)
+					{
+						Object* obj = findObjectByID(s_spawnedAll[i]);
+						if (obj == nullptr || obj->isEffectivelyDead() || !obj->isKindOf(KINDOF_STRUCTURE))
+							continue;
+						const DamageInfo* di = obj->getBodyModule()->getLastDamageInfo();
+						fprintf(stderr, "[SCENARIO-HP] f%d id=%d %s hp=%.0f/%.0f lastDamage: type=%d source=%d\n",
+							m_frame, (Int)s_spawnedAll[i], obj->getTemplate()->getName().str(),
+							obj->getBodyModule()->getHealth(), obj->getBodyModule()->getMaxHealth(),
+							di ? (Int)di->in.m_damageType : -1, di ? (Int)di->in.m_sourceID : -1);
+					}
+				}
+
+				if (alive > 0 && ((m_frame - s_orderFrame) % 150) == 0)
+				{
+					Real len = maxAlong - minAlong, wid = maxPerp - minPerp;
+					Real cAlong = progressSum / alive;
+					fprintf(stderr, "[SCENARIO-SAMPLE] f%d progress=%.0f%% centroid=(%.0f,%.0f) arrived=%d/%d elong=%.2f len=%.0f wid=%.0f stuck=%d shuffle=%.0f\n",
+						m_frame, 100.0f * cAlong / axLen,
+						s_spawnCenter.x + cAlong * axX, s_spawnCenter.y + cAlong * axY,
+						arrivedCount, alive,
+						wid > 1.0f ? len / wid : len, len, wid, s_stuckUnitFrames, s_postArrivalTravel);
+				}
+
+				// stall detection: if the tracked centroid has not moved >2wu for 900 frames (30s), the
+				// group is done whether it admits it or not (e.g. goal silently adjusted out of radius)
+				static UnsignedInt s_lastMoveFrame = 0;
+				static Coord3D s_lastCentroid = { -1, -1, 0 };
+				Real centX = s_spawnCenter.x + (alive ? (progressSum / alive) * axX : 0);
+				Real centY = s_spawnCenter.y + (alive ? (progressSum / alive) * axY : 0);
+				if (fabsf(centX - s_lastCentroid.x) > 2.0f || fabsf(centY - s_lastCentroid.y) > 2.0f)
+				{
+					s_lastCentroid.x = centX;
+					s_lastCentroid.y = centY;
+					s_lastMoveFrame = m_frame;
+				}
+				Bool stalled = (s_lastMoveFrame != 0 && m_frame - s_lastMoveFrame > 900);
+
+				// quiescence = every unit settled (idle, not pathing): the honest group-move endpoint.
+				// A fixed arrival radius penalizes large groups whose sane parking ring exceeds it.
+				// never end while a deferred power= is still pending (it fires two frames in). With
+				// KEEPRUNNING set the [SCENARIO-DONE] line is printed ONCE when the arrival metric is
+				// met, but polling goes on until QUITAFTER — the [SCENARIO-GONE], [SCENARIO-HP] and
+				// census lines are the whole point of a fight run, and the fight outlasts the move.
+				static const Bool s_keepRunning = getenv("GENERALS42_SCENARIO_KEEPRUNNING") != nullptr;
+				static Bool s_doneReported = FALSE;
+				if (!s_doneReported && s_pendingPowerGroup.empty()
+						&& (allArrived || allIdle || stalled || alive == 0)
+						&& !(s_keepRunning && s_orderedUnits.empty()))
+				{
+					if (allIdle && !allArrived)
+						fprintf(stderr, "[SCENARIO-QUIESCENT] f%d all units settled; settleRadius=%.0f\n",
+							m_frame, sqrtf(maxDistSq));
+					if (stalled)
+						fprintf(stderr, "[SCENARIO-STALLED] f%d centroid=(%.0f,%.0f) stopped moving for 900 frames\n",
+							m_frame, centX, centY);
+					// per-unit final positions — shows WHERE units parked, not just how far from the goal
+					for (size_t i = 0; i < s_orderedUnits.size(); ++i)
+					{
+						Object* obj = findObjectByID(s_orderedUnits[i]);
+						if (obj == nullptr || obj->isEffectivelyDead())
+							continue;
+						const Coord3D* pos = obj->getPosition();
+						AIUpdateInterface* fai = obj->getAI();
+						const Coord3D* mgoal = fai ? fai->getGoalPosition() : nullptr;
+						fprintf(stderr, "[SCENARIO-FINAL] id=%d pos=(%.0f,%.0f) goal=(%.0f,%.0f) state=%d machineGoal=(%.0f,%.0f)\n",
+							(Int)s_orderedUnits[i], pos->x, pos->y, s_unitGoal[i].x, s_unitGoal[i].y,
+							fai ? (Int)fai->getAIStateType() : -1,
+							mgoal ? mgoal->x : -1.0f, mgoal ? mgoal->y : -1.0f);
+					}
+					printPlayerCensus("SCENARIO-CENSUS", m_frame);
+					fprintf(stderr, "[SCENARIO-DONE] fStart=%u fFirstArrive=%u fEnd=%d frames=%d spreadFrames=%d alive=%d stuckUnitFrames=%d shuffleTravel=%.0f maxDist=%.0f\n",
+						s_orderFrame, s_firstArrivalFrame, m_frame, m_frame - s_orderFrame,
+						s_firstArrivalFrame ? m_frame - s_firstArrivalFrame : 0,
+						alive, s_stuckUnitFrames, s_postArrivalTravel, sqrtf(maxDistSq));
+					s_doneReported = TRUE;
+					// the result line is out, so stop — simulating the rest of the host AI match just
+					// burns time. _exit skips the teardown path deliberately (same rationale as the
+					// AIMATCH result exit in Zero Hour). GENERALS42_SCENARIO_KEEPRUNNING=1 keeps going
+					// AND keeps polling, for fights that outlast the move.
+					if (!s_keepRunning)
+					{
+						s_scenarioPhase = 2;
+						fflush(stderr);
+						fflush(stdout);
+						_exit(0);
+					}
+				}
+			}
+		}
+	}
+#endif // SAGE_TEST_HOOKS
 
 	{
 		//Handle disabled statii (and re-enable objects once frame matches)

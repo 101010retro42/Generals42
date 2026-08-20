@@ -452,7 +452,12 @@ static void setEditDescription( GameWindow *editControl )
 												TheCampaignManager->getCurrentMissionNumber() + 1 );
 	else
 	{
+		// Retro42 (same as Zero Hour): strip the directory from the map path for a clean default name.
+		// Match either separator — Windows map paths use '\\', but on Linux they use '/', so the
+		// original backslash-only search left the whole path in the name.
 		const char *mapName = TheGlobalData->m_mapName.reverseFind( '\\' );
+		if( !mapName )
+			mapName = TheGlobalData->m_mapName.reverseFind( '/' );
 
 		if( mapName )
 			defaultDesc.format( L"%S", mapName + 1 );

@@ -38,6 +38,7 @@
 
 // FORWARD DECLARATIONS ///////////////////////////////////////////////////////////////////////////
 class AIGuardMachine;
+class AIGuardRetaliateMachine;
 class AITNGuardMachine;
 class Weapon;
 class Team;
@@ -100,6 +101,8 @@ enum AIStateType CPP_11(: Int)
 	AI_MOVE_AWAY_FROM_REPULSORS,							///< Civilians are running away from repulsors. (enemies or dead civs, usually) jba
 	AI_WANDER_IN_PLACE,												///< Civilians just wander around a spot, rather than along a path.
 	AI_BUSY,																	///< This is a state that things will be in when they are busy doing random stuff that doesn't require AI interaction.
+	AI_GUARD_RETALIATE,												///< attacks attacker but with restrictions (hybrid of attack and guard). Retro42 backport from Zero Hour; appended at END to preserve retail save/replay ordinals.
+	AI_ATTACK_FOLLOW_PATH,										///< Retro42 patrol (backported 2026-08-16): attack-move along a (looping) list of points, engaging within the guard radius. Appended at END to preserve retail save/replay ordinals.
 };
 
 //-----------------------------------------------------------------------------------------------------------
@@ -589,6 +592,41 @@ protected:
 	virtual void xfer( Xfer *xfer ) override;
 	virtual void loadPostProcess() override;
 };
+
+//-------------------------------------------------------------------------------------------------
+/**
+ * Retro42 patrol: attack-move each leg of a clicked point path, PING-PONGING at the ends
+ * (1 2 3 4 3 2 1 2 ...) rather than cutting back across. Engagement is constrained to the guard
+ * (Defend-button) radius: targets are only acquired within it, and a unit dragged more than that
+ * radius from where it left the path breaks off and returns. Non-loop = one-shot attack-follow.
+ */
+class AIAttackFollowPathState : public AIAttackMoveToState
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(AIAttackFollowPathState, "AIAttackFollowPathState")
+public:
+	AIAttackFollowPathState( StateMachine *machine );
+
+	virtual StateReturnType onEnter() override;
+	virtual void onExit( StateExitType status ) override;
+	virtual StateReturnType update() override;
+
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+
+private:
+	StateReturnType startLeg();				///< aim base movement at path point m_index
+
+	Int			m_index;									///< current point on the patrol path
+	Int			m_dir;										///< traversal direction (+1/-1), flips at the path ends (ping-pong)
+	UnsignedInt	m_nextGuardScanFrame;			///< next frame the guard-radius acquisition scan may run (throttled + jittered like AIGuard)
+	Bool		m_loop;										///< keep patrolling at the end (ping-pong) vs finish
+	Coord3D	m_engageAnchor;						///< where we left the path to fight (guard-radius leash)
+	Bool		m_engaged;								///< an engagement anchor is active
+};
+EMPTY_DTOR(AIAttackFollowPathState)
 
 //-----------------------------------------------------------------------------------------------------------
 /**
@@ -1145,6 +1183,33 @@ protected:
 
 private:
 	AIGuardMachine *m_guardMachine;					///< state sub-machine for guard behavior
+};
+
+//-----------------------------------------------------------------------------------------------------------
+/**
+ * Guard retaliate against object (hybrid attack / guard)
+ */
+class AIGuardRetaliateState : public State
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(AIGuardRetaliateState, "AIGuardRetaliateState")
+public:
+	AIGuardRetaliateState( StateMachine *machine ) : State( machine, "AIGuardRetaliateState" ), m_guardRetaliateMachine(nullptr) {}
+	//~AIGuardRetaliateState();
+	virtual Bool isAttack() const override;
+	virtual StateReturnType onEnter() override;
+	virtual void onExit( StateExitType status ) override;
+	virtual StateReturnType update() override;
+#ifdef STATE_MACHINE_DEBUG
+	virtual AsciiString getName() const override;
+#endif
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+
+private:
+	AIGuardRetaliateMachine *m_guardRetaliateMachine;					///< state sub-machine for retaliate behavior
 };
 
 //-----------------------------------------------------------------------------------------------------------

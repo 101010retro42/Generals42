@@ -18,30 +18,32 @@
 */
 
 /*
-**	⚠️ THE STANCE LAYER IS PRESENT BUT INERT IN BASE GENERALS. isEnabled() answers FALSE, so every
-**	gate below passes, every unit reads as Engage, the `;` hotkey does nothing and the cameo badges
-**	draw nothing. Base Generals therefore behaves exactly as retail.
+**	The stance layer is LIVE in base Generals. UnitStance.cpp is implemented, every unit carries a
+**	stance byte, the `;` hotkey cycles the rung and the cameo badges draw. GENERALS42_NOSTANCES=1
+**	makes isEnabled() answer FALSE, which passes every gate below and restores retail behaviour.
 **
-**	This header exists because the stance UI and its message dispatch live in shared Core/ code
+**	This header also exists because the stance UI and its message dispatch live in shared Core/ code
 **	(ControlBarStance.cpp, CommandXlat.cpp, GameLogicDispatch.cpp) which has to compile for both
 **	games. Declaring the same API here, rather than guarding those shared files, keeps Core/ free of
-**	per-game #ifs and leaves an obvious place for the real backport to be written.
+**	per-game #ifs.
 **
-**	⭐ The declarations below are deliberately identical to Zero Hour's copy, so backporting means
-**	filling in UnitStance.cpp and wiring the gates into the AI — not reshaping any call site. Read
+**	⭐ The declarations below are deliberately identical to Zero Hour's copy. Read
 **	GeneralsMD/Code/GameEngine/Include/GameLogic/UnitStance.h for what each rung and gate MEANS; the
 **	model is documented there and is not repeated here, so the two cannot drift apart.
 **
-**	What a real backport needs beyond this file, measured 2026-08-13:
-**	  * UnitStance.cpp filled in (Zero Hour's is 369 lines; its only dependency on the ZH-only
-**	    AISmartBehavior.h is behaviourChangesApply(), a three-line shell-game check)
-**	  * a stance byte on AIUpdateInterface, set from defaultStanceFor() at creation, plus an xfer
-**	    version bump — so it changes the save/replay format
-**	  * the gates wired into AIStates.cpp, AIUpdate.cpp, ActiveBody.cpp and AIGuard.cpp
-**	  * AIGroup::groupSetStance implemented (currently a no-op in AIGroup.cpp)
-**	  * badge art and its MappedImages INI shipped for Generals — Zero Hour's live in
-**	    GeneralsZH/Art/Textures/gx_stance.tga and Data/INI/MappedImages/HandCreated/, dropped in
-**	    by deploy-linux-zh.sh. Without them the badges have nothing to draw.
+**	⚠️ A gate only means something where something CONSULTS it. That is the bug class this chapter
+**	kept hitting: the permission layer ported, the machine that reads it left behind. Measured
+**	2026-08-15, base against Zero Hour: mayMoveToAttack 5 call sites vs 11, mayReturnFire 0 vs 1,
+**	maySelfPreserve 0 vs 1, orderOverridesStance 0 vs 2. Zero Hour's only mayReturnFire consumer is
+**	the retaliation path in ActiveBody, which is why AIGuardRetaliate was backported alongside this
+**	file — without it Engage is a no-op and Avoid is indistinguishable from Hold.
+**
+**	Still Zero Hour only, so the matching gates here have no consumer in base (2026-08-16):
+**	  * AISmartBehavior (smart targeting, self-preservation — maySelfPreserve's only consumer).
+**	    isEnabled() inlines the one rule it needed — never change behaviour in the menu shell game.
+**	Backported on 2026-08-16 and consulted here now: retaliation, auto-crush, the counter-battery /
+**	settle-facing guard chapter (cbMayLeavePost reads movePolicy directly) and patrol
+**	(AI_ATTACK_FOLLOW_PATH in orderOverridesStance).
 */
 #pragma once
 #ifndef _UNIT_STANCE_H_
@@ -81,6 +83,9 @@ namespace Stance
 
 	/// FALSE in base Generals: the whole layer is inert and every gate below passes.
 	Bool isEnabled();
+	/// The one rule for where ANY GeneralsX unit-AI change may act: real gameplay only — never the
+	/// menu shell game, never a scripted cinematic (input disabled / letterboxed). See the .cpp.
+	Bool behaviourChangesApply();
 
 	const char* name( UnitStance s );
 

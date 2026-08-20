@@ -2367,6 +2367,7 @@ void JetAIUpdate::aiDoCommand(const AICommandParms* parms)
 			case AICMD_GUARD_AREA:
 			case AICMD_GUARD_OBJECT:
 			case AICMD_GUARD_POSITION:
+			case AICMD_GUARD_RETALIATE:
 			case AICMD_HUNT:
 				if (isOutOfSpecialReloadAmmo(getObject()))
 				{
@@ -2407,6 +2408,7 @@ void JetAIUpdate::aiDoCommand(const AICommandParms* parms)
 		case AICMD_GUARD_OBJECT:
 		case AICMD_GUARD_AREA:
 		case AICMD_HUNT:
+		case AICMD_GUARD_RETALIATE:
 			setFlag(ALLOW_INTERRUPT_AND_RESUME_OF_CUR_STATE_FOR_RELOAD, true);
 			break;
 		default:

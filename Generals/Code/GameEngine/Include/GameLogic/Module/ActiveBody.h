@@ -120,6 +120,10 @@ protected:
 	void deleteAllParticleSystems();
 	void setCorrectDamageState();
 
+	// Retro42 backport from Zero Hour, 2026-08-15. See AIGuardRetaliate.h.
+	Bool shouldRetaliate(Object *obj);
+	Bool shouldRetaliateAgainstAggressor(Object *obj, Object *damager);
+
 private:
 
 	Real									m_currentHealth;				///< health of the object

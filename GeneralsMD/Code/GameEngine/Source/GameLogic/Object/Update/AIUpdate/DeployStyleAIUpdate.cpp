@@ -44,6 +44,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/DeployStyleAIUpdate.h"
+#include "GameLogic/UnitStance.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 
 
@@ -73,7 +74,7 @@ DeployStyleAIUpdate::~DeployStyleAIUpdate()
 Bool DeployStyleAIUpdate::isStaticSiege() const
 {
 	static const Bool s_off = (getenv("GENERALS42_NOSIEGE") != nullptr && atoi(getenv("GENERALS42_NOSIEGE")) != 0);
-	if (s_off)
+	if (s_off || !Stance::behaviourChangesApply())   // real gameplay only (never the shell map / a cinematic)
 		return FALSE;
 	const Object* self = getObject();
 	if (self == nullptr || self->isKindOf( KINDOF_AIRCRAFT ))

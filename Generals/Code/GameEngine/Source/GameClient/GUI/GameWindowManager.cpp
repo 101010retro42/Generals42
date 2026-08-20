@@ -2403,8 +2403,13 @@ GameWindow *GameWindowManager::gogoGadgetComboBox( GameWindow *parent,
 	winInstData.init();
 
 	// size of button
+	// Retro42 (same as Zero Hour): 21px was authored for 800x600; at higher resolutions the combo
+	// box grows with the layout but this button width stayed fixed, so the arrow image was squeezed
+	// into a narrow strip. Scale the width with the same x-ratio the .wnd layout scaling uses.
 	buttonWidth = 21;
 	buttonHeight = 22;
+	if( TheDisplay && TheDisplay->getWidth() > 800 )
+		buttonWidth = (Int)(21.0f * (Real)TheDisplay->getWidth() / 800.0f);
 
 	// ----------------------------------------------------------------------
 	// Create Drop Down Button

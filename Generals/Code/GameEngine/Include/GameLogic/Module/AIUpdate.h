@@ -249,9 +249,11 @@ protected:
 	virtual void privateFollowPathAppend( const Coord3D *pos, CommandSourceType cmdSource );
 	virtual void privateAttackObject( Object *victim, Int maxShotsToFire, CommandSourceType cmdSource );					///< attack given object
 	virtual void privateForceAttackObject( Object *victim, Int maxShotsToFire, CommandSourceType cmdSource );					///< attack given object
+	virtual void privateGuardRetaliate( Object *victim, const Coord3D *pos, Int maxShotsToFire, CommandSourceType cmdSource );				///< retaliate and attack attacker -- but with guard restrictions
 	virtual void privateAttackTeam( const Team *team, Int maxShotsToFire, CommandSourceType cmdSource );							///< attack the given team
 	virtual void privateAttackPosition( const Coord3D *pos, Int maxShotsToFire, CommandSourceType cmdSource );						///< attack given spot
 	virtual void privateAttackMoveToPosition( const Coord3D *pos, Int maxShotsToFire, CommandSourceType cmdSource );			///< attack move to the given location
+	virtual void privateAttackFollowPath( std::vector<Coord3D>* path, Bool loop, CommandSourceType cmdSource );			///< Retro42 patrol: attack-follow a (looping) point path
 	virtual void privateAttackFollowWaypointPath( const Waypoint *way, Int maxShotsToFire, Bool asTeam, CommandSourceType cmdSource );			///< attack move along the following waypoint path, potentially as a team
 	virtual void privateHunt( CommandSourceType cmdSource );														///< begin "seek and destroy"
 	virtual void privateRepair( Object *obj, CommandSourceType cmdSource );						///< repair the given object
@@ -331,15 +333,14 @@ public:
 	// this is used for Chinooks, so the pathfinder doesn't make 'em avoid 'em... for combat drops!
 	virtual ObjectID getBuildingToNotPathAround() const { return INVALID_ID; }
 
-	// Retro42 stances: a unit that never moves on its own (siege deployed). Zero Hour's
-	// DeployStyleAIUpdate overrides this; base Generals has no override yet, so it is always false
-	// and the stance gates behave as they do for any mobile unit.
+	// Retro42 stances: a unit that never moves on its own (siege deployed). DeployStyleAIUpdate
+	// overrides this (base: the Nuke Cannon); consumed by Stance::mayMoveToAttack.
 	virtual Bool isStaticSiege() const { return false; }
 
-	// Retro42 arrival: TRUE for a group-arrival member that has settled, which makes it immovable to
-	// its own group in the pathfinder. Group arrival is Zero Hour only for now, so nothing here ever
-	// settles and the shared pathfinder keeps its retail behaviour.
-	Bool isSettled() const { return FALSE; }
+	// Retro42: base has NO isSettled(). Zero Hour's is `m_groupArrival && isIdle()` and feeds the
+	// shared pathfinder's arrival-immovability rule (Core AIPathfind.cpp, under RTS_ZEROHOUR). Group
+	// arrival is not in base, so rather than a stub that reads as if it works, base has no symbol
+	// and the shared caller is compiled out here. Port group arrival before adding it back.
 
 	// Retro42 per-unit stances (see GameLogic/UnitStance.h). Every object carries a rung, including
 	// ones the player cannot reach; the gates in Stance:: decide what a rung MEANS, so read through
@@ -420,6 +421,9 @@ public:
 	virtual void setLocomotorGoalPositionExplicit(const Coord3D& newPos);
 	virtual void setLocomotorGoalOrientation(Real angle);
 	virtual void setLocomotorGoalNone();
+	// Retro42: lets guardSettleFacing clear ONLY a leftover facing goal (isMoving() reports TRUE for
+	// any non-NONE goal, so a stale ANGLE goal makes an idle guard read as "moving" forever).
+	Bool isLocomotorGoalAngle() const { return m_locomotorGoalType == ANGLE; }
 	virtual Bool isDoingGroundMovement() const;  ///< True if moving along ground.
 
 	Bool isValidLocomotorPosition(const Coord3D* pos) const;
@@ -512,6 +516,13 @@ public:
 	virtual Bool chooseLocomotorSet(LocomotorSetType wst);
 
 	virtual CommandSourceType getLastCommandSource() const { return m_lastCommandSource; }
+
+	// Retro42 crush heartbeat (2026-08-16): stamped every frame the crush DECISION is live
+	// (wantToSquishTarget returning true), so the crush-guard can tell "this ally is on a crush run"
+	// across the retarget gaps between kills, when its current victim is momentarily null. Not
+	// saved: a loaded game re-stamps on its next frame.
+	void noteCrushErrand() { m_lastCrushErrandFrame = TheGameLogic->getFrame(); }
+	UnsignedInt getLastCrushErrandFrame() const { return m_lastCrushErrandFrame; }
 
 	const AttackPriorityInfo *getAttackInfo() {return m_attackInfo;}
 	void setAttackInfo(const AttackPriorityInfo *info) {m_attackInfo = info;}
@@ -678,6 +689,11 @@ public:
 	void setAllowedToChase( Bool allow ) { m_allowedToChase = allow; }
 	Bool isAllowedToChase() const { return m_allowedToChase; }
 
+	// Retro42 patrol: loop flag handed from privateAttackFollowPath to AIAttackFollowPathState::onEnter
+	// (synchronous — setState enters the state in the same call). The state xfers its own copy, so this
+	// member is transient and deliberately NOT xfer'd.
+	Bool friend_getAttackFollowPathLoop() const { return m_attackFollowPathLoop; }
+
 	// only for AIStateMachine.
 	virtual void friend_notifyStateMachineChanged();
 
@@ -695,6 +711,7 @@ private:
 	UnsignedByte				m_stance;										///< Retro42 per-unit stance (UnitStance). Set from the template in onObjectCreated; xfer'd from version 4.
 	ObjectID						m_currentVictimID;					///< if not INVALID_ID, this agent's current victim.
 	Real								m_desiredSpeed;							///< the desired speed of the tank
+	UnsignedInt					m_lastCrushErrandFrame;		///< Retro42 crush heartbeat, see noteCrushErrand()
 	CommandSourceType		m_lastCommandSource;			/**< Keep track of the source of the last command we got.
 																									This is set immediately before the SetState that goes
 																									to the state machine, so onEnter in there can know where
@@ -802,6 +819,7 @@ private:
 	Bool				m_executingWaypointQueue;						///< if true, we are moving thru the waypoints
 	Bool				m_retryPath;								///< If true, we need to try the path a second time.  jba.
 	Bool				m_allowedToChase;						///< Allowed to pursue targets.
+	Bool				m_attackFollowPathLoop;			///< Retro42 patrol: transient command→state handoff (see friend_getAttackFollowPathLoop)
 	Bool				m_isInUpdate;								///< If true, we are inside our update method.
 	Bool				m_fixLocoInPostProcess;
 };

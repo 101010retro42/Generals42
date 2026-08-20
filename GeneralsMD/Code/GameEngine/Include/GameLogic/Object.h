@@ -384,6 +384,16 @@ public:
 	void markSingleUseCommandUsed() { m_singleUseCommandUsed = true; }
 	Bool hasSingleUseCommandBeenUsed() const { return m_singleUseCommandUsed; }
 
+	// Retro42 capture heartbeat (2026-08-16): while a unit is capturing this building, its
+	// SpecialAbilityUpdate stamps us every frame of the preparation. The auto-acquire scans read
+	// getRecentCapturer() through PartitionFilterRejectBeingCaptured, so guards and idle units stop
+	// levelling the building an ally is halfway through taking. Nothing clears the stamp: it goes
+	// stale on its own after CAPTURE_HEARTBEAT_GRACE frames, and it is NOT saved -- a loaded game is
+	// re-stamped on its next frame. Force-fire never goes through a filter, so it still works.
+	enum { CAPTURE_HEARTBEAT_GRACE = 60 };
+	void noteBeingCaptured( ObjectID capturer );
+	Object* getRecentCapturer() const;   ///< the stamping capturer while the stamp is fresh and it is alive, else nullptr
+
 	/// returns true iff the object can run over the other object.
 	Bool canCrushOrSquish(Object *otherObj, CrushSquishTestType testType = TEST_CRUSH_OR_SQUISH) const;
 	UnsignedByte getCrusherLevel() const;
@@ -792,6 +802,10 @@ private:
 	//////////////////////////////////////< for the non-stacking healers like ambulance and propaganda
 	ObjectID m_soleHealingBenefactorID; ///< who is the only other object that can give me this non-stacking heal benefit?
 	UnsignedInt m_soleHealingBenefactorExpirationFrame; ///< on what frame can I accept healing (thus to switch) from a new benefactor
+
+	// Retro42 capture heartbeat, see noteBeingCaptured(). Not xfer'd on purpose.
+	ObjectID			m_captureHeartbeatCapturer;
+	UnsignedInt		m_captureHeartbeatFrame;
 	///////////////////////////////////
 
 	// Entered & exited housekeeping.

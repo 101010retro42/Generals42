@@ -29,7 +29,9 @@
 
 #include "Common/Player.h"     // getPlayerType — the stance is a HUMAN player's control (see stanceOf)
 #include "Common/ThingTemplate.h"
-#include "GameLogic/AISmartBehavior.h"   // behaviourChangesApply — one rule for where we may act
+#include "GameLogic/GameLogic.h"          // isInShellGame — see behaviourChangesApply()
+#include "GameClient/Display.h"           // isLetterBoxed — a scripted cinematic
+#include "GameClient/InGameUI.h"          // getInputEnabled — a scripted intro (DISABLE_INPUT)
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/ContainModule.h"
@@ -38,13 +40,38 @@
 // ---------------------------------------------------------------------------------------------------
 // Master switch
 // ---------------------------------------------------------------------------------------------------
+// ---------------------------------------------------------------------------------------------------
+// ⚠️⚠️ ONE answer to "may a GeneralsX unit-AI change act here at all" -- stances, retaliation (base),
+// auto-crush and its crush-guard, the standoff, the guard chapter, capture-sparing, static siege,
+// and anything added later. User's rule, 2026-08-16: unit AI and stances apply to ACTUAL GAMEPLAY
+// only, never to the scripted menu background nor to a mission's scripted intro/outro.
+//   (1) not in the menu shell game -- a REAL simulated map with real units and map scripts, pure
+//       decoration; nothing in it may take its own initiative (2026-07-28: its Chinooks fled the
+//       battle they exist to fly through);
+//   (2) not inside a scripted cinematic: mission intros/outros disable player input
+//       (ScriptAction DISABLE_INPUT) and/or letterbox the camera (CAMERA_LETTERBOX_BEGIN). Both are
+//       set by script actions running IN the simulation, so every peer and every replay sees the
+//       same value -- safe to read from logic. The pause path also clears input, but the sim does
+//       not run while paused, so it cannot matter.
+// Keep every gate calling THIS rather than testing game state locally, so the rule stays one rule.
+// ---------------------------------------------------------------------------------------------------
+Bool Stance::behaviourChangesApply()
+{
+	if (TheGameLogic != NULL && TheGameLogic->isInShellGame())
+		return FALSE;
+	if (TheInGameUI != NULL && !TheInGameUI->getInputEnabled())
+		return FALSE;
+	if (TheDisplay != NULL && TheDisplay->isLetterBoxed())
+		return FALSE;
+	return TRUE;
+}
+
 Bool Stance::isEnabled()
 {
 	static const Bool s_on = !(getenv("GENERALS42_NOSTANCES") != NULL && atoi(getenv("GENERALS42_NOSTANCES")) != 0);
 	if (!s_on)
 		return FALSE;
-
-	return SmartAI::behaviourChangesApply();
+	return behaviourChangesApply();
 }
 
 // ---------------------------------------------------------------------------------------------------

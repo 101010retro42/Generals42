@@ -65,6 +65,8 @@
 #include "Common/Radar.h"
 #include "Common/RandomValue.h"
 #include "Common/Recorder.h"
+#include "Common/ActionManager.h"
+#include "Common/SpecialPower.h"
 #include "Common/StatsCollector.h"
 #include "Common/ThingFactory.h"
 #include "Common/Team.h"
@@ -4221,6 +4223,11 @@ void GameLogic::update()
 			static UnsignedInt s_firstOrderFrame = 0;
 			static Int s_stuckUnitFrames = 0;
 			static std::vector<ObjectID> s_orderedUnits;
+			// power= orders, issued two frames after the spawn (see the parse block)
+			static std::vector<Int> s_pendingPowerGroup, s_pendingPowerVictim;
+			static std::vector<AsciiString> s_pendingPowerName;
+			static std::vector<ObjectID> s_powerUnits;
+			static std::vector<Int> s_powerUnitGroup;
 			// timed re-orders (then=<frameOffset>,<x>,<y>) — replays player redirect storms
 			static std::vector<UnsignedInt> s_thenFrames;
 			static std::vector<Coord3D> s_thenGoals;
@@ -4279,6 +4286,9 @@ void GameLogic::update()
 				std::vector<Coord3D> guardGoals;
 				std::vector<Int> attackGroup;   // attack=<grp>,<victimGrp> issues groupAttackObject
 				std::vector<Int> attackVictimGroup;
+				std::vector<Int> powerGroup;    // power=<grp>,<victimGrp>,<SpecialPowerName> (Retro42 2026-08-16, capture tests)
+				std::vector<Int> powerVictimGroup;
+				std::vector<AsciiString> powerName;
 				const char* p = s_scenarioSpec;
 				while (*p)
 				{
@@ -4429,6 +4439,20 @@ void GameLogic::update()
 							tok = strtok(nullptr, ",");
 							attackGroup.push_back(grp);
 							attackVictimGroup.push_back(tok ? atoi(tok) : -1);
+						}
+						else if (strcmp(buf, "power") == 0)
+						{
+							// power=<grpIdx>,<victimGrpIdx>,<SpecialPowerName> — the group fires the named
+							// special power at the first member of the victim group (e.g. a Black Lotus
+							// capture, for the spare-the-capture-target filter). Store canDo rules apply.
+							char* tok = strtok(val, ",");
+							Int grp = tok ? atoi(tok) : -1;
+							tok = strtok(nullptr, ",");
+							Int victimGrp = tok ? atoi(tok) : -1;
+							tok = strtok(nullptr, ",");
+							powerGroup.push_back(grp);
+							powerVictimGroup.push_back(victimGrp);
+							powerName.push_back(tok ? tok : "");
 						}
 						else if (strcmp(buf, "guard") == 0)
 						{
@@ -4716,6 +4740,22 @@ void GameLogic::update()
 						(Int)o, members, attackVictimGroup[o], victim ? (Int)victim->getID() : -1);
 				}
 
+				// power= orders (Retro42 2026-08-16): same call the command bar makes.
+				// power= is DEFERRED two frames: the spawned units have not revealed the shroud yet on
+				// their spawn frame, and canDoSpecialPowerAtObject refuses a shrouded target for a
+				// human seat. Snapshot who is in which spawn group; issued in phase 1 below.
+				for (size_t o = 0; o < powerGroup.size(); ++o)
+				{
+					s_pendingPowerGroup.push_back(powerGroup[o]);
+					s_pendingPowerVictim.push_back(powerVictimGroup[o]);
+					s_pendingPowerName.push_back(powerName[o]);
+				}
+				if (!powerGroup.empty())
+				{
+					s_powerUnits = s_orderedUnits;      // still every spawned unit at this point
+					s_powerUnitGroup = spawnGroupOf;
+				}
+
 				s_orderedUnits.swap(movable);
 				if (ordered > 0)
 				{
@@ -4783,6 +4823,39 @@ void GameLogic::update()
 			}
 			else if (s_scenarioPhase == 1)
 			{
+				if (!s_pendingPowerGroup.empty() && m_frame >= s_orderFrame + 2)
+				{
+					for (size_t o = 0; o < s_pendingPowerGroup.size(); ++o)
+					{
+						Object* victim = nullptr;
+						for (size_t i = 0; i < s_powerUnits.size() && victim == nullptr; ++i)
+							if (s_powerUnitGroup[i] == s_pendingPowerVictim[o])
+								victim = findObjectByID(s_powerUnits[i]);
+						const SpecialPowerTemplate* spt = TheSpecialPowerStore->findSpecialPowerTemplate(s_pendingPowerName[o]);
+						AIGroupPtr powerAIGroup = TheAI->createGroup();
+						Int members = 0, canDo = -1;
+						for (size_t i = 0; i < s_powerUnits.size(); ++i)
+						{
+							if (s_powerUnitGroup[i] != s_pendingPowerGroup[o])
+								continue;
+							Object* obj = findObjectByID(s_powerUnits[i]);
+							if (obj == nullptr)
+								continue;
+							if (canDo < 0 && victim && spt)
+								canDo = (Int)TheActionManager->canDoSpecialPowerAtObject(obj, victim, CMD_FROM_PLAYER, spt, 0);
+							powerAIGroup->add(obj);
+							++members;
+						}
+						if (members > 0 && victim != nullptr && spt != nullptr)
+							powerAIGroup->groupDoSpecialPowerAtObject(spt->getID(), victim, 0);
+						fprintf(stderr, "[SCENARIO] f%d group POWER %d: %d members -> '%s' (id %u) at group %d victim %d canDo=%d\n",
+							m_frame, (Int)o, members, s_pendingPowerName[o].str(), spt ? spt->getID() : 0u,
+							s_pendingPowerVictim[o], victim ? (Int)victim->getID() : -1, canDo);
+					}
+					s_pendingPowerGroup.clear();
+					s_pendingPowerVictim.clear();
+					s_pendingPowerName.clear();
+				}
 				// fire pending timed re-orders (redirect-storm replay)
 				while (s_thenNext < s_thenGoals.size()
 				       && m_frame - s_firstOrderFrame >= s_thenFrames[s_thenNext])
@@ -4950,7 +5023,8 @@ void GameLogic::update()
 				// Never end while timed re-orders are still pending (a hairpin's intermediate stop
 				// inside the arrival radius would otherwise end the run before the return leg).
 				Bool thenPending = s_thenNext < s_thenGoals.size();
-				if ((!thenPending && (allArrived || allIdle || stalled)) || alive == 0)
+				// nor while a deferred power= is still pending (it fires two frames in)
+				if (s_pendingPowerGroup.empty() && ((!thenPending && (allArrived || allIdle || stalled)) || alive == 0))
 				{
 					if (allIdle && !allArrived)
 						fprintf(stderr, "[SCENARIO-QUIESCENT] f%d all units settled; settleRadius=%.0f\n",

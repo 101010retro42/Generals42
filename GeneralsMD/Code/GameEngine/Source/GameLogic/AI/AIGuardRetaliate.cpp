@@ -248,6 +248,7 @@ Bool AIGuardRetaliateMachine::lookForInnerTarget()
 	PartitionFilterPossibleToEnter			f6(owner, CMD_FROM_AI);
 	PartitionFilterPossibleToHijack			f7(owner, CMD_FROM_AI);
 	PartitionFilterRejectBuildings			f8( owner );
+	PartitionFilterRejectBeingCaptured	fCapture( owner );   // Retro42: spare the building an ally is capturing
 
 	PartitionFilter *filters[16];
 	Int count = 0;
@@ -276,6 +277,7 @@ Bool AIGuardRetaliateMachine::lookForInnerTarget()
 		filters[count++] = &f8; //Different than guard... we won't allow acquiring of structures (unless base defenses)
 	}
 
+	filters[count++] = &fCapture;
 	filters[count++] = &filterMapStatus;
 
 	Real visionRange = AIGuardRetaliateMachine::getStdGuardRange(owner);

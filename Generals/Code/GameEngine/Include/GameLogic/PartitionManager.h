@@ -940,6 +940,59 @@ protected:
 
 //=====================================
 /**
+ * Retro42 (2026-08-16): reject a structure that an ALLY of mine is in the middle of capturing
+ * (Object::getRecentCapturer). Auto-acquire only -- idle scans, guard scans, retaliation scans.
+ * A direct attack order never passes through a filter, so force-fire still levels it.
+ * GENERALS42_SPARE_CAPTURE=0 turns the filter off (single player / replay only, like every other
+ * env override that touches the simulation).
+ */
+/**
+ * Retro42 (2026-08-16, base port of Zero Hour's SmartAI splash self-harm veto): for a unit whose
+ * current weapon has a real blast (primary radius >= 15: Nuke Cannon, Inferno, Tomahawk...), reject
+ * auto-acquire candidates whose blast would land on our own structures or units. Inactive for
+ * small-arms (isActive() false -> do not add it). The same test guards the fire state, so a target
+ * that became unsafe after acquisition is not shot either. GENERALS42_SELFHARM=0 turns it off,
+ * GENERALS42_SELFHARM_UNITS=<n> raises the unit count that vetoes (default 1: one neighbour in the
+ * blast is enough -- ZH play-test 2026-07-28, Inferno Cannons shelling next to each other).
+ */
+class PartitionFilterSplashSelfHarm : public PartitionFilter
+{
+public:
+	PartitionFilterSplashSelfHarm( Object* self );
+	Bool isActive() const { return m_radius > 0.0f; }
+	/// Would a blast of `splashRadius` at `pos` hit an allied structure, or `unitThreshold`+ allied units?
+	static Bool wouldSplashHitFriendlies( const Object* self, const Coord3D* pos, Real splashRadius, Int unitThreshold );
+	/// The fire-time twin: would `self` firing its current weapon at `victim` splash its own side?
+	static Bool wouldFireSelfHarm( Object* self, const Object* victim );
+protected:
+	virtual Bool allow( Object* candidate ) override;
+#if defined(RTS_DEBUG)
+	virtual const char* debugGetName() override { return "PartitionFilterSplashSelfHarm"; }
+#endif
+private:
+	Object* m_self;
+	Real    m_radius;         // splash radius; 0 => inactive
+	Int     m_unitThreshold;
+};
+
+class PartitionFilterRejectBeingCaptured : public PartitionFilter
+{
+private:
+	const Object *m_self;
+public:
+	PartitionFilterRejectBeingCaptured(const Object *o) : m_self(o) {}
+	/// The one policy: is `other` a structure an ally of `self` is capturing right now? Used by
+	/// this filter (acquisition) and by AIAttackState (dropping a target already being shot).
+	static Bool mustSpare( const Object *self, const Object *other );
+protected:
+	virtual Bool allow( Object *other ) override;
+#if defined(RTS_DEBUG)
+	virtual const char* debugGetName() override { return "PartitionFilterRejectBeingCaptured"; }
+#endif
+};
+
+//=====================================
+/**
  * Accept/Reject Insignificant buildings
  * Note: This will allow things that
  */

@@ -504,6 +504,8 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 
 	m_soleHealingBenefactorID = INVALID_ID; ///< who is the only other object that can give me this non-stacking heal benefit?
 	m_soleHealingBenefactorExpirationFrame = 0; ///< on what frame can I accept healing (thus to switch) from a new benefactor
+	m_captureHeartbeatCapturer = INVALID_ID;
+	m_captureHeartbeatFrame = 0;
 
 	// TheSuperHackers @bugfix Mauller/xezon 02/08/2025 sendObjectCreated needs calling before CreateModule's are initialized to prevent drawable related crashes
 	// This predominantly occurs with the veterancy create module when the chemical suits upgrade is unlocked as it tries to set the terrain decal.
@@ -1640,6 +1642,26 @@ ObjectID Object::getLastVictimID() const
 //=============================================================================
 // Object::getRelationship
 //=============================================================================
+// Retro42 capture heartbeat -- see Object.h.
+void Object::noteBeingCaptured( ObjectID capturer )
+{
+	m_captureHeartbeatCapturer = capturer;
+	m_captureHeartbeatFrame = TheGameLogic->getFrame();
+}
+
+Object* Object::getRecentCapturer() const
+{
+	if (m_captureHeartbeatFrame == 0 || m_captureHeartbeatCapturer == INVALID_ID)
+		return nullptr;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (now < m_captureHeartbeatFrame || now - m_captureHeartbeatFrame > CAPTURE_HEARTBEAT_GRACE)
+		return nullptr;
+	Object* capturer = TheGameLogic->findObjectByID( m_captureHeartbeatCapturer );
+	if (capturer == nullptr || capturer->isEffectivelyDead())
+		return nullptr;
+	return capturer;
+}
+
 Relationship Object::getRelationship(const Object *that) const
 {
 	const Team *myTeam = getTeam();

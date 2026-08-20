@@ -3245,6 +3245,12 @@ void W3DRoadBuffer::drawRoads(CameraClass * camera, TextureClass *cloudTexture, 
  	//Find number of passes required to render current shader
 	devicePasses=W3DShaderManager::getShaderPasses(st);
 
+	// Retro42 Vulkan (2026-08-16, same clamp as Zero Hour): RoadShader2Stage renders base + cloud +
+	// lightmap in a SINGLE pass (forced stages 1/2, see RoadShader2Stage::set), but the shared pass
+	// table still says 2 for ROAD_BASE_NOISE12, so without this base drew every road twice through
+	// the alpha shader — identical centre, double-blended soft edges. Clamp to one pass.
+	devicePasses = 1;
+
 	W3DShaderManager::setTexture(1,cloudTexture);	//cloud
 	W3DShaderManager::setTexture(2,noiseTexture);	//noise/lightmap
 

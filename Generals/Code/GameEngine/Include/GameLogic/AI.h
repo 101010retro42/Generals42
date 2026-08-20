@@ -224,6 +224,10 @@ public:
 	Real  m_aiDozerBoredRadiusModifier;  // Modifies ai dozers scan range so the move out farther than human ones.
 	Bool	m_aiCrushesInfantry; // If true, AI vehicles will attempt to crush infantry.
 
+	// Retaliate params. [8/25/2003] -- Retro42 backport from Zero Hour, see AIGuardRetaliate.h
+	Real	m_maxRetaliateDistance; // If attacker is > this distance, don't retaliate. [8/25/2003]
+	Real	m_retaliateFriendsRadius; // If we have friends within this radius, get them to help retaliate. [8/25/2003]
+
 	AISideInfo *m_sideInfo;
 
 	AISideBuildList *m_sideBuildLists;
@@ -400,6 +404,8 @@ enum AICommandType CPP_11(: Int)	// Stored in save file, do not reorder/renumber
 	AICMD_FOLLOW_PATH_APPEND,
 	AICMD_MOVE_TO_POSITION_EVEN_IF_SLEEPING,	// same as AICMD_MOVE_TO_POSITION, but even ATTITUDE_SLEEP units respond.
 	AICMD_GUARD_TUNNEL_NETWORK,
+	AICMD_GUARD_RETALIATE,		///< Retro42 backport from Zero Hour. Appended at END — the enum is stored in save files.
+	AICMD_ATTACK_FOLLOW_PATH,		///< Retro42 patrol (backported 2026-08-16): attack-follow a (looping) point path. Appended at END — the enum is stored in save files.
 };
 
 struct AICommandParms
@@ -575,6 +581,24 @@ public:
 		AICommandParms parms(AICMD_FORCE_ATTACK_OBJECT, cmdSource);
 		parms.m_obj = victim;
 		parms.m_intValue = maxShotsToFire;
+		aiDoCommand(&parms);
+	}
+
+	void aiGuardRetaliate( Object *victim, const Coord3D *pos, Int maxShotsToFire, CommandSourceType cmdSource )
+	{
+		AICommandParms parms(AICMD_GUARD_RETALIATE, cmdSource);
+		parms.m_obj = victim;
+		parms.m_pos = *pos;
+		parms.m_intValue = maxShotsToFire;
+		aiDoCommand(&parms);
+	}
+
+	// Retro42 patrol: attack-follow the clicked point path, looping when loop is TRUE.
+	void aiAttackFollowPath( std::vector<Coord3D>* path, Bool loop, CommandSourceType cmdSource )
+	{
+		AICommandParms parms(AICMD_ATTACK_FOLLOW_PATH, cmdSource);
+		stl::move_or_swap(parms.m_coords, *path);
+		parms.m_intValue = loop ? 1 : 0;
 		aiDoCommand(&parms);
 	}
 
@@ -887,11 +911,8 @@ public:
 	void groupAttackTeam( const Team *team, Int maxShotsToFire, CommandSourceType cmdSource );							///< attack the given team
 	void groupAttackPosition( const Coord3D *pos, Int maxShotsToFire, CommandSourceType cmdSource );						///< attack given spot
 	void groupAttackMoveToPosition( const Coord3D *pos, Int maxShotsToFire, CommandSourceType cmdSource );	///< Attack move to the location
-	// Retro42: patrol (attack-follow a clicked point path) and per-unit stances are Zero Hour only
-	// for now. The client-side commands are shared code, so these accept the order and drop it —
-	// base Generals behaves exactly as retail until the features are backported.
-	void groupAttackFollowPath( const std::vector<Coord3D>* path, Bool loop, CommandSourceType cmdSource );	///< Retro42 patrol: not implemented in Generals
-	void groupSetStance( Int stance, CommandSourceType cmdSource );	///< Retro42 stances: not implemented in Generals
+	void groupAttackFollowPath( const std::vector<Coord3D>* path, Bool loop, CommandSourceType cmdSource );	///< Retro42 patrol: attack-follow a clicked point path (backported 2026-08-16)
+	void groupSetStance( Int stance, CommandSourceType cmdSource );	///< Retro42 stances: set the group's rung, or cycle it when stance < 0
 	void groupHunt( CommandSourceType cmdSource );														///< begin "seek and destroy"
 	void groupRepair( Object *obj, CommandSourceType cmdSource );						///< repair the given object
 	void groupResumeConstruction( Object *obj, CommandSourceType cmdSource );	///< resume construction on the object

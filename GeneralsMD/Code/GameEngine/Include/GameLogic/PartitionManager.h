@@ -977,6 +977,30 @@ protected:
 
 //=====================================
 /**
+ * Retro42 (2026-08-16): reject a structure that an ALLY of mine is in the middle of capturing
+ * (Object::getRecentCapturer). Auto-acquire only -- idle scans, guard scans, retaliation scans.
+ * A direct attack order never passes through a filter, so force-fire still levels it.
+ * GENERALS42_SPARE_CAPTURE=0 turns the filter off (single player / replay only, like every other
+ * env override that touches the simulation).
+ */
+class PartitionFilterRejectBeingCaptured : public PartitionFilter
+{
+private:
+	const Object *m_self;
+public:
+	PartitionFilterRejectBeingCaptured(const Object *o) : m_self(o) {}
+	/// The one policy: is `other` a structure an ally of `self` is capturing right now? Used by
+	/// this filter (acquisition) and by AIAttackState (dropping a target already being shot).
+	static Bool mustSpare( const Object *self, const Object *other );
+protected:
+	virtual Bool allow( Object *other ) override;
+#if defined(RTS_DEBUG)
+	virtual const char* debugGetName() override { return "PartitionFilterRejectBeingCaptured"; }
+#endif
+};
+
+//=====================================
+/**
  * Accept/Reject Insignificant buildings
  * Note: This will allow things that
  */

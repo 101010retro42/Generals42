@@ -1205,13 +1205,6 @@ void GlobalData::parseGameDataDefinition( INI* ini )
 	TheWritableGlobalData->m_userDataDir = BuildUserDataPathFromIni();
 	CreateDirectory(TheWritableGlobalData->m_userDataDir.str(), nullptr);
 
-	// Retro42: keep the shipped clamps around — the shell-map menu is framed with the stock
-	// values regardless of the player's camera preferences (see W3DView). Base Generals has no
-	// camera options page, so nothing moves m_max/minCameraHeight away from these afterwards;
-	// capturing here still keeps the pair honest if one is ever added.
-	TheWritableGlobalData->m_stockMaxCameraHeight = TheWritableGlobalData->m_maxCameraHeight;
-	TheWritableGlobalData->m_stockMinCameraHeight = TheWritableGlobalData->m_minCameraHeight;
-
 	// override INI values with user preferences
 	OptionPreferences optionPref;
 	TheWritableGlobalData->m_useAlternateMouse = optionPref.getAlternateMouseModeEnabled();

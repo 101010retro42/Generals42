@@ -10344,12 +10344,16 @@ if (g_UT_startTiming) return false;
 					continue;
 				}
 
+#if RTS_ZEROHOUR
 				// Retro42 arrival: a SETTLED group-arrival unit is immovable to its group — don't
 				// shove it aside for a late arrival. This is the fix for the destination scrum:
 				// late arrivals pack against the settled blob instead of endlessly reshuffling it.
+				// Zero Hour only: base Generals has no group arrival and no isSettled(), on purpose
+				// (a stub here would read as if the fix applied there — it never did).
 				if (otherObj->getAI()->isSettled()) {
 					continue;
 				}
+#endif
 
 #if !(RTS_GENERALS && RETAIL_COMPATIBLE_PATHFINDING)
 				if (otherObj->getAI()->isAttacking()) {

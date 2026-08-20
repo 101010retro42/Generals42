@@ -515,6 +515,12 @@ void GameClient::update()
 
 			TheShell->showShellMap(TRUE);
 			TheShell->showShell();
+			// ⚠️ Retro42 2026-08-16: Zero Hour hides the main menu here until the shell-map load
+			// completes (its grid chrome flashes otherwise) and relies on startNewGame's GAME_SHELL
+			// branch to unhide it AFTER the load. Ported to base and REVERTED the same evening: base's
+			// shell-map load runs before this point, so the unhide had already happened and the hide
+			// left the main menu invisible (play-test: "menu doesn't appear"). Do not re-add without
+			// moving the unhide.
 			// Retro42 @bugfix 14/08/2026 upstream's Intro class only READS m_playIntro; the retail
 			// block that wrote it FALSE was deleted. The intro-sequence draw skip in W3DDisplay
 			// (shared with Zero Hour) keys on it, so clear it here or the game never starts: the

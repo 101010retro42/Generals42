@@ -41,10 +41,14 @@
 
 #include "Common/PerfTimer.h"
 #include "Common/Team.h"
+#include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/AIGuard.h"
+#include "GameLogic/UnitStance.h"        // counter-battery: the rung decides whether I may leave my post
+#include "GameLogic/Weapon.h"            // isTooClose — the static-siege minimum-range floor
+#include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CollideModule.h"
@@ -55,6 +59,191 @@
 const Real CLOSE_ENOUGH = (25.0f);
 
 
+// Retro42 (2026-08-16, backported from Zero Hour): the guard chapter -- counter-battery, settle-facing
+// and the static-siege guard scan. Every behaviour change here answers to the ONE rule in
+// Stance::behaviourChangesApply(): real gameplay only, never the menu shell game, never a scripted
+// cinematic.
+static Bool guardChangesApply()
+{
+	return Stance::behaviourChangesApply();
+}
+
+// Retro42 counter-battery instrumentation (GENERALS42_CBLOG=1). Off by default and free when unset.
+// The whole chapter turns on one question -- how many times does a guard get told who shelled it and
+// then throw the event away? -- so both halves of that path are traced: the aggressor condition that
+// raises the event, and the exit radius in AIGuardAttackAggressorState that decides its fate.
+static Bool cbLogEnabled()
+{
+	static const Bool s_on = (getenv("GENERALS42_CBLOG") != nullptr && atoi(getenv("GENERALS42_CBLOG")) != 0);
+	return s_on;
+}
+
+static Real cbDist2D( const Coord3D* a, const Coord3D* b )
+{
+	const Real dx = a->x - b->x, dy = a->y - b->y;
+	return sqrtf( dx*dx + dy*dy );
+}
+
+//--------------------------------------------------------------------------------------
+// Retro42 COUNTER-BATTERY. GENERALS42_NOCOUNTERBATTERY=1 restores retail exactly.
+//
+// THE DEFECT. Retail already tells a guard who shot it -- hasAttackedMeAndICanReturnFire below is
+// reached from AI_GUARD_RETURN and AI_GUARD_IDLE, with no radius test and no fog test -- and then
+// throws the event away one function later: AIGuardAttackAggressorState::onEnter sets
+// ATTACK_ExitIfOutsideRadius against the guard radius, and AIAttackState::onEnter checks that
+// BEFORE firing a shot, so the guard neither shoots nor even asks for a path. It simply dies.
+//
+// That matters because a guard radius is derived from VISION (vision x GuardInnerModifier: 1.1 for
+// an AI owner, 1.8 for the player's), and long-range units were never given sight to match their
+// reach. Measured in Zero Hour with a scripted guard-response benchmark: three guarding Tomahawks
+// shelled from 265wu never fired once and killed nothing, while the identical three shelled from
+// 160wu wiped out all three attackers. Same units, same weapon, same reach -- only which side of
+// the guard radius the shooter stood on. Base Generals has the same code and the same units.
+//
+// THE RULE (user's design, 2026-07-30):
+//   * a guard may answer anything it can reach, not merely anything inside its guard radius;
+//   * ENGAGE may leave the post to close the distance, then gives up on retail's own timer and
+//     walks back (GuardChaseUnitsDuration + the existing AI_GUARD_RETURN state);
+//   * HOLD stands its ground: it answers only what it can already hit from where it is, and never
+//     takes a step;
+//   * the event also fires when an ALLY inside my guard area is shot, not only when I am.
+//
+// ⚠️ The stance decides ONE thing here -- whether the unit may leave its post. Firing back is part
+// of the Defend order, which overrides the stance outright (Stance::orderOverridesStance covers
+// AI_GUARD). Leaving the post to chase is not something the Defend order asked for, and choosing
+// that is exactly the initiative a stance governs.
+//
+// ⚠️ AI-owned units read as ENGAGE (Stance::stanceOf), so AI guard teams chase. That is the user's
+// explicit call and the largest behaviour change here.
+//
+// ⚠️⚠️ The Nuke Cannon is protected by construction, not by a special case: a static-siege unit's
+// guard radius IS its weapon range (getAdjustedVisionRangeForObject early-returns
+// getLargestWeaponRange for isStaticSiege), so anything it can shoot is already inside its radius
+// and the widening never engages for it. cbMayLeavePost also refuses it outright.
+//--------------------------------------------------------------------------------------
+static Bool counterBatteryEnabled()
+{
+	static const Bool s_off = (getenv("GENERALS42_NOCOUNTERBATTERY") != nullptr
+														 && atoi(getenv("GENERALS42_NOCOUNTERBATTERY")) != 0);
+	return !s_off && guardChangesApply();
+}
+
+/// May this unit leave its post to close on an attacker? Engage only -- and never an emplacement.
+static Bool cbMayLeavePost( const Object* obj )
+{
+	if (obj == nullptr)
+		return FALSE;
+
+	const AIUpdateInterface* ai = obj->getAIUpdateInterface();
+	// A static siege emplacement never advances on its own initiative, whatever rung it is on
+	// (user's call, 2026-07-28; the same carve-out Stance::mayMoveToAttack makes). An immobile
+	// object obviously cannot either -- base defenses answer from where they are bolted down.
+	if (ai == nullptr || ai->isStaticSiege() || obj->isKindOf(KINDOF_IMMOBILE))
+		return FALSE;
+
+	// Deliberately NOT Stance::mayMoveToAttack: that gate answers TRUE for anything under an order,
+	// and Defend IS an order, so it would hand every rung a free chase. Read the rung directly.
+	return Stance::movePolicy( Stance::stanceOf(obj) ) >= MOVE_FREE;
+}
+
+/// Is an ALLY inside my guard area being shot by something I could answer? Returns the shooter.
+/// Throttled to the engine's own guard scan cadence (GuardEnemyScanRate, 0.5s), because the
+/// condition that calls this is evaluated every frame -- including while the idle state sleeps.
+static ObjectID cbFindAreaAggressor( Object* obj, AIGuardMachine* machine )
+{
+	static const Bool s_noAlly = (getenv("GENERALS42_NOCBALLY") != nullptr
+																&& atoi(getenv("GENERALS42_NOCBALLY")) != 0);
+	static const UnsignedInt CB_RECENT_FRAMES = 60;   // 2s: "it is being shelled NOW"
+
+	if (s_noAlly || !counterBatteryEnabled() || obj == nullptr || machine == nullptr)
+		return INVALID_ID;
+
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (now < machine->getNextAreaScanFrame())
+		return INVALID_ID;
+	machine->setNextAreaScanFrame( now + TheAI->getAiData()->m_guardEnemyScanRate );
+
+	// my area: the same centre and radius the inner scan uses, so "my area" means one thing
+	Object* guardee = machine->findTargetToGuardByID();
+	Coord3D center = guardee ? *guardee->getPosition() : *machine->getPositionToGuard();
+	Real areaRadius = AIGuardMachine::getStdGuardRange( obj );
+	const PolygonTrigger* area = machine->getAreaToGuard();
+	if (area != nullptr)
+	{
+		areaRadius = area->getRadius();
+		area->getCenterPoint( &center );
+	}
+	if (areaRadius <= 0.0f)
+		return INVALID_ID;
+
+	// A unit that will not leave its post has no use for an attacker it cannot already hit -- it
+	// would transition, fail the range test and drop straight back, once per scan forever.
+	const Bool mayLeave = cbMayLeavePost( obj );
+
+	PartitionFilterRelationship  fAllies( obj, PartitionFilterRelationship::ALLOW_ALLIES );
+	PartitionFilterSameMapStatus fMapStatus( obj );
+	PartitionFilter* filters[] = { &fAllies, &fMapStatus, nullptr };
+
+	ObjectIterator* iter = ThePartitionManager->iterateObjectsInRange(
+		&center, areaRadius, FROM_CENTER_2D, filters, ITER_FASTEST );
+	MemoryPoolObjectHolder hold( iter );
+
+	// ⚠️ ITER_FASTEST is unordered, so "the first ally I trip over" would make the pick depend on
+	// partition iteration order -- exactly the kind of thing that turns into a replay divergence
+	// nobody can reproduce. Iterate the lot and choose on stated criteria instead: the FRESHEST
+	// damage (answer what is happening now), tie-broken by lowest ObjectID.
+	Object*     best        = nullptr;
+	Object*     bestAlly    = nullptr;
+	UnsignedInt bestStamp   = 0;
+
+	for (Object* ally = iter->first(); ally != nullptr; ally = iter->next())
+	{
+		if (ally == obj || ally->isEffectivelyDead())
+			continue;                                    // my own damage is the caller's business
+
+		const BodyModuleInterface* ab = ally->getBodyModule();
+		if (ab == nullptr)
+			continue;
+		const UnsignedInt stamp = ab->getLastDamageTimestamp();
+		if (stamp + CB_RECENT_FRAMES < now)
+			continue;
+		if (best != nullptr && (stamp < bestStamp || (stamp == bestStamp && ally->getID() > bestAlly->getID())))
+			continue;                                    // already have a fresher (or equal-and-lower-ID) one
+
+		const DamageInfo* di = ab->getLastDamageInfo();
+		if (di == nullptr || di->in.m_damageType == DAMAGE_HEALING)
+			continue;                                    // a medic is not an aggressor
+
+		Object* shooter = TheGameLogic->findObjectByID( di->in.m_sourceID );
+		if (shooter == nullptr || shooter->isEffectivelyDead())
+			continue;
+		if (obj->getRelationship( shooter ) != ENEMIES)
+			continue;
+
+		const CanAttackResult can = obj->getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, shooter, CMD_FROM_AI );
+		const Bool ok = mayLeave ? (can == ATTACKRESULT_POSSIBLE || can == ATTACKRESULT_POSSIBLE_AFTER_MOVING)
+														 : (can == ATTACKRESULT_POSSIBLE);
+		if (!ok)
+			continue;
+
+		best      = shooter;
+		bestAlly  = ally;
+		bestStamp = stamp;
+	}
+
+	if (best == nullptr)
+		return INVALID_ID;
+
+	if (cbLogEnabled())
+		fprintf(stderr, "[CB] f%d AREA id=%d %s answers for ally id=%d %s, shooter id=%d %s at %.0fwu\n",
+			(Int)now, (Int)obj->getID(), obj->getTemplate()->getName().str(),
+			(Int)bestAlly->getID(), bestAlly->getTemplate()->getName().str(),
+			(Int)best->getID(), best->getTemplate()->getName().str(),
+			cbDist2D( obj->getPosition(), best->getPosition() ));
+
+	return best->getID();
+}
+
 static Bool hasAttackedMeAndICanReturnFire( State *thisState, void* /*userData*/ )
 {
 	Object *obj = thisState->getMachineOwner();
@@ -64,13 +253,34 @@ static Bool hasAttackedMeAndICanReturnFire( State *thisState, void* /*userData*/
 		return FALSE;
 	}
 
-	if (bmi->getClearableLastAttacker() == INVALID_ID) {
+	AIGuardMachine* guardMachine = (AIGuardMachine*)thisState->getMachine();
+
+	// Retro42: my own damage first (retail's rule, unchanged), then -- only if nothing hit ME --
+	// an ally being shelled inside my area. Fold, so the whole validation chain below runs once for
+	// either source and the state that follows attacks exactly what was validated here.
+	ObjectID aggressorID = bmi->getClearableLastAttacker();
+	if (aggressorID != INVALID_ID)
+		bmi->clearLastAttacker();
+	else
+		aggressorID = cbFindAreaAggressor( obj, guardMachine );
+
+	if (aggressorID == INVALID_ID) {
 		return FALSE;
 	}
 
+	if (cbLogEnabled())
+	{
+		const Object* aggr = TheGameLogic->findObjectByID( aggressorID );
+		if (aggr != nullptr)
+			fprintf(stderr, "[CB] f%d AGGRESSOR id=%d %s hit by id=%d %s at %.0fwu (myRange=%.0f guardR=%.0f)\n",
+				(Int)TheGameLogic->getFrame(), (Int)obj->getID(), obj->getTemplate()->getName().str(),
+				(Int)aggr->getID(), aggr->getTemplate()->getName().str(),
+				cbDist2D( obj->getPosition(), aggr->getPosition() ),
+				obj->getLargestWeaponRange(), AIGuardMachine::getStdGuardRange( obj ));
+	}
+
 	// K. It appears we have a valid aggressor. Find it, and determine if we can attack it, etc.
-	Object *target = TheGameLogic->findObjectByID(bmi->getClearableLastAttacker());
-	bmi->clearLastAttacker();
+	Object *target = TheGameLogic->findObjectByID(aggressorID);
 
 	// We use the clearable last attacker because we should continue attacking the guy. But if he
 	// stops attacking us, then we want our timer to kick us off of him and make us go attack
@@ -78,16 +288,25 @@ static Bool hasAttackedMeAndICanReturnFire( State *thisState, void* /*userData*/
 
 
 	if (!target) {
+		if (cbLogEnabled())
+			fprintf(stderr, "[CB] f%d DROP id=%d reason=aggressor-gone\n",
+				(Int)TheGameLogic->getFrame(), (Int)obj->getID());
 		return FALSE;
 	}
 
 	if (obj->getRelationship(target) != ENEMIES) {
+		if (cbLogEnabled())
+			fprintf(stderr, "[CB] f%d DROP id=%d reason=not-enemy\n",
+				(Int)TheGameLogic->getFrame(), (Int)obj->getID());
 		return FALSE;
 	}
 
 	// This is a quick test on the target. It will be duplicated in getAbleToAttackSpecificObject,
 	// but the payoff is worth the duplication.
 	if (target->isEffectivelyDead()) {
+		if (cbLogEnabled())
+			fprintf(stderr, "[CB] f%d DROP id=%d reason=aggressor-dead\n",
+				(Int)TheGameLogic->getFrame(), (Int)obj->getID());
 		return FALSE;
 	}
 
@@ -95,14 +314,27 @@ static Bool hasAttackedMeAndICanReturnFire( State *thisState, void* /*userData*/
 	// out some way to call it less often.
 
 	if (!obj->isAbleToAttack()) {
+		if (cbLogEnabled())
+			fprintf(stderr, "[CB] f%d DROP id=%d reason=cannot-attack-at-all\n",
+				(Int)TheGameLogic->getFrame(), (Int)obj->getID());
 		return FALSE;
 	}
 
 	CanAttackResult result = obj->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, target, CMD_FROM_AI);
 	if( result == ATTACKRESULT_POSSIBLE || result == ATTACKRESULT_POSSIBLE_AFTER_MOVING )
 	{
+		// Retro42: hand the aggressor STATE the object this condition just validated. For my own
+		// damage that is the same ObjectID it would have re-derived (getClearableLastAttacker and
+		// getLastDamageInfo().m_sourceID are literally the same field), so nothing changes there --
+		// it matters only for the ally case, where my own last-damage names something else entirely.
+		if (guardMachine != nullptr)
+			guardMachine->setPendingAggressorID( target->getID() );
 		return TRUE;
 	}
+	if (cbLogEnabled())
+		fprintf(stderr, "[CB] f%d CANTATTACK id=%d %s cannot answer id=%d (result=%d)\n",
+			(Int)TheGameLogic->getFrame(), (Int)obj->getID(), obj->getTemplate()->getName().str(),
+			(Int)target->getID(), (Int)result);
 	return FALSE;
 }
 
@@ -155,6 +387,76 @@ Bool ExitConditions::shouldExit(const StateMachine* machine) const
 }
 
 
+//--------------------------------------------------------------------------------------
+// Retro42 static siege: reject anything inside our MINIMUM attack range. A Nuke Cannon cannot
+// shoot what is within 200wu of it, but nothing in the guard scan knew that -- so it would acquire
+// a target it could never fire on, deploy for it, fail, pack up and try again. That oscillation is
+// the "folds between every shot" from the Zero Hour play-test. A planted emplacement simply ignores
+// anything that has got under its guns; it has no answer to it and pretending otherwise is what
+// looked mad.
+//--------------------------------------------------------------------------------------
+class PartitionFilterOutsideMinimumRange : public PartitionFilter
+{
+public:
+	PartitionFilterOutsideMinimumRange( const Object* self ) : m_self(self) {}
+	virtual Bool allow( Object* candidate ) override
+	{
+		if (m_self == nullptr || candidate == nullptr)
+			return TRUE;
+		const Weapon* w = m_self->getCurrentWeapon();
+		if (w == nullptr)
+			return TRUE;
+		return !w->isTooClose( m_self, candidate );
+	}
+#if defined(RTS_DEBUG)
+	virtual const char* debugGetName() override { return "PartitionFilterOutsideMinimumRange"; }
+#endif
+private:
+	const Object* m_self;
+};
+
+//--------------------------------------------------------------------------------------
+// Retro42 settle-facing (GENERALS42_NOGUARDFACE=1 restores retail): after a fight and the drive
+// back to post, a guarding unit used to keep whatever heading the return left it with — often
+// rear-on to the direction enemies come from. Turn back toward where the last engaged enemy
+// stood at fight start. Turn-in-place units only (same gate as AIFaceState).
+//--------------------------------------------------------------------------------------
+static Bool guardFaceEnabled()
+{
+	static const Bool s_off = (getenv("GENERALS42_NOGUARDFACE") != nullptr && atoi(getenv("GENERALS42_NOGUARDFACE")) != 0);
+	return !s_off && guardChangesApply();
+}
+
+static void guardSettleFacing( Object* owner, AIGuardMachine* machine )
+{
+	if (!guardFaceEnabled())
+		return;
+	const Coord3D* threat = machine->getLastEnemyPos();
+	if (threat == nullptr)
+		return;
+	AIUpdateInterface* ai = owner->getAIUpdateInterface();
+	Locomotor* loco = ai ? ai->getCurLocomotor() : nullptr;
+	if (loco == nullptr || loco->getMinSpeed() != 0.0f)
+		return;
+	Real relAngle = ThePartitionManager->getRelativeAngle2D( owner, threat );
+	if (fabs(relAngle) < 0.035f)	// aligned (~2 degrees, AIFaceState's threshold)
+	{
+		// Retro42 @bugfix: the turn is done — release the ANGLE goal we set below on an earlier
+		// tick. Nothing else clears it in guard idle (the aim state's onExit does the equivalent
+		// with setLocomotorGoalNone), so it stayed set forever and isMoving() reported TRUE for a
+		// unit standing at its post: walk-in-place animation, and everything keyed off isMoving()
+		// (pathfinding around the unit, guard cadence) treated it as in motion.
+		if (ai->isLocomotorGoalAngle())
+			ai->setLocomotorGoalNone();
+		return;
+	}
+	static const Bool s_log = (getenv("GENERALS42_AILOG") != nullptr);
+	if (s_log)
+		fprintf(stderr, "[AILOG] guardface f%d id=%d turn %.2frad toward (%.0f,%.0f)\n",
+			TheGameLogic->getFrame(), (Int)owner->getID(), relAngle, threat->x, threat->y);
+	ai->setLocomotorGoalOrientation( owner->getOrientation() + relAngle );
+}
+
 //-- AIGuardMachine -------------------------------------------------------------------------------
 //--------------------------------------------------------------------------------------
 AIGuardMachine::AIGuardMachine( Object *owner ) :
@@ -162,9 +464,13 @@ AIGuardMachine::AIGuardMachine( Object *owner ) :
 	m_targetToGuard(INVALID_ID),
 	m_areaToGuard(nullptr),
 	m_nemesisToAttack(INVALID_ID),
-	m_guardMode(GUARDMODE_NORMAL)
+	m_guardMode(GUARDMODE_NORMAL),
+	m_hasLastEnemyPos(FALSE),
+	m_pendingAggressorID(INVALID_ID),
+	m_nextAreaScanFrame(0)
 {
 	m_positionToGuard.zero();
+	m_lastEnemyPos.zero();
 
 	static const StateConditionInfo attackAggressors[] =
 	{
@@ -233,13 +539,20 @@ Bool AIGuardMachine::lookForInnerTarget()
 	PartitionFilterSameMapStatus				filterMapStatus(owner);
 	PartitionFilterPolygonTrigger				f3(area);
 	PartitionFilterIsFlying							f4;
+	PartitionFilterRejectBeingCaptured	fCapture(owner);   // Retro42: spare the building an ally is capturing
 
 	PartitionFilter *filters[16];
 	Int count = 0;
 
 	filters[count++] = &f1;
 	filters[count++] = &f2;
+	filters[count++] = &fCapture;
 	filters[count++] = &filterMapStatus;
+
+	// Retro42 static siege: never acquire what we cannot shoot (see the filter above).
+	PartitionFilterOutsideMinimumRange fMinRange(owner);
+	if (owner->getAI() != nullptr && owner->getAI()->isStaticSiege())
+		filters[count++] = &fMinRange;
 
 	Real visionRange = AIGuardMachine::getStdGuardRange(owner);
 
@@ -296,7 +609,14 @@ void AIGuardMachine::crc( Xfer *xfer )
 void AIGuardMachine::xfer( Xfer *xfer )
 {
   // version
-  XferVersion currentVersion = 2;
+  // 3: Retro42 settle-facing (m_lastEnemyPos)
+  // 4: Retro42 counter-battery (m_pendingAggressorID, m_nextAreaScanFrame)
+  //    Written UNCONDITIONALLY, not behind the feature switch. Both fields are simulation state
+  //    that decides what a guard shoots at next, so they ride in the same stream as the rest of the
+  //    machine; parking them in a side block is how a save reloads into a different fight. Same
+  //    versions as Zero Hour. Retail leaves this machine's crc() empty -- even m_nemesisToAttack is
+  //    absent from it -- so this changes the save format only, never the replay CRC.
+  XferVersion currentVersion = 4;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
 
@@ -307,6 +627,16 @@ void AIGuardMachine::xfer( Xfer *xfer )
 	xfer->xferObjectID(&m_targetToGuard);
 	xfer->xferObjectID(&m_nemesisToAttack);
 	xfer->xferCoord3D(&m_positionToGuard);
+
+	if (version>=3) {
+		xfer->xferCoord3D(&m_lastEnemyPos);
+		xfer->xferBool(&m_hasLastEnemyPos);
+	}
+
+	if (version>=4) {
+		xfer->xferObjectID(&m_pendingAggressorID);
+		xfer->xferUnsignedInt(&m_nextAreaScanFrame);
+	}
 
 	AsciiString triggerName;
 	if (m_areaToGuard) triggerName = m_areaToGuard->getTriggerName();
@@ -372,8 +702,41 @@ StateReturnType AIGuardInnerState::onEnter()
 		DEBUG_LOG(("Unexpected null nemesis in AIGuardInnerState."));
 		return STATE_SUCCESS;
 	}
+	getGuardMachine()->setLastEnemyPos(*nemesis->getPosition());	// Retro42 settle-facing
+
+	// ⚠️⚠️ Retro42: the SAME area-guard hole as AIGuardAttackAggressorState, in the state that
+	// does the actual guard fighting. m_positionToGuard is zero for a GUARDTARGET_AREA guard
+	// (AIGuardState::onEnter sets only setAreaToGuard), so this measured every target against
+	// (0,0) -- the map corner -- with a radius that did not cover the area either.
+	//
+	// The consequence is worse here than in the aggressor state, because of how INNER and OUTER
+	// divide the work. INNER is the UNTIMED fight; OUTER is the leashed chase, and its give-up
+	// clock is reset by AIGuardOuterState::update only while the target sits within the INNER
+	// radius of the centre. An area guard failed out of INNER at once (INNER exits to OUTER on
+	// both success and failure), so it only ever fought in OUTER -- on a clock that, in a large
+	// scripted area, essentially never got reset, because the fight is nowhere near the area's
+	// centre point. It engaged, the clock ran out, it walked home, whatever was happening.
+	//
+	// Fix is EA's own line from AIGuardOuterState, which is the one state of the three that got
+	// this right. lookForInnerTarget already acquires across the whole area, so without this the
+	// unit acquires a target it is then forbidden to fight.
+	// GENERALS42_NOAREAGUARD=1 reverts (separate from GENERALS42_NOCOUNTERBATTERY: this is guard
+	// COMBAT, that one is the answer-who-shot-me path, and a play-test should be able to A/B
+	// them independently).
+	static const Bool s_noAreaGuard = (getenv("GENERALS42_NOAREAGUARD") != nullptr
+																		 && atoi(getenv("GENERALS42_NOAREAGUARD")) != 0);
+	Real innerRadius = AIGuardMachine::getStdGuardRange(getMachineOwner());
+	const PolygonTrigger* innerArea = getGuardMachine()->getAreaToGuard();
+	if (!s_noAreaGuard && guardChangesApply()
+			&& innerArea != nullptr && targetToGuard == nullptr)
+	{
+		if (innerRadius < innerArea->getRadius())
+			innerRadius = innerArea->getRadius();
+		innerArea->getCenterPoint( &pos );
+	}
+
 	m_exitConditions.m_center = pos;
-	m_exitConditions.m_radiusSqr = sqr(AIGuardMachine::getStdGuardRange(getMachineOwner()));
+	m_exitConditions.m_radiusSqr = sqr(innerRadius);
 	m_exitConditions.m_conditionsToConsider = (ExitConditions::ATTACK_ExitIfOutsideRadius |
 																							ExitConditions::ATTACK_ExitIfNoUnitFound);
 
@@ -382,6 +745,17 @@ StateReturnType AIGuardInnerState::onEnter()
 	m_attackState->getMachine()->setGoalObject(nemesis);
 
 	StateReturnType returnVal = m_attackState->onEnter();
+
+	// The measurement for the fix above: did the UNTIMED inner fight actually start, or did the
+	// exit radius throw it out before a shot? "failed" here means the unit drops to OUTER and
+	// fights on a clock instead.
+	if (cbLogEnabled())
+		fprintf(stderr, "[CB] f%d INNER id=%d %s area=%d dist=%.0f radius=%.0f %s\n",
+			(Int)TheGameLogic->getFrame(), (Int)getMachineOwner()->getID(),
+			getMachineOwner()->getTemplate()->getName().str(),
+			(Int)(innerArea != nullptr), cbDist2D( nemesis->getPosition(), &pos ), innerRadius,
+			(returnVal == STATE_CONTINUE) ? "fighting" : "FAILED-OUT");
+
 	if (returnVal == STATE_CONTINUE) {
 		return STATE_CONTINUE;
 	}
@@ -444,7 +818,10 @@ void AIGuardOuterState::xfer( Xfer *xfer )
 /** Load post process */
 // ------------------------------------------------------------------------------------------------
 void AIGuardOuterState::loadPostProcess()
-{						 AIGuardOuterState
+{
+	// Retro42 @bugfix (same fix as Zero Hour): a stray "AIGuardOuterState" token here made this line
+	// parse as a local function DECLARATION (`AIGuardOuterState onEnter();`), so onEnter() was
+	// never called after loading a save — a game saved mid-outer-chase skipped state re-entry.
 	onEnter();
 }
 
@@ -472,6 +849,7 @@ StateReturnType AIGuardOuterState::onEnter()
 		DEBUG_LOG(("Unexpected null nemesis in AIGuardInnerState."));
 		return STATE_SUCCESS;
 	}
+	getGuardMachine()->setLastEnemyPos(*nemesis->getPosition());	// Retro42 settle-facing
 	Object *obj = getMachineOwner();
 
 	Real range = TheAI->getAdjustedVisionRangeForObject(obj, AI_VISIONFACTOR_OWNERTYPE | AI_VISIONFACTOR_MOOD);
@@ -655,6 +1033,8 @@ StateReturnType AIGuardIdleState::onEnter()
 	UnsignedInt now = TheGameLogic->getFrame();
 	m_nextEnemyScanTime = now + GameLogicRandomValue(0, TheAI->getAiData()->m_guardEnemyScanRate);
 
+	guardSettleFacing( getMachineOwner(), getGuardMachine() );
+
 	return STATE_CONTINUE;
 }
 
@@ -703,6 +1083,11 @@ StateReturnType AIGuardIdleState::update()
 			return STATE_FAILURE; // goes to AIGuardReturnState.
 		}
 	}
+
+	// re-assert the settle-facing each scan wake: a big chassis may still be mid-turn, and
+	// anything that cleared the locomotor's angle goal in between gets topped back up here.
+	guardSettleFacing( owner, getGuardMachine() );
+
 	return STATE_SLEEP(m_nextEnemyScanTime - now);
 }
 
@@ -769,7 +1154,16 @@ StateReturnType AIGuardAttackAggressorState::onEnter()
 	Object *obj = getMachineOwner();
 	ObjectID nemID = INVALID_ID;
 
-	if (obj->getBodyModule() && obj->getBodyModule()->getLastDamageInfo()->in.m_sourceID) {
+	// Retro42: prefer the aggressor the state CONDITION validated. Identical to retail's own
+	// derivation whenever I was the one hit, and the only correct answer when the event came from an
+	// ally in my area being shelled -- my last-damage would name whatever grazed me last, or nothing.
+	const ObjectID pending = getGuardMachine()->getPendingAggressorID();
+	getGuardMachine()->setPendingAggressorID( INVALID_ID );
+	if (pending != INVALID_ID && counterBatteryEnabled()) {
+		nemID = pending;
+		getGuardMachine()->setNemesisID(nemID);
+	}
+	else if (obj->getBodyModule() && obj->getBodyModule()->getLastDamageInfo()->in.m_sourceID) {
 		nemID = obj->getBodyModule()->getLastDamageInfo()->in.m_sourceID;
 		getGuardMachine()->setNemesisID(nemID);
 	}
@@ -780,12 +1174,98 @@ StateReturnType AIGuardAttackAggressorState::onEnter()
 		DEBUG_LOG(("Unexpected null nemesis in AIGuardAttackAggressorState."));
 		return STATE_SUCCESS;
 	}
+	getGuardMachine()->setLastEnemyPos(*nemesis->getPosition());	// Retro42 settle-facing
 
+	// ⚠️ Base Generals retail differs from Zero Hour retail here, and it matters: Zero Hour leashes
+	// this state to the guard radius (ATTACK_ExitIfOutsideRadius against getStdGuardRange), which is
+	// the "response thrown away before a shot" defect the counter-battery chapter fixes there. Base
+	// retail has NO radius on the aggressor answer at all -- a base guard chases whoever shot it,
+	// anywhere, until GuardChaseUnitsDuration runs out. So in base the chapter does not WIDEN a
+	// leash, it INTRODUCES the bounded one Zero Hour ended up with, so that both games obey the same
+	// rule (user's design, 2026-07-30; see the block above hasAttackedMeAndICanReturnFire):
+	//
+	//   ENGAGE  may close on the shooter, radius capped at (guard radius + my reach), so the unit
+	//           ends up at most one guard radius from its post; retail's give-up timer is untouched.
+	//   HOLD    answers only what it can already hit; the radius becomes the shooter's CURRENT
+	//           distance, so the instant the shooter opens the range the unit stops. No step.
+	//   Only a NORMAL guard may leave its post; GUARD_WITHOUT_PURSUIT and FLYING_UNITS_ONLY answer
+	//           in place. Aircraft aggressors are never chased.
+	//
+	// GENERALS42_NOCOUNTERBATTERY=1 restores base retail exactly: no radius, chase on the timer.
+	Object* targetToGuard = getGuardMachine()->findTargetToGuardByID();
+	Coord3D pos = targetToGuard ? *targetToGuard->getPosition() : *getGuardMachine()->getPositionToGuard();
+	Real guardRadius = AIGuardMachine::getStdGuardRange(getMachineOwner());
+
+	// ⚠️⚠️ AN AREA GUARD HAS NO POSITION. AIGuardState::onEnter sets ONLY setAreaToGuard() for
+	// GUARDTARGET_AREA, so m_positionToGuard stays at the constructor's zero. lookForInnerTarget
+	// got this right all along -- it calls area->getCenterPoint() -- and this state never learned
+	// the trick. The AREA is the leash, as in lookForInnerTarget; taking the max keeps a tiny area
+	// from making the response TIGHTER than the same unit would get guarding a plain position.
+	const PolygonTrigger* guardArea = getGuardMachine()->getAreaToGuard();
+	if (counterBatteryEnabled() && guardArea != nullptr && targetToGuard == nullptr)
+	{
+		guardArea->getCenterPoint( &pos );
+		if (guardArea->getRadius() > guardRadius)
+			guardRadius = guardArea->getRadius();
+	}
+
+	Real responseRadius = guardRadius;
+	const Real distFromPost = cbDist2D( nemesis->getPosition(), &pos );
+	const char* cbVerdict = "in-radius";
+	if (counterBatteryEnabled() && distFromPost > guardRadius)
+	{
+		const Weapon* primary = obj->getWeaponInWeaponSlot(PRIMARY_WEAPON);
+		// ⚠️ PRIMARY, never getLargestWeaponRange(): the Gattling Tank hides a 350-range anti-air gun
+		// in its secondary slot behind a 150-range ground gun, and "largest" swept it in with the
+		// siege units once before (the Zero Hour attack-move standoff chapter).
+		const Real reach = (primary != nullptr) ? primary->getAttackRange(obj) : 0.0f;
+		const CanAttackResult can = obj->getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, nemesis, CMD_FROM_AI );
+		const Bool normalMode = (getGuardMachine()->getGuardMode() == GUARDMODE_NORMAL);
+
+		if (normalMode && cbMayLeavePost(obj) && !nemesis->isKindOf(KINDOF_AIRCRAFT)
+				&& distFromPost <= guardRadius + reach)
+		{
+			responseRadius = distFromPost;
+			cbVerdict = "chase";
+		}
+		else if (can == ATTACKRESULT_POSSIBLE)
+		{
+			responseRadius = distFromPost;
+			cbVerdict = "answer-in-place";
+		}
+		else
+		{
+			cbVerdict = "ignored";           // out of reach and not allowed to close
+		}
+	}
+
+	m_exitConditions.m_center = pos;
+	m_exitConditions.m_radiusSqr = sqr(responseRadius);
 	m_exitConditions.m_attackGiveUpFrame = TheGameLogic->getFrame() + TheAI->getAiData()->m_guardChaseUnitFrames;
 	m_exitConditions.m_conditionsToConsider = (ExitConditions::ATTACK_ExitIfExpiredDuration |
 																						 ExitConditions::ATTACK_ExitIfNoUnitFound);
+	if (counterBatteryEnabled())
+		m_exitConditions.m_conditionsToConsider |= ExitConditions::ATTACK_ExitIfOutsideRadius;
 
-	m_attackState = newInstance(AIAttackState)(getMachine(), true, true, false, &m_exitConditions);
+	if (cbLogEnabled())
+	{
+		fprintf(stderr, "[CB] f%d ANSWER id=%d %s -> id=%d %s area=%d distFromPost=%.0f guardR=%.0f myRange=%.0f responseR=%.0f %s\n",
+			(Int)TheGameLogic->getFrame(), (Int)obj->getID(), obj->getTemplate()->getName().str(),
+			(Int)nemesis->getID(), nemesis->getTemplate()->getName().str(),
+			(Int)(guardArea != nullptr),
+			distFromPost, guardRadius, obj->getLargestWeaponRange(), responseRadius,
+			!counterBatteryEnabled() ? "retail-unleashed"
+				: (distFromPost > responseRadius) ? "DISCARDED-OUTSIDE-GUARD-RADIUS" : cbVerdict);
+	}
+
+	// Retro42 @bugfix (same as Zero Hour): follow=false, matching AIGuardInnerState/OuterState and
+	// all three GuardRetaliate sites. Retail's follow=true here deadlocks the approach state: the
+	// follow override coerces every finished move back to CONTINUE while the victim lives, so the
+	// machine never advances to AIM -- the guard walks in place at weapon range for the whole chase
+	// timer and never fires (diagnosed frame-by-frame on a Zero Hour replay: 300 frames in range,
+	// zero shots). With follow=false the AIM state's own out-of-range condition still re-chases a
+	// fleeing target, the way every other guard attack state does it.
+	m_attackState = newInstance(AIAttackState)(getMachine(), false, true, false, &m_exitConditions);
 	m_attackState->getMachine()->setGoalObject(nemesis);
 
 	StateReturnType returnVal = m_attackState->onEnter();
