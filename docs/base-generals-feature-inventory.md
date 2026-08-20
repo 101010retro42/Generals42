@@ -262,7 +262,7 @@ infantry is in the middle of capturing.
   save-format change.
 - **Three call sites, all of which already carry the buildings filter:** `AI::findClosestEnemy`
   (`AI.cpp:686`), `AIGuardMachine::lookForInnerTarget`, `AIGuardRetaliateMachine::lookForInnerTarget`.
-- **Scope, user's call:** capture targets only — not hacker-disable or booby-trap targets.
+- **Scope, project decision:** capture targets only — not hacker-disable or booby-trap targets.
 - **Applies to both games.** Force-fire bypasses these filters, so deliberately levelling the
   building still works.
 - ⚠️ Trade-off the user accepted: while capturing a garrisoned building that is shooting your guards,

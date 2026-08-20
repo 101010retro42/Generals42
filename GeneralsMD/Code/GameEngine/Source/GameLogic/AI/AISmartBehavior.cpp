@@ -79,7 +79,7 @@ Bool SmartAI::isFeatureEnabled( SmartFeature f )
 		{ "GENERALS42_HARVFLEE",   TRUE  },   // FEATURE_HARVESTER_FLEE — play-test approved 2026-07-15/18
 		{ "GENERALS42_AUTOCRUSH",  TRUE  },   // FEATURE_AUTO_CRUSH — play-test approved 2026-07-18 (with crush-guard)
 		{ "GENERALS42_CRUSHDODGE", TRUE  },   // FEATURE_CRUSH_DODGE — play-test approved 2026-07-18 (range 120 / cd 0.5)
-		{ "GENERALS42_SMARTTGT",   TRUE  },   // FEATURE_SMART_TARGET — default ON at the user's call
+		{ "GENERALS42_SMARTTGT",   TRUE  },   // FEATURE_SMART_TARGET — default ON by project decision
 		                                     // 2026-07-28. It also gates the splash self-harm veto,
 		                                     // which is why Inferno Cannons were happily shelling
 		                                     // each other: the guard existed but was switched off.
@@ -383,7 +383,7 @@ Bool SmartAI::updateEconomyFlee( Object* self, Bool& fleeing, UnsignedInt& nextC
 	// 200wu reaches those attackers with a small overrun margin, still under HOME_RADIUS(220) so it
 	// stays a doorstep-squish, not a cross-map chase into a trap. Tunable: GENERALS42_HARV_CRUSHLEASH.
 	static const Real s_crushLeash = getenv("GENERALS42_HARV_CRUSHLEASH") ? (Real)atof(getenv("GENERALS42_HARV_CRUSHLEASH")) : 200.0f;
-	// "Crush weak infantry, flee rocket PACKS" (user's rule). If the ONLY things able to hurt me are a
+	// "Crush weak infantry, flee rocket PACKS" (project rule). If the ONLY things able to hurt me are a
 	// lone/few crushable attackers, they're weak infantry -> HUNT them across my whole sensor range and
 	// drive over them; never flee a single rocket soldier (that was the "escape first, then squish"
 	// strangeness -- it fled while the soldier sat just past the 200wu leash, then flipped to crush when
@@ -528,7 +528,7 @@ Bool SmartAI::updateWorkerFlee( Object* self, Bool& fleeing, UnsignedInt& nextCh
 		fleeing = FALSE;
 		return FALSE;
 	}
-	// A build order is a commitment -> never flee mid-build (user's rule).
+	// A build order is a commitment -> never flee mid-build (project rule).
 	if (isBuilding)
 	{
 		fleeing = FALSE;
@@ -664,7 +664,7 @@ Bool SmartAI::updateCrushEvade( Object* self, UnsignedInt& evadeReadyFrame )
 	// means MOST crushable, so we must NOT gate it out here.)
 	if (!self->isKindOf( KINDOF_INFANTRY ))
 		return FALSE;
-	// ⚠️ HUMAN-owned infantry only (user's call, play-test 2026-07-28: "disable our version of evade
+	// ⚠️ HUMAN-owned infantry only (design decision, play-test 2026-07-28: "disable our version of evade
 	// for AI infantry, it seems to play against normal orders which can also be evade"). The AI and
 	// map scripts already move their infantry out of the way in their own ways, and our dodge --
 	// which issues its own aiMoveToPosition -- fights those instead of adding to them. The player's

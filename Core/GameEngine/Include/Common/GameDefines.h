@@ -83,7 +83,7 @@
 #define PRESERVE_SNIPING_EMPTY_STINGER_SITES (0) // The fix for this unfavorable behavior was approved by the Game Design Committee.
 #endif
 
-// Retro42: these stay at 1 (user decision 2026-08-11). The fork's unit-AI work — movement,
+// Retro42: these stay at 1 (project decision 2026-08-11). The fork's unit-AI work — movement,
 // standoff, guard, counter-battery — was tuned and play-tested against the retail-compatible
 // behaviors these guard. Upstream defaults them to 0; do not adopt that in a sync without
 // re-tuning and re-baselining the AI chapters.

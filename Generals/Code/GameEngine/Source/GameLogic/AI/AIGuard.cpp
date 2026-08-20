@@ -136,7 +136,7 @@ static Bool cbMayLeavePost( const Object* obj )
 
 	const AIUpdateInterface* ai = obj->getAIUpdateInterface();
 	// A static siege emplacement never advances on its own initiative, whatever rung it is on
-	// (user's call, 2026-07-28; the same carve-out Stance::mayMoveToAttack makes). An immobile
+	// (design decision, 2026-07-28; the same carve-out Stance::mayMoveToAttack makes). An immobile
 	// object obviously cannot either -- base defenses answer from where they are bolted down.
 	if (ai == nullptr || ai->isStaticSiege() || obj->isKindOf(KINDOF_IMMOBILE))
 		return FALSE;

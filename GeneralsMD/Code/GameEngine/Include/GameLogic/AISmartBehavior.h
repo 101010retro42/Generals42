@@ -162,13 +162,13 @@ namespace SmartAI
 	// persistent scratch owned by the caller (init both to FALSE / 0). Gated by FEATURE_HARVESTER_FLEE
 	// and isSelfPreservationAllowed, so it never hijacks a hand-driven harvester. Flee destination is
 	// the nearest friendly base UNLESS the route there runs through the threat, in which case it flees
-	// to open ground away from the enemy (user's rule). Deterministic (no wall-clock).
+	// to open ground away from the enemy (project rule). Deterministic (no wall-clock).
 	// `isBuilding` = committed to a build/repair task; such a unit never flees (the worker rule,
 	// extended to dozers). Harvesters pass FALSE -- hauling supplies is not a commitment.
 	Bool updateEconomyFlee( Object* self, Bool& fleeing, UnsignedInt& nextCheckFrame,
 													Bool isBuilding = FALSE );
 
-	// GLA worker variant (user's rule): a worker that is NOT building scatters in a random-ish
+	// GLA worker variant (project rule): a worker that is NOT building scatters in a random-ish
 	// direction AWAY from the attacker when in lethal danger — no base preference, no crush, no
 	// at-base endure (doesn't matter where it is). `isBuilding` = caller says "committed to a build
 	// order" (then it never flees). Random direction uses the synced GameLogic RNG (deterministic).

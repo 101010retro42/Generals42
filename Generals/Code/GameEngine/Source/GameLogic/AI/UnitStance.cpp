@@ -41,9 +41,9 @@
 // Master switch
 // ---------------------------------------------------------------------------------------------------
 // ---------------------------------------------------------------------------------------------------
-// ⚠️⚠️ ONE answer to "may a GeneralsX unit-AI change act here at all" -- stances, retaliation (base),
+// ⚠️⚠️ ONE answer to "may a Generals42 unit-AI change act here at all" -- stances, retaliation (base),
 // auto-crush and its crush-guard, the standoff, the guard chapter, capture-sparing, static siege,
-// and anything added later. User's rule, 2026-08-16: unit AI and stances apply to ACTUAL GAMEPLAY
+// and anything added later. Project rule (2026-08-16): unit AI and stances apply to ACTUAL GAMEPLAY
 // only, never to the scripted menu background nor to a mission's scripted intro/outro.
 //   (1) not in the menu shell game -- a REAL simulated map with real units and map scripts, pure
 //       decoration; nothing in it may take its own initiative (2026-07-28: its Chinooks fled the
@@ -279,7 +279,7 @@ Bool Stance::mayMoveToAttack( const Object* obj )
 	if (!isEnabled() || orderOverridesStance(obj))
 		return TRUE;
 	// A static siege emplacement never advances on its OWN initiative, whatever rung it is on --
-	// Engage and Hold are the same thing for it (user's call, 2026-07-28). It is meant to be placed,
+	// Engage and Hold are the same thing for it (design decision, 2026-07-28). It is meant to be placed,
 	// and a unit that must spend 3.3s deploying before it can fire has no business wandering off to
 	// find work. An ORDER still moves it: orderOverridesStance above returns first.
 	if (obj != NULL && obj->getAIUpdateInterface() != NULL && obj->getAIUpdateInterface()->isStaticSiege())

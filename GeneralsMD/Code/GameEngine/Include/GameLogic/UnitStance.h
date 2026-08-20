@@ -103,7 +103,7 @@ namespace Stance
 
 	/// FALSE when GENERALS42_NOSTANCES=1 — the whole layer is inert and every gate below passes.
 	Bool isEnabled();
-	/// The one rule for where ANY GeneralsX unit-AI change may act: real gameplay only — never the
+	/// The one rule for where ANY Generals42 unit-AI change may act: real gameplay only — never the
 	/// menu shell game, never a scripted cinematic (input disabled / letterboxed). See the .cpp.
 	/// SmartAI::behaviourChangesApply forwards here.
 	Bool behaviourChangesApply();

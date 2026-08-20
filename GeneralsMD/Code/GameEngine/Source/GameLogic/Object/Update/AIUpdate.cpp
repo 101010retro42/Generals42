@@ -4850,7 +4850,7 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 	//
 	// ⚠️ Kept as a plain target hand-back ON PURPOSE. Routing it through aiGuardRetaliate() (attack ->
 	// return-to-post, which sounded strictly better) was play-tested and was WORSE -- reverted at the
-	// user's call. Do not "improve" this again without a play-test.
+	// settled by play-test. Do not "improve" this again without a play-test.
 	if (newVictim == nullptr && calledByAI)
 		newVictim = AITargetScoring::findAllyEngagement( obj );
 
