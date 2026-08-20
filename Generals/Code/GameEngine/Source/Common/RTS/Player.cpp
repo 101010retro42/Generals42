@@ -3587,6 +3587,21 @@ void Player::applyBattlePlanBonusesForPlayerObjects( const BattlePlanBonusesData
 
 
 //-------------------------------------------------------------------------------------------------
+// Retro42: control groups (and the current selection) are kept homogeneous — a group is
+// either all buildings or all units, never a mix. This closes the classic mixed-control-group
+// superweapon exploit (the "SCUD Bug", which stuffed a unit + an unbuilt superweapon into one
+// group and force-fired it off-cooldown) at its source, and keeps the multi-building command
+// context coherent. Returns TRUE when the enforcement is OFF (stock retail behavior), which is
+// the case when GENERALS42_NOMULTIBUILDING is set — that env var disables the whole
+// building-multiselect feature set.
+//-------------------------------------------------------------------------------------------------
+static Bool controlGroupMixingAllowed()
+{
+	static const Bool s_allow = (getenv("GENERALS42_NOMULTIBUILDING") != nullptr);
+	return s_allow;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** Create a hotkey team based on this GameMessage */
 //-------------------------------------------------------------------------------------------------
 void Player::processCreateTeamGameMessage(Int hotkeyNum, const GameMessage *msg) {
@@ -3599,11 +3614,23 @@ void Player::processCreateTeamGameMessage(Int hotkeyNum, const GameMessage *msg)
 
 	m_squads[hotkeyNum]->clearSquad();
 
+	// Retro42: keep the group homogeneous. The kind of the first stored object wins; any
+	// object of the other kind is dropped. Arg order is identical on every client (the message
+	// is networked), so this stays deterministic in MP/replays.
+	const Bool enforceHomogeneous = !controlGroupMixingAllowed();
+	Bool haveKind = FALSE;
+	Bool wantStructure = FALSE;
+
 	UnsignedByte numArgs = msg->getArgumentCount();
 	for (UnsignedByte i = 0; i < numArgs; ++i) {
 		ObjectID objID = msg->getArgument(i)->objectID;
 		Object *obj = TheGameLogic->findObjectByID(objID);
 		if (obj != nullptr) {
+			if (enforceHomogeneous) {
+				const Bool isStructure = obj->isKindOf(KINDOF_STRUCTURE);
+				if (!haveKind) { haveKind = TRUE; wantStructure = isStructure; }
+				else if (isStructure != wantStructure) { continue; }  // drop the mismatched kind
+			}
 			// first, remove it from any other hotkey squads it is in.
 			removeObjectFromHotkeySquad(obj);
 			m_squads[hotkeyNum]->addObject(obj);
@@ -3653,6 +3680,20 @@ void Player::processAddTeamGameMessage(Int hotkeyNum) {
 
 	VecObjectPtr objectList = m_squads[hotkeyNum]->getLiveObjects();
 	Int numObjs = objectList.size();
+
+	// Retro42: keep the selection homogeneous when merging a control group (Shift+N). If the
+	// recalled group's kind differs from the current selection (buildings vs units), the recalled
+	// group replaces the selection; matching or empty selections merge. This mirrors the client-side
+	// visual rule (SelectionXlat) so logic and visual stay in sync, and closes the mixed-group
+	// force-fire exploit. Deterministic — m_currentSelection and the squads are built from the same
+	// networked messages on every client.
+	if (numObjs > 0 && !controlGroupMixingAllowed()) {
+		const Bool groupIsStructure = objectList[0]->isKindOf(KINDOF_STRUCTURE);
+		const VecObjectPtr& current = m_currentSelection->getLiveObjects();
+		if (!current.empty() && current[0]->isKindOf(KINDOF_STRUCTURE) != groupIsStructure) {
+			m_currentSelection->clearSquad();  // kind mismatch → recalled group replaces the selection
+		}
+	}
 
 	for (Int i = 0; i < numObjs; ++i) {
 		m_currentSelection->addObject(objectList[i]);

@@ -130,14 +130,37 @@ patchelf --set-rpath '$ORIGIN' "${RUNTIME_DIR}/GeneralsX" 2>/dev/null || {
     echo "    Libraries will need LD_LIBRARY_PATH or manual RPATH setting"
 }
 
-# Retro42 14/08/2026: deploy the Data/INI overlay (loose files override BIG archives), e.g. the
-# assetpatch cameo-hd MappedImages override. Mirrors deploy-linux-zh.sh. See
-# tools/assetpatch/README.md. Regenerate against YOUR archives with:
-#   tools/assetpatch/apply.py --gamedir ~/GeneralsX/Generals
+# Retro42 15/08/2026: make sure Data is ours before we write overlays into it. See the reasoning in
+# scripts/build/lib/localize-data.sh.
+# shellcheck source=../lib/localize-data.sh
+source "${SCRIPT_DIR}/../lib/localize-data.sh"
+DATA_IS_LOCAL=0
+if ensure_writable_data "${RUNTIME_DIR}"; then
+    DATA_IS_LOCAL=1
+fi
+
+# Retro42 14/08/2026: deploy the Data/INI overlay (loose files override BIG archives). See
+# tools/assetpatch/README.md.
 DATA_INI_SRC="${PROJECT_ROOT}/GeneralsBase/Data/INI"
-if [[ -d "${DATA_INI_SRC}" ]]; then
+if [[ -d "${DATA_INI_SRC}" && "${DATA_IS_LOCAL}" -eq 1 ]]; then
     mkdir -p "${RUNTIME_DIR}/Data"
     cp -av "${DATA_INI_SRC}" "${RUNTIME_DIR}/Data/"
+fi
+
+# Retro42 15/08/2026: generate the HD-cameo overlay from the player's OWN archives, rather than
+# shipping a copy. Two reasons it cannot be a checked-in file: it is EA-derived, and it is
+# install-specific -- it is built by scanning whichever .big archives are present, so one
+# machine's copy is wrong for anyone else. Non-fatal on purpose: this script does not place the
+# archives (the player links them), so a deploy that runs before they exist must still leave a
+# working game, just with retail cameos.
+APPLY_PY="${PROJECT_ROOT}/tools/assetpatch/apply.py"
+if [[ -f "${APPLY_PY}" && "${DATA_IS_LOCAL}" -eq 1 ]]; then
+    echo "  Generating the HD-cameo overlay from your archives..."
+    if ! python3 "${APPLY_PY}" --gamedir "${RUNTIME_DIR}"; then
+        echo "  NOTE: HD cameos not generated -- no .big archives found in ${RUNTIME_DIR} yet."
+        echo "        The game runs fine with retail cameos. To enable them later:"
+        echo "          tools/assetpatch/apply.py --gamedir ${RUNTIME_DIR}"
+    fi
 fi
 
 # Retro42 14/08/2026: deploy the Art overlay (loose files override BIG archives): the unit-stance

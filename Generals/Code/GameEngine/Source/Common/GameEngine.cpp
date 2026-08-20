@@ -567,6 +567,34 @@ void GameEngine::init()
 #endif
 
 		initSubsystem(TheUpgradeCenter,"TheUpgradeCenter", MSGNEW("GameEngineSubsystem") UpgradeCenter, &xferCRC, "Data\\INI\\Default\\Upgrade", "Data\\INI\\Upgrade");
+		// skipping the shell map + intro movie via GENERALS42_NO_SHELLMAP=1 — useful for capturing
+		// clean menu reference shots. Must run BEFORE TheGameClient init: the intro reads these
+		// flags as it starts up, so setting them afterwards has no effect.
+		{
+			const bool noShell = getenv("GENERALS42_NO_SHELLMAP") != nullptr;
+			const bool noIntro = getenv("GENERALS42_NO_INTRO") != nullptr;
+			if (noShell)
+			{
+				TheWritableGlobalData->m_playSizzle = FALSE;
+				// Explicit opt-out: skip the 3D shell map + intro (clean menu, e.g. for reference shots).
+				TheWritableGlobalData->m_shellMapOn = FALSE;
+				TheWritableGlobalData->m_playIntro  = FALSE;
+				TheWritableGlobalData->m_afterIntro = TRUE;
+			}
+			else if (noIntro)
+			{
+				// Retro42: the sizzle reel plays independently of m_playIntro, so a true skip
+				// must clear both.
+				TheWritableGlobalData->m_playSizzle = FALSE;
+				// GENERALS42_NO_INTRO: skip the intro movie (shell map stays ON) for faster iteration and
+				// so the shell-map view is reached at the same early frame across runs, for consistent
+				// capture comparison. Without this the base game plays both reels on a wall clock, which
+				// offscreen runs cannot outrun by frame count.
+				TheWritableGlobalData->m_playIntro  = FALSE;
+				TheWritableGlobalData->m_afterIntro = TRUE;
+			}
+		}
+
 		initSubsystem(TheGameClient,"TheGameClient", createGameClient(), nullptr);
 		initSubsystem(TheAI,"TheAI", MSGNEW("GameEngineSubsystem") AI(), &xferCRC,  "Data\\INI\\Default\\AIData", "Data\\INI\\AIData");
 		initSubsystem(TheGameLogic,"TheGameLogic", createGameLogic(), nullptr);

@@ -26,8 +26,19 @@ is Zero Hour, so name the base game explicitly:
 ```
 
 Measured 14/08/2026: 101 button cameos repointed (Zero Hour has more units, hence more there).
-The committed overlay lives at `GeneralsBase/Data/INI/MappedImages/TextureSize_512/` and
-`scripts/build/linux/deploy-linux.sh` installs it, mirroring the Zero Hour side.
+
+You rarely need to run this by hand: the deploy scripts call `apply.py` themselves, for both games.
+Nothing generated is committed — the overlay is EA-derived, and it is install-specific anyway, since
+it is built by scanning whichever archives are actually present. One machine's copy would be wrong
+for anyone else.
+
+### Where the generated files go
+
+Into `<gamedir>/Data/INI/MappedImages/`, never into your original game installation. If `Data` is a
+symlink to that installation, the deploy scripts first mirror it: `Data` becomes a real directory of
+symlinks back to the original, except `Data/INI` — the only part we write — which is a real copy.
+That is around 24KB, against 300MB for the movies we never touch. See
+`scripts/build/lib/localize-data.sh`.
 
 ## Patches
 

@@ -170,10 +170,34 @@ fi
 
 # Retro42: deploy the Data/INI overlay (loose files override BIG archives), e.g. the
 # assetpatch cameo-hd MappedImages override. See tools/assetpatch/README.md.
+# Retro42 15/08/2026: make sure Data is ours before we write overlays into it. See the reasoning in
+# scripts/build/lib/localize-data.sh.
+# shellcheck source=../lib/localize-data.sh
+source "${SCRIPT_DIR}/../lib/localize-data.sh"
+DATA_IS_LOCAL=0
+if ensure_writable_data "${RUNTIME_DIR}"; then
+    DATA_IS_LOCAL=1
+fi
+
 DATA_INI_SRC="${PROJECT_ROOT}/GeneralsZH/Data/INI"
-if [[ -d "${DATA_INI_SRC}" ]]; then
+if [[ -d "${DATA_INI_SRC}" && "${DATA_IS_LOCAL}" -eq 1 ]]; then
     mkdir -p "${RUNTIME_DIR}/Data"
     cp -av "${DATA_INI_SRC}" "${RUNTIME_DIR}/Data/"
+fi
+
+# Retro42 15/08/2026: generate the HD-cameo overlay from the player's OWN archives. Until now this
+# was a manual apply.py run, so a fresh deploy silently had no HD cameos. It is install-specific
+# (built by scanning whichever .big archives are present) and EA-derived, so it can never be a
+# checked-in file. Non-fatal on purpose: this script does not place the archives (the player links
+# them), so a deploy that runs before they exist must still leave a working game.
+APPLY_PY="${PROJECT_ROOT}/tools/assetpatch/apply.py"
+if [[ -f "${APPLY_PY}" && "${DATA_IS_LOCAL}" -eq 1 ]]; then
+    echo "  Generating the HD-cameo overlay from your archives..."
+    if ! python3 "${APPLY_PY}" --gamedir "${RUNTIME_DIR}"; then
+        echo "  NOTE: HD cameos not generated -- no .big archives found in ${RUNTIME_DIR} yet."
+        echo "        The game runs fine with retail cameos. To enable them later:"
+        echo "          tools/assetpatch/apply.py --gamedir ${RUNTIME_DIR}"
+    fi
 fi
 
 # Retro42: deploy the Art overlay (loose files override BIG archives): the unit-stance badge atlas that

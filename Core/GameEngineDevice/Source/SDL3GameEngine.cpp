@@ -801,9 +801,12 @@ AudioManager *SDL3GameEngine::createAudioManager(Bool dummy)
 	fprintf(stderr, "INFO: Creating SDL3_mixer audio backend\n");
 	return new SDL3MixerAudioManager();
 #else
-	fprintf(stderr, "INFO: Audio backend not available (SAGE_USE_SDL3MIXER not defined)\n");
-	fprintf(stderr, "WARNING: Falls back to parent implementation or silent mode\n");
-	return GameEngine::createAudioManager();  // Call parent (may return stub)
+	// Retro42 15/08/2026: SDL3_mixer is the only audio backend away from Windows -- OpenAL and
+	// MiniAudio were deleted on 13/08/2026. The old fallback here called a createAudioManager()
+	// overload that does not exist (the only one takes a Bool and is pure virtual), so building
+	// with SAGE_USE_SDL3MIXER=OFF failed with a confusing overload-resolution error rather than
+	// producing a silent game. Say so plainly instead.
+	#error "SAGE_USE_SDL3MIXER=OFF is not a supported configuration: SDL3_mixer is the only audio backend on this platform."
 #endif
 }
 

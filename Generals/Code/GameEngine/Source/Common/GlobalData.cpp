@@ -1220,6 +1220,19 @@ void GlobalData::parseGameDataDefinition( INI* ini )
 	TheWritableGlobalData->m_doubleClickAttackMove = optionPref.getDoubleClickAttackMoveEnabled();
 	TheWritableGlobalData->m_jpegQuality = optionPref.getJpegQuality();
 	TheWritableGlobalData->m_keyboardScrollFactor = optionPref.getScrollFactor();
+	// Retro42: the Camera Settings (Extras) screen writes these to Options.ini but the
+	// startup path never applied them back — they reset to GameData.ini defaults on every
+	// launch. Apply them here alongside the other option prefs. (Getters fall back to the
+	// modern defaults when the key is absent, which is why a fresh profile gets 500/100
+	// rather than the 310/120 the retail GameData.ini ships.)
+	// Retro42: keep the shipped clamps around first — the shell-map menu is framed with the
+	// stock values regardless of the player's camera preferences (see W3DView).
+	TheWritableGlobalData->m_stockMaxCameraHeight = TheWritableGlobalData->m_maxCameraHeight;
+	TheWritableGlobalData->m_stockMinCameraHeight = TheWritableGlobalData->m_minCameraHeight;
+	TheWritableGlobalData->m_maxCameraHeight = optionPref.getMaxCameraHeight();
+	TheWritableGlobalData->m_minCameraHeight = optionPref.getMinCameraHeight();
+	TheWritableGlobalData->m_cameraPitch = optionPref.getCameraPitch();
+	TheWritableGlobalData->m_terrainDrawDistanceScale = optionPref.getTerrainDrawDistanceScale();
 	TheWritableGlobalData->m_drawScrollAnchor = optionPref.getDrawScrollAnchor();
 	TheWritableGlobalData->m_moveScrollAnchor = optionPref.getMoveScrollAnchor();
 	TheWritableGlobalData->m_defaultIP = optionPref.getLANIPAddress();

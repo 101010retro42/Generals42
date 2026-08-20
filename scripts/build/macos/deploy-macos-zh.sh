@@ -111,10 +111,32 @@ fi
 
 # Retro42: deploy the Data/INI overlay (loose files override BIG archives), e.g. the
 # assetpatch cameo-hd MappedImages override. See tools/assetpatch/README.md.
+# Retro42 15/08/2026: make sure Data is ours before we write overlays into it. See the reasoning in
+# scripts/build/lib/localize-data.sh.
+# shellcheck source=../lib/localize-data.sh
+source "${SCRIPT_DIR}/../lib/localize-data.sh"
+DATA_IS_LOCAL=0
+if ensure_writable_data "${RUNTIME_DIR}"; then
+    DATA_IS_LOCAL=1
+fi
+
 DATA_INI_SRC="${PROJECT_ROOT}/GeneralsZH/Data/INI"
-if [[ -d "${DATA_INI_SRC}" ]]; then
+if [[ -d "${DATA_INI_SRC}" && "${DATA_IS_LOCAL}" -eq 1 ]]; then
     mkdir -p "${RUNTIME_DIR}/Data"
     cp -av "${DATA_INI_SRC}" "${RUNTIME_DIR}/Data/"
+fi
+
+# Retro42 15/08/2026: generate the HD-cameo overlay from the player's OWN archives. Mirrors
+# deploy-linux-zh.sh -- see the reasoning there. Non-fatal on purpose. Untested on macOS: nobody
+# here has run a macOS deploy, so treat a failure as this step needing a look, not the game.
+APPLY_PY="${PROJECT_ROOT}/tools/assetpatch/apply.py"
+if [[ -f "${APPLY_PY}" && "${DATA_IS_LOCAL}" -eq 1 ]]; then
+    echo "  Generating the HD-cameo overlay from your archives..."
+    if ! python3 "${APPLY_PY}" --gamedir "${RUNTIME_DIR}"; then
+        echo "  NOTE: HD cameos not generated -- no .big archives found in ${RUNTIME_DIR} yet."
+        echo "        The game runs fine with retail cameos. To enable them later:"
+        echo "          tools/assetpatch/apply.py --gamedir ${RUNTIME_DIR}"
+    fi
 fi
 
 # GeneralsX @bugfix Copilot 24/03/2026 Deploy Fontconfig config into runtime dir so FreeType/Fontconfig can resolve fonts on macOS.

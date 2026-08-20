@@ -15,7 +15,14 @@ option(RTS_BUILD_OPTION_DEEP_CRC "Enable deep CRC snapshots on sync mismatch" ON
 option(SAGE_USE_SDL3 "Use SDL3 for windowing/input (Linux/macOS)" OFF)
 # Retro42 @feature 13/08/2026 SDL3_mixer is the audio backend. OpenAL and MiniAudio were
 # removed on 13/08/2026; see the commit for why and for what was lost with them.
-option(SAGE_USE_SDL3MIXER "Use SDL3_mixer for audio backend (Linux/macOS)" OFF)
+# Retro42 15/08/2026: default ON away from Windows. It is the ONLY audio backend there, so OFF
+# was never a working configuration -- it does not build, it fails in SDL3GameEngine.cpp. Windows
+# keeps the Miles path and so keeps the default OFF.
+if(WIN32)
+    option(SAGE_USE_SDL3MIXER "Use SDL3_mixer for audio backend (Linux/macOS)" OFF)
+else()
+    option(SAGE_USE_SDL3MIXER "Use SDL3_mixer for audio backend (Linux/macOS)" ON)
+endif()
 
 # GeneralsX @feature BenderAI 21/04/2026 In-game update checker via GitHub Releases API (SDL3+libcurl builds only)
 # Default ON when SDL3 is enabled, but only if the user has not explicitly set SAGE_UPDATE_CHECK.
