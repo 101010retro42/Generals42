@@ -174,7 +174,10 @@ void populateSideInfo( UnicodeString side,ScoreGather *sg, Int pos, Color color)
 
 void startNextCampaignGame()
 {
-	TheShell->popImmediate();
+	// Retro42 @bugfix 19/08/2026 Pop the score screen without running the init of the menu underneath:
+	// it is hidden right away by hideShell(), and its init would queue a shell-map game
+	// (Shell::showShellMap) next to our MSG_NEW_GAME(GAME_SINGLE_PLAYER). Same change as Zero Hour.
+	TheShell->popImmediate( FALSE );
 	TheShell->hideShell();
 	TheWritableGlobalData->m_pendingFile = TheCampaignManager->getCurrentMap();
 	// send a message to the logic for a new game

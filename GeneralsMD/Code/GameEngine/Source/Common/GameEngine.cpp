@@ -87,6 +87,8 @@
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/RankInfo.h"
 #include "GameLogic/ScriptEngine.h"
+#include "GameLogic/ScriptActions.h"
+#include "GameLogic/Scripts.h"
 #include "GameLogic/SidesList.h"
 
 #include "GameClient/ClientInstance.h"
@@ -1278,6 +1280,74 @@ static void startChallengeFromEnv(const char* spec)
 // end Retro42 test hook
 // ============================================================================
 
+// Retro42 test hook: GENERALS42_CHALLENGE_NEXT=<frame> - General's Challenge "win, then Continue".
+// Pairs with GENERALS42_CHALLENGE. At logic frame <frame> of the running mission it executes the
+// VICTORY script action (same as the map's own victory script), which ends the game and pushes the
+// score screen. 90 render frames after the score screen is on top it calls startNextCampaignGame(),
+// which is what the score screen's Continue button calls. Once the next mission is running it prints
+// the state the bug report was about: game mode, whether the shell is active, whether the challenge
+// menu layout is visible, and the local player's building count. Prints again every 300 logic frames.
+// Usage: GENERALS42_CHALLENGE=opponent=tank;me=toxin GENERALS42_CHALLENGE_NEXT=600 (with a capture
+// frame late enough to land in the second mission).
+extern void startNextCampaignGame();
+static void retro42ChallengeNextTick(int winFrame)
+{
+	static int phase = 0;          // 0 wait for mission, 1 wait for score screen, 2 wait for next mission, 3 report
+	static int scoreFrames = 0;
+	static UnsignedInt lastReportFrame = 0;
+	if (!TheGameLogic || !TheShell)
+		return;
+	switch (phase)
+	{
+		case 0:
+			if (TheGameLogic->isInGame() && !TheGameLogic->isInShellGame() && (int)TheGameLogic->getFrame() >= winFrame
+					&& TheScriptActions)
+			{
+				ScriptAction *action = newInstance(ScriptAction)(ScriptAction::VICTORY);
+				TheScriptActions->executeAction(action);
+				deleteInstance(action);
+				fprintf(stderr, "GENERALS42_CHALLENGE_NEXT: VICTORY executed at frame %u on map '%s'\n",
+					TheGameLogic->getFrame(), TheGlobalData->m_mapName.str());
+				phase = 1;
+			}
+			break;
+		case 1:
+			if (!TheGameLogic->isInGame() && TheShell->top()
+					&& TheShell->top()->getFilename().compareNoCase("Menus/ScoreScreen.wnd") == 0)
+			{
+				if (++scoreFrames == 90)
+				{
+					fprintf(stderr, "GENERALS42_CHALLENGE_NEXT: score screen up, Continue -> next map '%s'\n",
+						TheCampaignManager ? TheCampaignManager->getCurrentMap().str() : "?");
+					startNextCampaignGame();
+					phase = 2;
+				}
+			}
+			break;
+		case 2:
+			if (TheGameLogic->isInGame() && TheGameLogic->getFrame() >= 60)
+			{
+				phase = 3;
+				lastReportFrame = 0;
+			}
+			break;
+		case 3:
+			if (TheGameLogic->isInGame() && (lastReportFrame == 0 || TheGameLogic->getFrame() >= lastReportFrame + 300))
+			{
+				lastReportFrame = TheGameLogic->getFrame();
+				WindowLayout *challengeMenu = TheShell->findScreenByFilename("Menus/ChallengeMenu.wnd");
+				Player *local = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+				fprintf(stderr, "GENERALS42_CHALLENGE_NEXT: frame %u map '%s' mode=%d shellActive=%d top='%s' challengeMenuVisible=%d localBuildings=%d\n",
+					TheGameLogic->getFrame(), TheGlobalData->m_mapName.str(), (int)TheGameLogic->getGameMode(),
+					TheShell->isShellActive() ? 1 : 0,
+					TheShell->top() ? TheShell->top()->getFilename().str() : "(none)",
+					(challengeMenu && !challengeMenu->isHidden()) ? 1 : 0,
+					local ? local->countBuildings() : -1);
+			}
+			break;
+	}
+}
+
 // Retro42 test hook: launches a reproducible AI-vs-AI skirmish without going through the menus.
 // Constructs TheSkirmishGameInfo from a GENERALS42_AIMATCH spec and posts MSG_NEW_GAME(GAME_SKIRMISH),
 // mirroring the skirmish menu (SkirmishGameOptionsMenu.cpp init ~:1272, launch ~:432).
@@ -1459,6 +1529,10 @@ void GameEngine::execute()
 	// (see startChallengeFromEnv above). Fires once, like AIMATCH.
 	const char* challengeEnv = getenv("GENERALS42_CHALLENGE");
 	int         challengeCountdown = challengeEnv ? 120 : -1;
+	// Retro42 test hook: GENERALS42_CHALLENGE_NEXT=<frame> - win the challenge mission at <frame>,
+	// then press Continue (see retro42ChallengeNextTick above).
+	const char* challengeNextEnv = getenv("GENERALS42_CHALLENGE_NEXT");
+	const int   challengeNextFrame = challengeNextEnv ? atoi(challengeNextEnv) : -1;
 	// Retro42 test hook: GENERALS42_QUITAFTER=<n> ends the process n logic frames after
 	// the match is running, so a bench run finishes on its own instead of waiting for a timeout.
 	const char* quitAfterEnv = getenv("GENERALS42_QUITAFTER");
@@ -1541,6 +1615,13 @@ void GameEngine::execute()
 			{
 				fprintf(stderr, "GENERALS42_CHALLENGE: exception during start\n");
 			}
+		}
+
+		// Retro42 test hook: GENERALS42_CHALLENGE_NEXT (see retro42ChallengeNextTick above).
+		if (challengeNextFrame > 0)
+		{
+			try { retro42ChallengeNextTick(challengeNextFrame); }
+			catch (...) { fprintf(stderr, "GENERALS42_CHALLENGE_NEXT: exception\n"); }
 		}
 
 		// Retro42: one-shot AI-vs-AI skirmish start (see startAiMatchFromEnv above).

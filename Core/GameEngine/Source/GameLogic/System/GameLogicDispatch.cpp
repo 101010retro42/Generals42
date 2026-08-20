@@ -991,6 +991,18 @@ bool GameLogic::onNewGame(MAYBE_UNUSED GameMessage *msg)
 
 	//DEBUG_ASSERTCRASH(msg->getArgumentCount() == 1 || msg->getArgumentCount() == 2, ("%d arguments to MSG_NEW_GAME", msg->getArgumentCount()));
 	GameMode gameMode = (GameMode)msg->getArgument( 0 )->integer;
+
+	// Retro42 @bugfix 18/08/2026 A shell-map request must not replace a real game start that is already
+	// waiting for GameLogic::update() to load it. Menus queue MSG_NEW_GAME(GAME_SHELL) from their init
+	// (Shell::showShellMap), and a menu can be re-inited while such a start is pending: the Generals'
+	// Challenge score screen queues the next mission, then pops itself, which re-inits ChallengeMenu.
+	// Without this rule the shell message set m_gameMode to GAME_SHELL and the challenge map was loaded
+	// in shell mode (menu shown over the intro, control bar hidden, no starting base).
+	if ( gameMode == GAME_SHELL && m_startNewGame && m_gameMode != GAME_SHELL )
+	{
+		DEBUG_LOG(("GameLogic::onNewGame() - dropping GAME_SHELL request, game mode %d start is pending", m_gameMode));
+		return false;
+	}
 	Int rankPoints = 0;
 	GameDifficulty diff = DIFFICULTY_NORMAL;
 	if ( msg->getArgumentCount() >= 2 )

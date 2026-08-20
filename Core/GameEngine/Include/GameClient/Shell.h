@@ -131,7 +131,11 @@ public:
 	// pseudo-stack operations for manipulating layouts
 	void push( AsciiString filename, Bool shutdownImmediate = FALSE );	///< load new screen on top, optionally doing an immediate shutdown
 	void pop();																				///< pop top layout
-	void popImmediate();															///< pop now, don't wait for shutdown
+	// Retro42 @bugfix 19/08/2026 runInit=FALSE pops without running the init of the layout that becomes the
+	// new top. Use it when that layout is hidden right away (hideShell()) and is not going to be shown: a menu
+	// init may queue a shell-map game (Shell::showShellMap) and reset game-setup data, which must not happen
+	// while a real game is being started (score screen Continue -> next campaign mission).
+	void popImmediate( Bool runInit = TRUE );											///< pop now, don't wait for shutdown
 	void showShell( Bool runInit = TRUE );									///< init the top of stack
 	void hideShell();																	///< shutdown the top of stack
 	WindowLayout *top();															///< return top layout

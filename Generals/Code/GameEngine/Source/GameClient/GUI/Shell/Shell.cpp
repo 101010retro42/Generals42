@@ -423,9 +423,10 @@ void Shell::pop()
 	* gives the screen the opportunity to shutdown and tells the shutdown
 	* method that an immediate pop is going to take place.  When control returns
 	* from the shutdown() for the screen, it will be immediately popped off
-	* the stack */
+	* the stack. runInit=FALSE skips the init of the layout that becomes the new top
+	* (see Shell.h). */
 //-------------------------------------------------------------------------------------------------
-void Shell::popImmediate()
+void Shell::popImmediate( Bool runInit )
 {
 	WindowLayout *screen = top();
 
@@ -448,8 +449,9 @@ void Shell::popImmediate()
 	Bool immediatePop = TRUE;
 	screen->runShutdown( &immediatePop );
 
-	// pop the screen of the stack
-	doPop( FALSE );
+	// pop the screen of the stack. doPop() skips the new top's init when a push is impending;
+	// the same skip is wanted when the caller asked for no init.
+	doPop( !runInit );
 
 	if (TheIMEManager)
 		TheIMEManager->detach();
