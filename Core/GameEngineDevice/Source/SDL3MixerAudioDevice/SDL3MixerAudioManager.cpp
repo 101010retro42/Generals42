@@ -708,6 +708,7 @@ void SDL3MixerAudioManager::pauseAmbient(Bool shouldPause)
 //-------------------------------------------------------------------------------------------------
 void SDL3MixerAudioManager::playAudioEvent(const RefCountPtr<DynamicAudioEventRTS>& eventPtr)
 {
+	DEBUG_ASSERTCRASH(eventPtr != nullptr, ("playAudioEvent called without an event"));
 	AudioEventRTS* event = eventPtr.Peek();
 #ifdef INTENSIVE_AUDIO_DEBUG
 	DEBUG_LOG(("OPENAL (%d) - Processing play request: %d (%s)", TheGameLogic->getFrame(), event->getPlayingHandle(), event->getEventName().str()));
@@ -2657,6 +2658,12 @@ void SDL3MixerAudioManager::processFadingList(void)
 		}
 
 		++playing->m_framesFaded;
+		// GeneralsX @bugfix BenderAI 11/03/2026 pattern: guard the event before use
+		if (playing->m_audioEventRTS == nullptr) {
+			releasePlayingAudio(playing);
+			it = m_fadingAudio.erase(it);
+			continue;
+		}
 		Real volume = getEffectiveVolume(playing->m_audioEventRTS.Peek());
 		volume *= (1.0f - 1.0f * playing->m_framesFaded / getAudioSettings()->m_fadeAudioFrames);
 
