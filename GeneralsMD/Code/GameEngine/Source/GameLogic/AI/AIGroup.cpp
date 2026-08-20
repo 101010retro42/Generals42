@@ -3125,6 +3125,24 @@ void AIGroup::groupToggleOvercharge( CommandSourceType cmdSource )
 	std::list<Object *>::iterator i;
 	Object *obj;
 
+	// Retro42 @bugfix 20/08/2026 one state for the whole group. Retail could only ever have a
+	// single building selected here, so a per-member toggle() was the same thing. With building
+	// multiselect a mixed group INVERTED itself: the plant that was already overcharging switched
+	// off while the rest switched on. One click now drives every member to the same state --
+	// if any member is off, everything turns on; only when all are on does the click turn all off.
+	Bool anyOff = FALSE;
+	for( i = m_memberList.begin(); i != m_memberList.end(); ++i )
+	{
+		obj = *i;
+		for( BehaviorModule **bmi = obj->getBehaviorModules(); *bmi; ++bmi )
+		{
+			OverchargeBehaviorInterface *obi = (*bmi)->getOverchargeBehaviorInterface();
+			if( obi && !obi->isOverchargeActive() )
+				anyOff = TRUE;
+		}
+	}
+	const Bool target = anyOff;   // mixed or all-off -> all on; all-on -> all off
+
 	for( i = m_memberList.begin(); i != m_memberList.end(); ++i )
 	{
 
@@ -3136,7 +3154,7 @@ void AIGroup::groupToggleOvercharge( CommandSourceType cmdSource )
 		{
 
 			obi = (*bmi)->getOverchargeBehaviorInterface();
-			if( obi )
+			if( obi && obi->isOverchargeActive() != target )
 				obi->toggle();
 
 		}
