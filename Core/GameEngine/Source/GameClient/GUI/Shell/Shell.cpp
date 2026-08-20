@@ -47,6 +47,17 @@ Shell *TheShell = nullptr;  ///< the shell singleton definition
 
 
 // PUBLIC FUNCTIONS ///////////////////////////////////////////////////////////////////////////////
+// Retro42 20/08/2026 GENERALS42_SHELLLOG=1 traces every shell screen push/pop on stderr. The
+// trace is inherited from the GeneralsX menu debugging and has earned its keep (the menu-shell
+// instability and the challenge Continue bug both lived here), but it is a triage lever, not
+// standing output.
+static Bool shellLogEnabled( void )
+{
+	static const Bool s_on = getenv("GENERALS42_SHELLLOG") != nullptr;
+	return s_on;
+}
+#define SHELL_TRACE(args) do { if (shellLogEnabled()) { fprintf args; fflush(stderr); } } while (0)
+
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 Shell::Shell()
@@ -319,8 +330,7 @@ void Shell::hide( Bool hide )
 void Shell::push( AsciiString filename, Bool shutdownImmediate )
 {
 	// GeneralsX @feature BenderAI 18/02/2026 Debug logging for shell push
-	fprintf(stderr, "DEBUG: Shell::push() called with filename='%s'\n", filename.str());
-	fflush(stderr);
+	SHELL_TRACE((stderr, "DEBUG: Shell::push() called with filename='%s'\n", filename.str()));
 
 	// sanity
 	if( filename.isEmpty() )
@@ -343,8 +353,7 @@ void Shell::push( AsciiString filename, Bool shutdownImmediate )
 
 		DEBUG_LOG(( "Unable to load screen '%s', max '%d' reached",
 								filename.str(), MAX_SHELL_STACK ));
-		fprintf(stderr, "DEBUG: Shell::push() failed - max stack reached\n");
-		fflush(stderr);
+		SHELL_TRACE((stderr, "DEBUG: Shell::push() failed - max stack reached\n"));
 		return;
 
 	}
@@ -352,8 +361,7 @@ void Shell::push( AsciiString filename, Bool shutdownImmediate )
 	// set a push as pending with the layout name passed in
 	m_pendingPush = TRUE;
 	m_pendingPushName = filename;
-	fprintf(stderr, "DEBUG: Shell::push() marked as pending, will load '%s' next frame\n", filename.str());
-	fflush(stderr);
+	SHELL_TRACE((stderr, "DEBUG: Shell::push() marked as pending, will load '%s' next frame\n", filename.str()));
 
 	// get the top of the current stack
 	WindowLayout *currentTop = top();
@@ -682,19 +690,16 @@ void Shell::unlinkScreen( WindowLayout *screen )
 void Shell::doPush( AsciiString layoutFile )
 {
 	// GeneralsX @feature BenderAI 18/02/2026 Debug logging - actually pushing layout
-	fprintf(stderr, "DEBUG: Shell::doPush() called with layoutFile='%s'\n", layoutFile.str());
-	fflush(stderr);
+	SHELL_TRACE((stderr, "DEBUG: Shell::doPush() called with layoutFile='%s'\n", layoutFile.str()));
 
 	if(TheGameSpyInfo)
 			GameSpyCloseAllOverlays();
 	WindowLayout *newScreen;
 
 	// create new layout and load from window manager
-	fprintf(stderr, "DEBUG: About to call TheWindowManager->winCreateLayout('%s')\n", layoutFile.str());
-	fflush(stderr);
+	SHELL_TRACE((stderr, "DEBUG: About to call TheWindowManager->winCreateLayout('%s')\n", layoutFile.str()));
 	newScreen = TheWindowManager->winCreateLayout( layoutFile );
-	fprintf(stderr, "DEBUG: winCreateLayout returned: %p\n", newScreen);
-	fflush(stderr);
+	SHELL_TRACE((stderr, "DEBUG: winCreateLayout returned: %p\n", newScreen));
 	
 	DEBUG_ASSERTCRASH( newScreen != nullptr, ("Shell unable to load pending push layout") );
 
@@ -708,8 +713,7 @@ void Shell::doPush( AsciiString layoutFile )
 	newScreen->runInit( nullptr );
 	newScreen->bringForward();
 
-	fprintf(stderr, "DEBUG: Shell::doPush() completed successfully\n");
-	fflush(stderr);
+	SHELL_TRACE((stderr, "DEBUG: Shell::doPush() completed successfully\n"));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -771,8 +775,7 @@ void Shell::shutdownComplete( WindowLayout *screen, Bool impendingPush )
 	if( m_pendingPush )
 	{
 		// GeneralsX @feature BenderAI 18/02/2026 Debug logging - pending push being processed
-		fprintf(stderr, "DEBUG: Shell::update() - Processing pending push: '%s'\n", m_pendingPushName.str());
-		fflush(stderr);
+		SHELL_TRACE((stderr, "DEBUG: Shell::update() - Processing pending push: '%s'\n", m_pendingPushName.str()));
 
 		// do the push
 		doPush( m_pendingPushName );
@@ -780,8 +783,7 @@ void Shell::shutdownComplete( WindowLayout *screen, Bool impendingPush )
 		// no more pending pushy for you!
 		m_pendingPush = FALSE;
 		m_pendingPushName.set( "" );
-		fprintf(stderr, "DEBUG: Shell::update() - Push completed\n");
-		fflush(stderr);
+		SHELL_TRACE((stderr, "DEBUG: Shell::update() - Push completed\n"));
 
 	}
 	else if( m_pendingPop )
