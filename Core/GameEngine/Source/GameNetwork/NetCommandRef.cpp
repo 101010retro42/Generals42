@@ -43,6 +43,7 @@ NetCommandRef::NetCommandRef(NetCommandMsg *msg)
 	m_msg = msg;
 	m_next = nullptr;
 	m_prev = nullptr;
+	m_relay = 0;   // Retro42 20/08/2026 restore the upstream initialisation; two creation sites never call setRelay
 	m_msg->attach();
 	m_timeLastSent = -1;
 

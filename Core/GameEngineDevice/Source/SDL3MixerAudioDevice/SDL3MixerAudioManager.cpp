@@ -1216,8 +1216,10 @@ void SDL3MixerAudioManager::stopAllAudioImmediately(void)
 	PlayingAudio* playing;
 
 	for (it = m_playingSounds.begin(); it != m_playingSounds.end(); ) {
-		playing = *it;
+		playing = (*it);
 		if (!playing) {
+			// Retro42 @bugfix 20/08/2026 a null entry looped forever here; erase it and move on
+			it = m_playingSounds.erase(it);
 			continue;
 		}
 
@@ -1226,8 +1228,10 @@ void SDL3MixerAudioManager::stopAllAudioImmediately(void)
 	}
 
 	for (it = m_playing3DSounds.begin(); it != m_playing3DSounds.end(); ) {
-		playing = *it;
+		playing = (*it);
 		if (!playing) {
+			// Retro42 @bugfix 20/08/2026 a null entry looped forever here; erase it and move on
+			it = m_playing3DSounds.erase(it);
 			continue;
 		}
 
@@ -1238,6 +1242,8 @@ void SDL3MixerAudioManager::stopAllAudioImmediately(void)
 	for (it = m_playingStreams.begin(); it != m_playingStreams.end(); ) {
 		playing = (*it);
 		if (!playing) {
+			// Retro42 @bugfix 20/08/2026 a null entry looped forever here; erase it and move on
+			it = m_playingStreams.erase(it);
 			continue;
 		}
 
@@ -1248,6 +1254,8 @@ void SDL3MixerAudioManager::stopAllAudioImmediately(void)
 	for (it = m_fadingAudio.begin(); it != m_fadingAudio.end(); ) {
 		playing = (*it);
 		if (!playing) {
+			// Retro42 @bugfix 20/08/2026 a null entry looped forever here; erase it and move on
+			it = m_fadingAudio.erase(it);
 			continue;
 		}
 
@@ -2205,9 +2213,12 @@ Bool SDL3MixerAudioManager::killLowestPrioritySoundImmediately(AudioEventRTS* ev
 
 				if (playing->m_audioEventRTS && playing->m_audioEventRTS.Peek() == lowestPriorityEvent)
 				{
-					//Release this 3D sound channel immediately because we are going to play another sound in it's place.
+					// Release this 2D sound channel immediately because we are going to play another sound in its place.
+					// Retro42 @bugfix 20/08/2026 this branch iterates m_playingSounds but erased from
+					// m_playing3DSounds -- an iterator of one list erased from another, and the released
+					// entry stayed behind as a dangling pointer.
 					releasePlayingAudio(playing);
-					m_playing3DSounds.erase(it);
+					m_playingSounds.erase(it);
 					return TRUE;
 				}
 			}
@@ -2224,9 +2235,12 @@ Bool SDL3MixerAudioManager::killLowestPrioritySoundImmediately(AudioEventRTS* ev
 
 				if (playing->m_audioEventRTS && playing->m_audioEventRTS.Peek() == lowestPriorityEvent)
 				{
-					//Release this 3D sound channel immediately because we are going to play another sound in it's place.
+					// Release this 2D sound channel immediately because we are going to play another sound in its place.
+					// Retro42 @bugfix 20/08/2026 this branch iterates m_playingSounds but erased from
+					// m_playing3DSounds -- an iterator of one list erased from another, and the released
+					// entry stayed behind as a dangling pointer.
 					releasePlayingAudio(playing);
-					m_playing3DSounds.erase(it);
+					m_playingSounds.erase(it);
 					return TRUE;
 				}
 			}
@@ -2388,6 +2402,8 @@ void SDL3MixerAudioManager::processRequestList(void)
 	for (it = m_audioRequests.begin(); it != m_audioRequests.end(); /* empty */) {
 		AudioRequest* req = (*it);
 		if (req == NULL) {
+			// Retro42 @bugfix 20/08/2026 a null entry looped forever here; erase it and move on
+			it = m_audioRequests.erase(it);
 			continue;
 		}
 
@@ -2624,9 +2640,11 @@ void SDL3MixerAudioManager::processFadingList(void)
 	std::list<PlayingAudio*>::iterator it;
 	PlayingAudio* playing;
 
-	for (it = m_fadingAudio.begin(); it != m_fadingAudio.end(); /* emtpy */) {
+	for (it = m_fadingAudio.begin(); it != m_fadingAudio.end(); /* empty */) {
 		playing = *it;
 		if (!playing) {
+			// Retro42 @bugfix 20/08/2026 a null entry looped forever here; erase it and move on
+			it = m_fadingAudio.erase(it);
 			continue;
 		}
 
@@ -2817,8 +2835,10 @@ void SDL3MixerAudioManager::closeAnySamplesUsingFile(const void* fileToClose)
 	PlayingAudio* playing;
 
 	for (it = m_playingSounds.begin(); it != m_playingSounds.end(); ) {
-		playing = *it;
+		playing = (*it);
 		if (!playing) {
+			// Retro42 @bugfix 20/08/2026 a null entry looped forever here; erase it and move on
+			it = m_playingSounds.erase(it);
 			continue;
 		}
 
@@ -2832,8 +2852,10 @@ void SDL3MixerAudioManager::closeAnySamplesUsingFile(const void* fileToClose)
 	}
 
 	for (it = m_playing3DSounds.begin(); it != m_playing3DSounds.end(); ) {
-		playing = *it;
+		playing = (*it);
 		if (!playing) {
+			// Retro42 @bugfix 20/08/2026 a null entry looped forever here; erase it and move on
+			it = m_playing3DSounds.erase(it);
 			continue;
 		}
 

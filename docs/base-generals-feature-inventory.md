@@ -1,6 +1,6 @@
 # Base Generals feature inventory — what is LIVE, INERT, or ABSENT
 
-Measured 2026-08-16 against `dev-local` at `bc8ad7bc3`. Zero Hour (`GeneralsMD/`) is the reference;
+Measured 2026-08-16. Zero Hour (`GeneralsMD/`) is the reference;
 base Generals (`Generals/`) is the subject.
 
 ## Why this document exists
@@ -67,8 +67,8 @@ Neither `AISmartBehavior.{h,cpp}` (203 + 936) nor `AITargetScoring.{h,cpp}` (297
 | **Settle-facing** | **Backported 2026-08-16, not measured** (§4 step 6). |
 | **Static siege** | Guard scan + guard radius done 2026-08-16 (§4 step 6). The `DeployStyleAIUpdate` behaviour half is **BLOCKED**: base's module is a different retail implementation. |
 | **Group arrival / FAR-FILL** | `m_groupArrival` 0 refs in base. See §3. |
-| **Attack-move standoff** | **Backported 2026-08-16** (`AIStates.cpp` approach early-out re-armed for weapons ≥250 range, `AIUpdate.cpp` A-move poll every 6 frames for moving long-range units; `GENERALS42_NOSTANDOFF=1` / `GENERALS42_NOAMOVESTANDOFF=1` revert). Measured with `basefight.sh human-standoff`: 3 human Tomahawks A-moving onto 3 Battlemasters stop 18wu shorter (centroid x 1410 vs 1428), first kill 227 frames earlier (f445 vs f672), no Tomahawk lost vs one lost. Modest, in line with ZH's numbers. |
-| **Patrol** | **Backported 2026-08-16** (`170ba9bc1`): `AI_ATTACK_FOLLOW_PATH` state, command, `groupAttackFollowPath` body, stance override case, yellow route + pending preview in `W3dWaypointBuffer`. Verified with `basefight.sh human-patrol GENERALS42_AILOG=1` (legs cycle 0 1 2 1 0, ENGAGE inside the guard radius, Rangers killed, loop resumes). ⚠️ The memory-pool table (`GameMemoryInitPools_Generals.inl`) needs a line per new state class — the game exits during shell-map load without it. |
+| **Attack-move standoff** | **Backported 2026-08-16** (`AIStates.cpp` approach early-out re-armed for weapons ≥250 range, `AIUpdate.cpp` A-move poll every 6 frames for moving long-range units; `GENERALS42_NOSTANDOFF=1` / `GENERALS42_NOAMOVESTANDOFF=1` revert). Measured with a headless human-standoff scenario: 3 human Tomahawks A-moving onto 3 Battlemasters stop 18wu shorter (centroid x 1410 vs 1428), first kill 227 frames earlier (f445 vs f672), no Tomahawk lost vs one lost. Modest, in line with ZH's numbers. |
+| **Patrol** | **Backported 2026-08-16** (`170ba9bc1`): `AI_ATTACK_FOLLOW_PATH` state, command, `groupAttackFollowPath` body, stance override case, yellow route + pending preview in `W3dWaypointBuffer`. Verified headlessly with `GENERALS42_AILOG=1` (legs cycle 0 1 2 1 0, ENGAGE inside the guard radius, Rangers killed, loop resumes). ⚠️ The memory-pool table (`GameMemoryInitPools_Generals.inl`) needs a line per new state class — the game exits during shell-map load without it. |
 | **Group fan / corridor fix** | 9 refs ZH, 0 base. |
 | **Bump fix, kill-tech, tooltip work, idle backoff** | Small, all 0 in base. |
 
@@ -121,8 +121,8 @@ the same evening, outside the numbered steps: patrol, attack-move standoff, the 
 crush heartbeat + drive-through fix (both games), the gameplay-only rule
 `Stance::behaviourChangesApply()` for every unit-AI change (never the shell map, never a scripted
 cinematic), the bridge shroud fix and five other ZH-side fixes base's copies lacked, and one revert
-(main-menu hide) after a play-test. Everything is on `dev-local`, nothing pushed.
-Every "verified" below means a headless A/B in `harness/basefight.sh` read through the census — a
+(main-menu hide) after a play-test.
+Every "verified" below means a headless scripted A/B scenario read through the census — a
 human play-test of base is still the honest confirmation that it *feels* right.
 
 Ordered so that each step can be *verified* by the time it lands. That is why the harness comes
@@ -138,7 +138,7 @@ groups and watch them fight.
   `Generals/.../GameLogic.cpp` under `SAGE_TEST_HOOKS`. Zero Hour untouched (relinked only).
   Not ported, on purpose: `gate= then= patrol= enter= stance= attack= guard= grab=`, `PASSDUMP`,
   `SCN_CAM`, the FROZEN trace, and the `KILLTECH`/`TRACKPLAYER`/`AISTATS`/`SAVEAT` hooks.
-- **Verified:** `harness/basefight.sh ai-vs-ai` (dev-local only) — 6 America Crusaders attack-move
+- **Verified:** a scripted ai-vs-ai scenario — 6 America Crusaders attack-move
   into 4 China Battlemasters on Tournament Desert; census at `[SCENARIO-DONE]` f1022:
   America `lost=1 killed=4`, China `lost=4 killed=1`. Deterministic across two runs. The
   `human-amove` variant (Crusaders on the PLAYABLE human seat `p2`) also kills: `killed=3 lost=1`.
@@ -152,17 +152,14 @@ groups and watch them fight.
   - The hooks are engine code behind `#ifdef SAGE_TEST_HOOKS`, which **defaults OFF**
     (`cmake/config-build.cmake:53`) and is enabled only in our build dir. None of it reaches a
     public build. Keep the backport inside that guard.
-  - Harness **scripts** stay local: `/harness/` is gitignored and the public `reshaped` history was
-    rewritten to contain zero harness files. Tracked on `dev-local` only — never let one reach `main`.
-  - ⚠️ `units-ai-test` is a frozen *branch* (archaeology from before the fork reshape, last commit
-    2026-08-10). It is **not** the harness, and it does not restrict this work. An earlier draft of
-    this plan said otherwise and was wrong.
+  - Scenario **scripts** are not part of the repository (`/harness/` is gitignored); only the
+    engine-side hooks, guarded by `SAGE_TEST_HOOKS`, are tracked.
 - **Done when:** a scripted base-Generals run produces a kill, proven by a ScoreKeeper census.
 
 ### Step 2 — Verify the two features already landed but never seen to run · `IN PROGRESS`
 No new code. Uses Step 1.
-- **Retaliation in combat** · `DONE` (2026-08-16, headless) — `harness/basefight.sh human-idle
-  GENERALS42_RETALIATELOG=1`: 6 idle human Crusaders (seat `p2`, `type=human`) are attack-moved
+- **Retaliation in combat** · `DONE` (2026-08-16, headless) — a human-idle scenario with
+  `GENERALS42_RETALIATELOG=1`: 6 idle human Crusaders (seat `p2`, `type=human`) are attack-moved
   onto by 4 China Battlemasters. Log shows `[RETAL] f147 CALL victim=585 ... answered=5 declined=1`
   with five `[RETAL] ENTER` lines for the same frame; census at `[SCENARIO-DONE]` f660: America
   `lost=1 killed=4`. Later CALLs read `answered=0 declined=6` because the answerers are no longer
@@ -190,7 +187,7 @@ Roughly 60 lines: a standalone `shouldAutoCrush` plus two call sites (`wantToSqu
   It needs `splashRadiusOf` and a partition scan from `AISmartBehavior`. Base tanks will keep
   shooting at the infantryman a friendly is driving over. Whether that matters in base is a play-test
   question; nothing here measures it.
-- **Verified:** `harness/basefight.sh human-crush` — 4 human Crusaders attack-move onto 6 China
+- **Verified:** headless human-crush scenario — 4 human Crusaders attack-move onto 6 China
   Redguards 200wu away. ON: 5 Redguards die to `DAMAGE_CRUSH` (`[SCENARIO-GONE] ... type=1`) between
   f244 and f314, all under one tank. OFF (`GENERALS42_AUTOCRUSH=0`): all 6 die to
   `DAMAGE_ARMOR_PIERCING` (`type=2`) between f387 and f1294 — shot, four times slower. Same seed.
@@ -239,7 +236,7 @@ infantry is in the middle of capturing.
   call sites, all of which already carry the buildings filter" — that was wrong for
   `AIGuardMachine::lookForInnerTarget`, which carries no buildings filter in either game (guards
   attack any enemy structure in range; that is retail and it is the actual hole).
-- **Verified:** `harness/basefight.sh human-capture` — human Black Lotus captures an America power
+- **Verified:** headless human-capture scenario — human Black Lotus captures an America power
   plant (180-frame preparation) with 4 human Battlemasters guarding 100wu away. ON: guards had it
   at 500/800 before the capture started, stopped after; the capture completes at f560 and the
   human seat's census goes to `structures=2`. OFF (`GENERALS42_SPARE_CAPTURE=0`): plant destroyed at
@@ -292,7 +289,7 @@ implementation.
   - `AIGuardMachine::xfer` v2 → v4 (same fields and versions as ZH); `AIGuardOuterState::loadPostProcess`
     stray-token bugfix (same as ZH). Base's retail state wiring (RETURN first, aggressor → RETURN, no
     aggressor condition on INNER) is kept as is.
-- **Verified:** `harness/basefight.sh human-cb` — 4 human Battlemasters guarding, an allied power plant
+- **Verified:** headless human-cb scenario — 4 human Battlemasters guarding, an allied power plant
   100wu inside the area shelled by 2 Tomahawks 380wu from the post. ON: `[CB] AREA … answers for
   ally`, `ANSWER … responseR=365..395 chase`, both Tomahawks dead by f822, plant at 750/1500. OFF
   (`GENERALS42_NOCOUNTERBATTERY=1`): guards never move, plant destroyed at f1130 and its blast kills two
@@ -315,7 +312,7 @@ implementation.
 2,727 lines, 32 call sites, 10 files. **Its own chapter.** Do not attempt piecemeal — Step 3 exists
 precisely so the one feature with a play-test behind it does not have to wait for this. Not started
 on 2026-08-16 on purpose: steps 1–6 landed that day and this one deserves a fresh session, a
-census-first harness plan (`basefight.sh` now has the pieces: `guard= attack= power=`, `[SCENARIO-GONE]`,
+census-first scenario plan (the hooks now have the pieces: `guard= attack= power=`, `[SCENARIO-GONE]`,
 `[SCENARIO-HP]`), and a decision on which of the six behaviours are wanted in base at all.
 
 ### Not scheduled

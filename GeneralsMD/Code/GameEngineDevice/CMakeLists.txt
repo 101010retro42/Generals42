@@ -130,18 +130,10 @@ set(GAMEENGINEDEVICE_SRC
 # Retro42 16/08/2026 The Win32Device layer is the RETAIL Windows path (D3D8, Miles, DirectInput).
 # The Windows SDL3/Vulkan build (SAGE_USE_SDL3) uses the shared SDL3 layer from Core instead.
 if(WIN32 AND NOT SAGE_USE_SDL3)
-    # Windows-specific files (DirectX 8, Miles Sound, Win32 API)
-    list(APPEND GAMEENGINEDEVICE_SRC
-#        Source/Win32Device/Common/Win32BIGFile.cpp
-#        Source/Win32Device/Common/Win32BIGFileSystem.cpp
-        Source/Win32Device/Common/Win32GameEngine.cpp
-#        Source/Win32Device/Common/Win32LocalFile.cpp
-#        Source/Win32Device/Common/Win32LocalFileSystem.cpp
-        Source/Win32Device/Common/Win32OSDisplay.cpp
-        Source/Win32Device/GameClient/Win32DIKeyboard.cpp
-#        Source/Win32Device/GameClient/Win32DIMouse.cpp
-        Source/Win32Device/GameClient/Win32Mouse.cpp
-    )
+    # Windows-specific files (DirectX 8, Miles Sound, Win32 API).
+    # Retro42 20/08/2026 TheSuperHackers moved the whole per-game Win32Device tree into
+    # Core/GameEngineDevice; the sources named here no longer exist under this directory.
+    # A revived retail build must take them from the Core list instead.
 else()
     # Linux-specific files (SDL3, OpenAL+FFmpeg audio)
     # Retro42 @build 13/08/2026 The SDL3 platform layer (engine, mouse, keyboard) now lives in

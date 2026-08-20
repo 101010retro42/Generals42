@@ -1026,7 +1026,7 @@ void RecorderClass::handleCRCMessage(UnsignedInt newCRC, Int playerIndex, Bool f
 		return;
 	}
 
-Int localPlayerIndex = m_crcInfo->getLocalPlayer();
+	Int localPlayerIndex = m_crcInfo->getLocalPlayer();
 	const Player *p = ThePlayerList->getNthPlayer(playerIndex);
 	const Bool isLocalPlayer = !p || ThePlayerList->getSlotIndex(playerIndex) == localPlayerIndex;
 	if (isLocalPlayer)
