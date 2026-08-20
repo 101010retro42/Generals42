@@ -8,7 +8,7 @@ add_library(zi_always_no_pch INTERFACE) # Use this for Shared Libs with MFC AFX
 target_include_directories(zi_gameengine_include INTERFACE "GameEngine/Include")
 target_include_directories(zi_libraries_source_wwvegas INTERFACE "Libraries/Source/WWVegas")
 target_include_directories(zi_main INTERFACE "Main")
-target_include_directories(zi_always INTERFACE "CompatLib/Include")  # TheSuperHackers @build 08/02/2026 Add DirectX 8 compat headers
+target_include_directories(zi_always INTERFACE "${CMAKE_SOURCE_DIR}/Core/CompatLib/Include")  # Retro42: one shared copy, see root CMakeLists
 
 target_compile_definitions(zi_always INTERFACE
     RTS_ZEROHOUR=1
@@ -27,7 +27,6 @@ target_link_libraries(zi_always_no_pch INTERFACE
 )
 
 # CompatLib: Platform compatibility layer (Linux headers, d3d8lib config)
-add_subdirectory(CompatLib)
 
 # Contains internal libraries
 add_subdirectory(Libraries)

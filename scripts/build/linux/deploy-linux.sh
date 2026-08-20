@@ -130,6 +130,31 @@ patchelf --set-rpath '$ORIGIN' "${RUNTIME_DIR}/GeneralsX" 2>/dev/null || {
     echo "    Libraries will need LD_LIBRARY_PATH or manual RPATH setting"
 }
 
+# Retro42 14/08/2026: deploy the Data/INI overlay (loose files override BIG archives), e.g. the
+# assetpatch cameo-hd MappedImages override. Mirrors deploy-linux-zh.sh. See
+# tools/assetpatch/README.md. Regenerate against YOUR archives with:
+#   tools/assetpatch/apply.py --gamedir ~/GeneralsX/Generals
+DATA_INI_SRC="${PROJECT_ROOT}/GeneralsBase/Data/INI"
+if [[ -d "${DATA_INI_SRC}" ]]; then
+    mkdir -p "${RUNTIME_DIR}/Data"
+    cp -av "${DATA_INI_SRC}" "${RUNTIME_DIR}/Data/"
+fi
+
+# Retro42 14/08/2026: deploy the Art overlay (loose files override BIG archives): the unit-stance
+# badge atlas that Data/INI/MappedImages/HandCreated/zz_generalsx_stance.ini points at.
+ART_SRC="${PROJECT_ROOT}/GeneralsBase/Art"
+if [[ -d "${ART_SRC}" ]]; then
+    cp -av "${ART_SRC}" "${RUNTIME_DIR}/"
+fi
+
+# Retro42 14/08/2026: deploy ExtrasMenu.wnd (the Camera Settings overlay) so the engine can load
+# it via TheFileSystem — loose files override BIG archives. Mirrors deploy-linux-zh.sh.
+EXTRAS_WND_SRC="${PROJECT_ROOT}/GeneralsBase/Data/Window/Menus/ExtrasMenu.wnd"
+if [[ -f "${EXTRAS_WND_SRC}" ]]; then
+    mkdir -p "${RUNTIME_DIR}/Window/Menus"
+    cp -v "${EXTRAS_WND_SRC}" "${RUNTIME_DIR}/Window/Menus/ExtrasMenu.wnd"
+fi
+
 # Copy run wrapper script
 echo "  Copying run.sh wrapper..."
 cat > "${RUNTIME_DIR}/run.sh" << 'EOF'

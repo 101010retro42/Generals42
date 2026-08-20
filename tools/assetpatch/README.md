@@ -16,6 +16,19 @@ loose files over archive contents, so every patch is:
 ./apply.py --gamedir DIR    # other game directory
 ```
 
+### Base Generals
+
+The same patches work on the base game — it authors cameos the same way. The default `--gamedir`
+is Zero Hour, so name the base game explicitly:
+
+```
+./apply.py --gamedir ~/GeneralsX/Generals
+```
+
+Measured 14/08/2026: 101 button cameos repointed (Zero Hour has more units, hence more there).
+The committed overlay lives at `GeneralsBase/Data/INI/MappedImages/TextureSize_512/` and
+`scripts/build/linux/deploy-linux.sh` installs it, mirroring the Zero Hour side.
+
 ## Patches
 
 ### cameo-hd

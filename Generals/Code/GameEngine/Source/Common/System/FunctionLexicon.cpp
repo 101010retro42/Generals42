@@ -95,6 +95,7 @@ static FunctionLexicon::TableEntry gameWinSystemTable[] =
 
 	{ NAMEKEY_INVALID, "MOTDSystem",                         (void*)MOTDSystem },
 	{ NAMEKEY_INVALID, "MainMenuSystem",                     (void*)MainMenuSystem },
+	{ NAMEKEY_INVALID, "ExtrasMenuSystem",                   (void*)ExtrasMenuSystem },
 	{ NAMEKEY_INVALID, "OptionsMenuSystem",                  (void*)OptionsMenuSystem },
 	{ NAMEKEY_INVALID, "SinglePlayerMenuSystem",             (void*)SinglePlayerMenuSystem },
 	{ NAMEKEY_INVALID, "QuitMenuSystem",                     (void*)QuitMenuSystem },
@@ -239,6 +240,7 @@ static FunctionLexicon::TableEntry winLayoutInitTable[] =
 {
 
 	{ NAMEKEY_INVALID, "MainMenuInit",                  (void*)MainMenuInit },
+	{ NAMEKEY_INVALID, "ExtrasMenuInit",                (void*)ExtrasMenuInit },
 	{ NAMEKEY_INVALID, "OptionsMenuInit",               (void*)OptionsMenuInit },
 	{ NAMEKEY_INVALID, "SaveLoadMenuInit",              (void*)SaveLoadMenuInit },
 	{ NAMEKEY_INVALID, "SaveLoadMenuFullScreenInit",    (void*)SaveLoadMenuFullScreenInit },

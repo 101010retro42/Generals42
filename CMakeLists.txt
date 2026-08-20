@@ -37,7 +37,7 @@ project(genzh LANGUAGES C CXX)
 # Linux port: Make CompatLib headers globally accessible so Core libraries (WWLib, WWMath, etc.)
 # can access platform compatibility types when building for non-Windows platforms
 if(UNIX)
-    include_directories(${CMAKE_SOURCE_DIR}/Generals/Code/CompatLib/Include)
+    include_directories(${CMAKE_SOURCE_DIR}/Core/CompatLib/Include)
 endif()
 
 # Compiler cache (ccache) – must be included before compilers.cmake so the
@@ -121,12 +121,16 @@ add_subdirectory(resources)
 
 add_subdirectory(Core)
 
-# GeneralsX @bugfix GitHubCopilot 14/04/2026 CompatLib must be configured on UNIX even when
-# only Generals (not ZH) is built. It sets up the d3d8lib INTERFACE includes for the D3D8 headers
-# (windows_base.h) that core_wwcommon depends on transitively. When ZH is built,
-# GeneralsMD/Code/CMakeLists.txt already includes CompatLib via add_subdirectory.
-if(UNIX AND NOT RTS_BUILD_ZEROHOUR)
-    add_subdirectory(GeneralsMD/Code/CompatLib)
+# Retro42 @build 15/08/2026 CompatLib now lives in Core and is built ONCE for both games.
+# It was previously a trap: the root CMakeLists put GENERALS' copy of the headers on the global
+# include path while the library was built from ZERO HOUR's copy, so the whole build compiled
+# against one copy and linked a binary compiled from the other. They were identical, so it worked —
+# but any divergence would have been a silent ODR/ABI mismatch. Base Generals' copy had no Source
+# and no CMakeLists at all: it was never built, only included.
+# It also sets up the d3d8lib INTERFACE includes for the D3D8 headers (windows_base.h) that
+# core_wwcommon depends on transitively, so it must be configured before the games.
+if(UNIX)
+    add_subdirectory(Core/CompatLib)
 endif()
 
 # SagePatch (casual QoL extras: screenshot, cursor lock, brightness, etc.)

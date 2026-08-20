@@ -857,11 +857,21 @@ void Player::initFromDict(const Dict* d)
 			m_playerName = qualTemplatePlayerName;
 			AsciiString qualifier;
 			qualifier.format("%d", m_mpStartIndex);
-			ScriptList *scripts = TheSidesList->getSkirmishSideInfo(skirmishNdx)->getScriptList()->duplicateAndQualify(
-						qualifier, qualTemplatePlayerName, pname);
+			// Retro42 @bugfix 14/08/2026 A skirmish side is not obliged to carry a script list, and
+			// several base Generals maps ship without one — getScriptList() then returns null and
+			// this dereferenced it, killing the game while the players were still being built.
+			// Zero Hour has guarded this for a long time (Player.cpp, `found && ...getScriptList()`);
+			// base Generals never received the guard. Found by starting a headless skirmish, which
+			// was only possible once the AI-match test hook was ported.
+			ScriptList *srcScripts = TheSidesList->getSkirmishSideInfo(skirmishNdx)->getScriptList();
+			if (srcScripts)
+			{
+				ScriptList *scripts = srcScripts->duplicateAndQualify(
+							qualifier, qualTemplatePlayerName, pname);
 
-			deleteInstance(TheSidesList->getSideInfo(getPlayerIndex())->getScriptList());
-			TheSidesList->getSideInfo(getPlayerIndex())->setScriptList(scripts);
+				deleteInstance(TheSidesList->getSideInfo(getPlayerIndex())->getScriptList());
+				TheSidesList->getSideInfo(getPlayerIndex())->setScriptList(scripts);
+			}
 
 			for (i=0; i<TheSidesList->getNumTeams(); i++) {
 				if (TheSidesList->getTeamInfo(i)->getDict()->getAsciiString(TheKey_teamOwner) == pname)

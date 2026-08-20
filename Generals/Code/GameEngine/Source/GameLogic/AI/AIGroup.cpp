@@ -2293,6 +2293,40 @@ void AIGroup::groupAttackFollowPath( const std::vector<Coord3D>* path, Bool loop
 //-------------------------------------------------------------------------------------------------
 void AIGroup::groupSetStance( Int stance, CommandSourceType cmdSource )
 {
+	std::list<Object *>::iterator i;
+
+	if (stance < 0)
+	{
+		Int common = -1;
+		Bool mixed = FALSE;
+		for( i = m_memberList.begin(); i != m_memberList.end(); ++i )
+		{
+			AIUpdateInterface *ai = (*i)->getAIUpdateInterface();
+			if (!ai)
+				continue;
+			const Int s = (Int)ai->getStance();
+			if (common < 0)
+				common = s;
+			else if (common != s)
+			{
+				mixed = TRUE;
+				break;
+			}
+		}
+		if (common < 0)
+			return;										// nothing in the group has an AI to put on a rung
+		stance = (Int)Stance::nextRung( (UnitStance)common, mixed );
+	}
+
+	if (stance < 0 || stance >= (Int)STANCE_COUNT)
+		return;
+
+	for( i = m_memberList.begin(); i != m_memberList.end(); ++i )
+	{
+		AIUpdateInterface *ai = (*i)->getAIUpdateInterface();
+		if (ai)
+			ai->setStance( (UnitStance)stance );
+	}
 }
 
 /**

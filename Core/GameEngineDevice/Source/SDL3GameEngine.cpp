@@ -356,6 +356,44 @@ void SDL3GameEngine::pollSDL3Events(void)
 		}
 	}
 
+	// Retro42 test hook (GENERALS42_WHEEL="frame:delta[;frame:delta...]"): inject synthetic mouse
+	// WHEEL events through the real SDL path. The wheel is how the player zooms the tactical camera,
+	// and there was no way to exercise it headlessly — which is what left "does zoom behave the same
+	// in both games" unanswerable. Pair with GENERALS42_CAMLOG=1 to see the resulting camera height.
+	{
+		static const char* s_wheel = getenv("GENERALS42_WHEEL");
+		extern volatile long long g_rhiPresentedFrames;
+		const unsigned s_frame = (unsigned)g_rhiPresentedFrames;
+		static unsigned s_lastWheelFrame = (unsigned)-1;
+		if (s_wheel && *s_wheel && s_frame != s_lastWheelFrame) {
+			s_lastWheelFrame = s_frame;
+			static char s_buf[512]; static bool s_init = false;
+			if (!s_init) { strncpy(s_buf, s_wheel, sizeof(s_buf) - 1); s_init = true; }
+			char *saveptr = nullptr;
+			int idx = 0;
+			for (char *tok = strtok_r(s_buf, ";", &saveptr); tok; tok = strtok_r(nullptr, ";", &saveptr)) {
+				unsigned f = 0; float delta = 0;
+				if (sscanf(tok, "%u:%f", &f, &delta) != 2)
+					continue;
+				// One-shot per token, keyed on "frame reached" rather than an exact match: the
+				// presented-frame counter skips values between polls, so equality almost never hits.
+				static bool s_fired[32] = { false };
+				if (idx >= 32 || s_fired[idx] || s_frame < f)
+					{ ++idx; continue; }
+				s_fired[idx] = true;
+				++idx;
+				SDL_Event wev;
+				SDL_zero(wev);
+				wev.type = SDL_EVENT_MOUSE_WHEEL;
+				wev.wheel.windowID = SDL_GetWindowID(m_SDLWindow);
+				wev.wheel.y = delta;
+				SDL_PushEvent(&wev);
+				fprintf(stderr, "WHEEL: injected y=%.1f (frame %u)\n", delta, s_frame);
+			}
+			strncpy(s_buf, s_wheel, sizeof(s_buf) - 1);
+		}
+	}
+
 	// Retro42 test hook (GENERALS42_KEY="frame:key[:d|u][;...]"): inject synthetic key events
 	// through the real SDL path — pairs with GENERALS42_CLICK for headless UI testing that needs
 	// hotkeys or held modifiers (e.g. guard 'g', Alt for the patrol gesture). Same RHI-presented

@@ -81,6 +81,7 @@
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/RankInfo.h"
 #include "GameLogic/ScriptEngine.h"
+#include "GameNetwork/GameInfo.h"   // Retro42: SkirmishGameInfo, for the headless AI-match test hook
 #include "GameLogic/SidesList.h"
 
 #include "GameClient/ClientInstance.h"
@@ -891,15 +892,223 @@ extern HWND ApplicationHWnd;
 /** -----------------------------------------------------------------------------------------------
  * The "main loop" of the game engine. It will not return until the game exits.
  */
+#ifdef SAGE_TEST_HOOKS
+// Retro42 14/08/2026: ported from Zero Hour. Builds a full SkirmishGameInfo (slots, player
+// templates, start positions, colours, map CRC) and starts a skirmish — the menu-side game info
+// that GENERALS42_STARTMAP does NOT set up, which is why STARTMAP crashes on maps that need it.
+// Spec: GENERALS42_AIMATCH="map=Maps\\X\\X.map;ai=m,0,1,1;ai=m,1,2,2;seed=0"
+static void startAiMatchFromEnv(const char* spec)
+{
+	AsciiString map;
+	Int seed = 0;
+	Int speed = 1000; // "no limit" game-speed sentinel: run the sim as fast as the loop allows
+	struct AiSlotSpec { SlotState state; Int tmpl; Int startPos; Int color; };
+	std::vector<AiSlotSpec> ais;
+
+	const char* p = spec;
+	while (*p)
+	{
+		const char* end = strchr(p, ';');
+		size_t len = end ? (size_t)(end - p) : strlen(p);
+		char buf[256];
+		if (len >= sizeof(buf)) len = sizeof(buf) - 1;
+		memcpy(buf, p, len);
+		buf[len] = 0;
+		char* eq = strchr(buf, '=');
+		if (eq)
+		{
+			*eq = 0;
+			char* val = eq + 1;
+			if (strcmp(buf, "map") == 0) map = val;
+			else if (strcmp(buf, "seed") == 0) seed = atoi(val);
+			else if (strcmp(buf, "speed") == 0) speed = atoi(val);
+			else if (strncmp(buf, "ai", 2) == 0)
+			{
+				AiSlotSpec s;
+				s.state = SLOT_MED_AI;
+				s.tmpl = 0;
+				s.startPos = (Int)ais.size() + 1;
+				s.color = (Int)ais.size() + 1;
+				char* tok = strtok(val, ",");
+				if (tok) s.state = (tok[0] == 'e') ? SLOT_EASY_AI : (tok[0] == 'b') ? SLOT_BRUTAL_AI : SLOT_MED_AI;
+				tok = strtok(nullptr, ",");
+				if (tok) s.tmpl = atoi(tok);
+				tok = strtok(nullptr, ",");
+				if (tok) s.startPos = atoi(tok);
+				tok = strtok(nullptr, ",");
+				if (tok) s.color = atoi(tok);
+				ais.push_back(s);
+			}
+		}
+		p = end ? end + 1 : p + len;
+	}
+
+	// a PLAYABLE local slot + one AI is a valid 2-player skirmish (the sandbox launcher);
+	// without a playable human, an AI match needs at least two AIs.
+	size_t minAis = getenv("GENERALS42_AIMATCH_PLAYABLE") != nullptr ? 1 : 2;
+	if (map.isEmpty() || ais.size() < minAis)
+	{
+		fprintf(stderr, "GENERALS42_AIMATCH: need map=... and at least %d ai slots\n", (Int)minAis);
+		return;
+	}
+
+	if (TheGameLogic->isInGame())
+		TheGameLogic->clearGameData(FALSE);
+
+	if (!TheSkirmishGameInfo)
+		TheSkirmishGameInfo = NEW SkirmishGameInfo;
+	else if (TheSkirmishGameInfo->isInGame())
+		TheSkirmishGameInfo->endGame();
+	TheSkirmishGameInfo->init();
+	TheSkirmishGameInfo->clearSlotList();
+	TheSkirmishGameInfo->reset();
+	TheSkirmishGameInfo->setLocalIP(TheSkirmishGameInfo->getSlot(0)->getIP());
+	TheSkirmishGameInfo->enterGame();
+
+	// slot 0: local player. Normally an inert observer (maps to FactionObserver in
+	// GameLogic::startNewGame). GENERALS42_AIMATCH_PLAYABLE=<templateIdx> makes it a real playable
+	// faction instead — exercises the real-player render path (base, command bar, shroud) that the
+	// observer POV never touches, for reproducing player-only crashes headlessly.
+	GameSlot localSlot;
+	localSlot.setState(SLOT_PLAYER, UnicodeString(L"aimatch"));
+	const char* playableEnv = getenv("GENERALS42_AIMATCH_PLAYABLE");
+	if (playableEnv != nullptr)
+	{
+		localSlot.setPlayerTemplate(atoi(playableEnv));
+		localSlot.setStartPos(0);
+		localSlot.setColor(0);
+		localSlot.setTeamNumber(-1);
+		fprintf(stderr, "GENERALS42_AIMATCH: slot 0 PLAYABLE template=%d\n", atoi(playableEnv));
+	}
+	else
+	{
+		localSlot.setPlayerTemplate(PLAYERTEMPLATE_OBSERVER);
+	}
+	TheSkirmishGameInfo->setSlot(0, localSlot);
+
+	for (size_t i = 0; i < ais.size(); ++i)
+	{
+		GameSlot s;
+		s.setState(ais[i].state);
+		s.setPlayerTemplate(ais[i].tmpl);
+		s.setStartPos(ais[i].startPos);
+		s.setColor(ais[i].color);
+		s.setTeamNumber(-1);
+		TheSkirmishGameInfo->setSlot((Int)i + 1, s);
+		fprintf(stderr, "GENERALS42_AIMATCH: slot %d state=%d template=%d startPos=%d color=%d\n",
+			(Int)i + 1, (Int)ais[i].state, ais[i].tmpl, ais[i].startPos, ais[i].color);
+	}
+
+	TheSkirmishGameInfo->setSeed(seed);
+	const MapMetaData* md = TheMapCache ? TheMapCache->findMap(map) : nullptr;
+	if (md == nullptr)
+	{
+		// starting with an unloadable map leaves a half-initialized skirmish that crashes later;
+		// bail out to the shell instead.
+		fprintf(stderr, "GENERALS42_AIMATCH: map '%s' not found in map cache, aborting\n", map.str());
+		delete TheSkirmishGameInfo;
+		TheSkirmishGameInfo = nullptr;
+		return;
+	}
+	TheSkirmishGameInfo->setMap(map);
+	TheSkirmishGameInfo->setMapCRC(md->m_CRC);
+	TheSkirmishGameInfo->setMapSize(md->m_filesize);
+
+	fprintf(stderr, "GENERALS42_AIMATCH: starting '%s' seed=%d speed=%d ais=%d\n",
+		map.str(), seed, speed, (Int)ais.size());
+
+	TheWritableGlobalData->m_mapName = TheSkirmishGameInfo->getMap();
+	TheSkirmishGameInfo->startGame(0);
+	InitRandom(seed);
+
+	GameMessage* msg = TheMessageStream->appendMessage(GameMessage::MSG_NEW_GAME);
+	msg->appendIntegerArgument(GAME_SKIRMISH);
+	msg->appendIntegerArgument(DIFFICULTY_NORMAL);
+	msg->appendIntegerArgument(0);
+	msg->appendIntegerArgument(speed); // game speed (logic rate) under the render/logic decouple
+	if (TheShell)
+		TheShell->hideShell();
+}
+#endif // SAGE_TEST_HOOKS
+
 void GameEngine::execute()
 {
 #if defined(RTS_DEBUG)
 	DWORD startTime = timeGetTime() / 1000;
 #endif
 
+#ifdef SAGE_TEST_HOOKS
+	// Retro42 14/08/2026: headless test hooks, compiled in only with -DSAGE_TEST_HOOKS=ON and inert
+	// unless their environment variable is set. Ported from Zero Hour, which has had them since the
+	// unit-AI chapters. Without these there is no way to reach GAMEPLAY in base Generals without a
+	// human driving the menus, so nothing past the main menu could be verified.
+	//
+	// GENERALS42_STARTMAP=<Maps\...\x.map>: start a fresh single-player game on that map from the
+	// shell, using the same MSG_NEW_GAME the menus send. Fires once, ~120 frames in, which is late
+	// enough for the shell to be up.
+	const char* startMapEnv = getenv("GENERALS42_STARTMAP");
+	int         startMapCountdown = startMapEnv ? 120 : -1;
+	// GENERALS42_QUITAFTER=<n>: end the process n logic frames after the match is running, so a
+	// scripted run finishes on its own instead of waiting for a timeout.
+	// GENERALS42_AIMATCH: headless skirmish with real player setup (see startAiMatchFromEnv above).
+	const char* aiMatchEnv = getenv("GENERALS42_AIMATCH");
+	int         aiMatchCountdown = aiMatchEnv ? 120 : -1;
+	const char* quitAfterEnv = getenv("GENERALS42_QUITAFTER");
+	const int   quitAfterFrame = quitAfterEnv ? atoi(quitAfterEnv) : -1;
+#endif // SAGE_TEST_HOOKS
+
 	// pretty basic for now
 	while( !m_quitting )
 	{
+#ifdef SAGE_TEST_HOOKS
+		// Retro42: one-shot map start. try/catch so a bad map name fails back to the shell instead
+		// of escaping to main() and killing the process.
+		if (startMapCountdown > 0 && --startMapCountdown == 0)
+		{
+			try
+			{
+				fprintf(stderr, "GENERALS42_STARTMAP: starting map '%s'\n", startMapEnv);
+				TheWritableGlobalData->m_pendingFile = AsciiString(startMapEnv);
+				GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_NEW_GAME );
+				msg->appendIntegerArgument(GAME_SINGLE_PLAYER);
+				msg->appendIntegerArgument(TheScriptEngine->getGlobalDifficulty());
+				msg->appendIntegerArgument(0);
+				// the 4th argument is the game speed (logic rate), not the render fps cap
+				msg->appendIntegerArgument(TheFramePacer->isLogicTimeScaleEnabled() ? TheFramePacer->getLogicTimeScaleFps() : 1000);
+				InitRandom(0);
+				if (TheShell) TheShell->hideShell();
+			}
+			catch (...)
+			{
+				fprintf(stderr, "GENERALS42_STARTMAP: exception during start\n");
+			}
+		}
+
+		// Retro42: one-shot AI-vs-AI skirmish start (see startAiMatchFromEnv above).
+		// Only count down while the SHELL game is actually running (map loaded, logic ticking) —
+		// firing during the initial shell-map load races the loader and can deadlock the engine.
+		if (aiMatchCountdown > 0 && TheGameLogic && TheGameLogic->isInShellGame() && TheGameLogic->getFrame() > 30
+				&& --aiMatchCountdown == 0)
+		{
+			try
+			{
+				startAiMatchFromEnv(aiMatchEnv);
+			}
+			catch (...)
+			{
+				fprintf(stderr, "GENERALS42_AIMATCH: exception during start\n");
+			}
+		}
+
+		// Retro42: quit once the match has run far enough.
+		if (quitAfterFrame > 0 && TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame()
+				&& (Int)TheGameLogic->getFrame() >= quitAfterFrame)
+		{
+			fprintf(stderr, "GENERALS42_QUITAFTER: reached frame %u, quitting\n", TheGameLogic->getFrame());
+			setQuitting(TRUE);
+		}
+#endif // SAGE_TEST_HOOKS
+
 
 		//if (TheGlobalData->m_vTune)
 		{

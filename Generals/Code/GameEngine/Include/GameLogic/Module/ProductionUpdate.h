@@ -91,10 +91,11 @@ public:
 	ExitDoorType getExitDoor() const { return m_exitDoor; }
 	void setExitDoor(ExitDoorType exitDoor) { m_exitDoor = exitDoor; }
 
-	/// Retro42 repeat-production is Zero Hour only for now; these answer what the shared control-bar
-	/// code needs to draw a plain retail queue — nothing repeats, and every entry is already paid.
-	Bool isRepeating() const { return FALSE; }
-	Bool isPaid() const { return TRUE; }
+	/// Retro42 repeat-production: entry re-queues itself at the tail when it completes
+	Bool isRepeating() const { return m_repeating; }
+
+	/// Retro42 repeat-production: unpaid entries are waiting for funds and never build
+	Bool isPaid() const { return m_paid; }
 
 protected:
 
@@ -110,6 +111,8 @@ protected:
 	Int m_productionQuantityTotal;										///< it is now possible to construct multiple units simultaneously.
 	Int m_productionQuantityProduced;									///< And we need to allow pausing within an entry, so we keep track of number of sub-successes
 	ExitDoorType m_exitDoor;
+	Bool m_repeating;																	///< Retro42 repeat-production: re-queue at tail on completion
+	Bool m_paid;																			///< Retro42 repeat-production: FALSE while waiting for funds after a repeat cycle
 
 	ProductionEntry *m_next;													///< next in list
 	ProductionEntry *m_prev;													///< prev in list
@@ -166,11 +169,12 @@ public:
 	virtual void cancelUnitCreate( ProductionID productionID ) = 0;
 	virtual void cancelAllUnitsOfType( const ThingTemplate *unitType) = 0;
 
-	/// Retro42 repeat-production: flag an already-queued entry as repeating (no-op in Generals)
+	/// Retro42 repeat-production: flag an already-queued entry as repeating
 	virtual void markProductionRepeating( ProductionID productionID ) {}
 
-	/// Retro42 repeat-production: logic-side ID allocator for entries the logic queues itself.
-	/// Generals has no repeat-production, so nothing ever queues one — see markProductionRepeating.
+	/// Retro42: allocate a production ID from the logic-only counter (disjoint high range) for
+	/// entries the game logic queues itself — multi-factory distribution and repeat re-queue — so
+	/// they never collide with client-allocated IDs from a factory's own requestUniqueUnitID().
 	virtual ProductionID requestLogicUniqueUnitID() { return PRODUCTIONID_INVALID; }
 
 	virtual void cancelAndRefundAllProduction() = 0;
@@ -220,6 +224,9 @@ public:
 	not unique among multiple source objects */
 	virtual ProductionID requestUniqueUnitID() override { ProductionID tmp = m_uniqueID; m_uniqueID = (ProductionID)(m_uniqueID+1); return tmp; }
 
+	/// Retro42: logic-side ID counter (shared with repeat re-queue), disjoint 0x40000000 range
+	virtual ProductionID requestLogicUniqueUnitID() override { ProductionID tmp = m_repeatUniqueID; m_repeatUniqueID = (ProductionID)(m_repeatUniqueID+1); return tmp; }
+
 	virtual Bool queueUpgrade( const UpgradeTemplate *upgrade ) override;				///< queue upgrade "research"
 	virtual void cancelUpgrade( const UpgradeTemplate *upgrade ) override;				///< cancel upgrade "research"
 	virtual Bool isUpgradeInQueue( const UpgradeTemplate *upgrade ) const override;		///< is the upgrade in our production queue already
@@ -230,6 +237,8 @@ public:
 	virtual void cancelAllUnitsOfType( const ThingTemplate *unitType) override;	///< cancel all production of type unitType
 
 	virtual void cancelAndRefundAllProduction() override;									///< cancel and refund anything in the production queue
+
+	virtual void markProductionRepeating( ProductionID productionID ) override;	///< Retro42 repeat-production
 
 	virtual UnsignedInt getProductionCount() const override { return m_productionCount; }    ///< return # of things in the production queue
 
@@ -257,6 +266,10 @@ protected:
 
 	void updateDoors();														///< update the door behavior
 
+	// Retro42 repeat-production
+	void attemptToFundWaitingEntries();							///< pay for unpaid (repeat) entries, strictly in queue order
+	void queueRepeatEntry( const ThingTemplate *unitType );	///< re-queue a finished repeating entry at the tail, unpaid
+
 	struct DoorInfo
 	{
 		UnsignedInt m_doorOpenedFrame;											///< for producer objects that have a door open/close animation when they make something
@@ -269,6 +282,11 @@ protected:
 	ProductionEntry*		m_productionQueue;							///< queue of things we want to build
 	ProductionEntry*		m_productionQueueTail;					///< tail pointer for m_productionQueue
 	ProductionID				m_uniqueID;											///< unique ID counter for producing units
+	// Retro42 repeat-production: requeued entries get IDs from a logic-only counter in a
+	// disjoint range.  m_uniqueID is advanced by the CLIENT UI at click time (retail design),
+	// so its state differs between a live session and a replay resim (no client clicks) —
+	// logic must never allocate from it or recorded cancel messages point at the wrong entry.
+	ProductionID				m_repeatUniqueID;
 	UnsignedInt					m_productionCount;							///< # of things in the production queue
 	UnsignedInt					m_constructionCompleteFrame;		///< frame construction was complete on
 	DoorInfo						m_doors[DOOR_COUNT_MAX];

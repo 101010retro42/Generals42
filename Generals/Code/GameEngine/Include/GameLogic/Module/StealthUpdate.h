@@ -126,6 +126,8 @@ public:
 
 	// ??? ugh
 	Bool isDisguised() const { return m_disguiseAsTemplate != nullptr; }
+	/// Retro42 stances: TRUE when this unit is cloaked BY NATURE (see UnitStance.cpp hasInnateStealth)
+	Bool isInnateStealth() const { return getStealthUpdateModuleData()->m_innateStealth; }
 	Int getDisguisedPlayerIndex() const { return m_disguiseAsPlayerIndex; }
 	const ThingTemplate *getDisguisedTemplate() { return m_disguiseAsTemplate; }
 	void markAsDetected( UnsignedInt numFrames = 0 );

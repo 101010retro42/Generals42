@@ -31,6 +31,7 @@
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIStateMachine.h"
+#include "GameLogic/UnitStance.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/LocomotorSet.h"
 
@@ -330,10 +331,21 @@ public:
 	// this is used for Chinooks, so the pathfinder doesn't make 'em avoid 'em... for combat drops!
 	virtual ObjectID getBuildingToNotPathAround() const { return INVALID_ID; }
 
+	// Retro42 stances: a unit that never moves on its own (siege deployed). Zero Hour's
+	// DeployStyleAIUpdate overrides this; base Generals has no override yet, so it is always false
+	// and the stance gates behave as they do for any mobile unit.
+	virtual Bool isStaticSiege() const { return false; }
+
 	// Retro42 arrival: TRUE for a group-arrival member that has settled, which makes it immovable to
 	// its own group in the pathfinder. Group arrival is Zero Hour only for now, so nothing here ever
 	// settles and the shared pathfinder keeps its retail behaviour.
 	Bool isSettled() const { return FALSE; }
+
+	// Retro42 per-unit stances (see GameLogic/UnitStance.h). Every object carries a rung, including
+	// ones the player cannot reach; the gates in Stance:: decide what a rung MEANS, so read through
+	// Stance::stanceOf()/the gate helpers rather than here — they honour GENERALS42_NOSTANCES.
+	UnitStance getStance() const { return (UnitStance)m_stance; }
+	void setStance( UnitStance s ) { m_stance = (UnsignedByte)s; }
 
 	// AI Interface implementation -----------------------------------------------------------------------
 	virtual Bool isIdle() const;
@@ -581,6 +593,8 @@ public:
 	// while the move is the original command source.  John A.
 	void friend_setLastCommandSource( CommandSourceType source ) {m_lastCommandSource = source;}
 
+	/// Retro42 stances: the raw AutoAcquireEnemiesWhenIdle bits, which decide a unit's default rung
+	UnsignedInt getAutoAcquireBits() const { return getAIUpdateModuleData()->m_autoAcquireEnemiesWhenIdle; }
 	Bool canAutoAcquire() const { return getAIUpdateModuleData()->m_autoAcquireEnemiesWhenIdle; }
 	Bool canAutoAcquireWhileStealthed() const { return getAIUpdateModuleData()->m_autoAcquireEnemiesWhenIdle & AAS_Idle_Stealthed; }
 
@@ -678,6 +692,7 @@ private:
 
 	AIStateMachine*			m_stateMachine;							///< the state machine
 	UnsignedInt					m_nextEnemyScanTime;				///< how long until the next enemy scan
+	UnsignedByte				m_stance;										///< Retro42 per-unit stance (UnitStance). Set from the template in onObjectCreated; xfer'd from version 4.
 	ObjectID						m_currentVictimID;					///< if not INVALID_ID, this agent's current victim.
 	Real								m_desiredSpeed;							///< the desired speed of the tank
 	CommandSourceType		m_lastCommandSource;			/**< Keep track of the source of the last command we got.

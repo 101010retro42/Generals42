@@ -201,6 +201,9 @@ static Int pendingDropDown = DROPDOWN_NONE;
 static AnimateWindowManager *localAnimateWindowManager = nullptr;
 static Bool notShown = TRUE;
 static Bool FirstTimeRunningTheGame = TRUE;
+// Retro42 @bugfix: the first-run reveal transition is deferred from MainMenuInit to MainMenuUpdate
+// via this flag, so it is armed on a LIVE window manager (Update never runs during the intro movie).
+static Bool s_deferredFirstReveal = FALSE;
 
 static Bool showLogo = FALSE;
 static Int  showFrames = 0;
@@ -649,7 +652,14 @@ void MainMenuInit( WindowLayout *layout, void *userData )
 	{
 		TheMouse->setVisibility(FALSE);
 
-		TheTransitionHandler->reverse("FadeWholeScreen");
+		// Retro42 @bugfix: DEFER this reveal to the first MainMenuUpdate instead of arming it here.
+		// MainMenu is pushed at engine init, so on the intro path Init runs while the intro/sizzle movie
+		// is still playing -- and during a movie GameClient skips TheWindowManager->update(), so the
+		// reversed "FadeWholeScreen" group was never ticked and stayed stuck-reversed forever: the screen
+		// never revealed, dontAllowTransitions never cleared and shutdownComplete never fired -> the dead,
+		// blank main menu on the intro path (NO_INTRO worked only because it ticks the WM from frame 1).
+		// Update cannot run during a movie, so firing reverse() there guarantees a live transition handler.
+		s_deferredFirstReveal = TRUE;
 		FirstTimeRunningTheGame  = FALSE;
 	}
 	else
@@ -882,8 +892,30 @@ void MainMenuUpdate( WindowLayout *layout, void *userData )
 	{
 		return;
 	}
+	// Retro42 @bugfix 18/07/2026 Idle the menu while a queued game (e.g. the shell map)
+	// is waiting to load or loading. MainMenuUpdate ticks at render rate but the load fires on a
+	// 30Hz logic tick, so at high fps the justEntered button fly-in (2-tick delay) and the deferred
+	// first reveal armed in the gap between the intro ending and the load starting -- the menu
+	// outline animation then played over the loading screen. Everything below re-arms cleanly on
+	// the first update after the load completes. Must NOT idle while this menu is starting a game
+	// or shutting down: the startGame/isShuttingDown blocks further down are what hide the menu
+	// during a menu-launched game start, and they run in exactly this queued-load window.
+	if ((TheGameLogic->isStartingNewGame() || TheGameLogic->isLoadingMap())
+			&& !startGame && !isShuttingDown)
+		return;
+
 	if(DontShowMainMenu && justEntered)
 		justEntered = FALSE;
+
+	// Retro42 @bugfix: fire the deferred first-run reveal now, in Update, on a LIVE window manager.
+	// (See MainMenuInit.) Update never runs while the intro movie is up, so by the time we get here the
+	// movie is gone and the transition handler will actually advance the reveal to completion, so the
+	// menu fades in and its buttons work -- instead of staying stuck-reversed (dead) on the intro path.
+	if (s_deferredFirstReveal)
+	{
+		TheTransitionHandler->reverse("FadeWholeScreen");
+		s_deferredFirstReveal = FALSE;
+	}
 
 	if (TheDownloadManager && !TheDownloadManager->isDone())
 	{
@@ -907,9 +939,23 @@ void MainMenuUpdate( WindowLayout *layout, void *userData )
 			TheWindowManager->winSetFocus( parentMainMenu );
 			initialGadgetDelay = 2;
 			justEntered = FALSE;
+			// Retro42 @bugfix 18/07/2026 The menu is revealed now; without this the first
+			// mouse move / key press still fired MainMenuInput's notShown fly-in a second time.
+			notShown = FALSE;
 		}
 		else
 			initialGadgetDelay--;
+	}
+
+	// Retro42 @diag 18/07/2026 GENERALS42_MENULOG: periodic menu-health line. A dead menu
+	// is always "some transition never finished"; this shows which one, live.
+	{
+		static const Bool s_menulog = getenv("GENERALS42_MENULOG") != nullptr;
+		static Int s_tick = 0;
+		if (s_menulog && (++s_tick % 120) == 0)
+			fprintf(stderr, "[MENULOG] mmUpdate grp=%s finished=%d dontAllow=%d shuttingDown=%d justEntered=%d\n",
+				TheTransitionHandler->getCurrentGroupName().str(), (int)TheTransitionHandler->isFinished(),
+				(int)dontAllowTransitions, (int)isShuttingDown, (int)justEntered);
 	}
 
 	if(dontAllowTransitions && TheTransitionHandler->isFinished())
@@ -1026,6 +1072,15 @@ WindowMsgHandledType MainMenuInput( GameWindow *window, UnsignedInt msg,
 																		WindowMsgData mData1, WindowMsgData mData2 )
 {
 	if(!notShown)
+		return MSG_IGNORED;
+
+	// Retro42 @bugfix 18/07/2026 This callback's notShown reveal fires the button fly-in
+	// (setGroup MainMenuDefaultMenu) on the FIRST mouse move / key press -- and skipping the intro
+	// video is exactly such an input, so the outlines animated over the shell-map loading screen
+	// (transitions draw on top of every window). Ignore the reveal while a queued game is loading;
+	// the update-path reveal (justEntered/deferred, gated the same way) shows the menu after the
+	// load, and notShown is cleared there so this handler doesn't re-play the fly-in afterwards.
+	if (TheGameLogic->isStartingNewGame() || TheGameLogic->isLoadingMap())
 		return MSG_IGNORED;
 
 	switch( msg )

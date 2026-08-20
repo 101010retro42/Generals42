@@ -53,6 +53,14 @@ extern WindowMsgHandledType SinglePlayerMenuSystem( GameWindow *window, Unsigned
 extern WindowMsgHandledType SinglePlayerMenuInput( GameWindow *window, UnsignedInt msg, WindowMsgData mData1, WindowMsgData mData2 );
 
 // Options Menu -----------------------------------------------------------------------------------
+// Extras Menu (SagePatch QoL) ----------------------------------------------------------------------------------
+extern void ExtrasMenuInit( WindowLayout *layout, void *userData );
+extern void ExtrasMenuUpdate( WindowLayout *layout, void *userData );
+extern void ExtrasMenuShutdown( WindowLayout *layout, void *userData );
+extern WindowMsgHandledType ExtrasMenuSystem( GameWindow *window, UnsignedInt msg, WindowMsgData mData1, WindowMsgData mData2 );
+extern WindowMsgHandledType ExtrasMenuInput( GameWindow *window, UnsignedInt msg, WindowMsgData mData1, WindowMsgData mData2 );
+
+extern void OptionsMenuSetPreference( const char *key, const AsciiString &value ); ///< overlay-save sync — see OptionsMenu.cpp
 extern void OptionsMenuInit( WindowLayout *layout, void *userData );
 extern void OptionsMenuUpdate( WindowLayout *layout, void *userData );
 extern void OptionsMenuShutdown( WindowLayout *layout, void *userData );

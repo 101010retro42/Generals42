@@ -349,6 +349,21 @@ int main(int argc, char* argv[])
 
 	// Cleanup SDL3 resources
 	if (TheSDL3Window) {
+		// Retro42 @bugfix 14/08/2026 Release the pointer BEFORE the window goes away, and before the
+		// SDL_Quit() skip below. The game confines the cursor while it runs (SDL3Mouse::setCapture:
+		// SDL_CaptureMouse + SDL_SetWindowMouseGrab), and SDL_Quit() is what normally undoes that —
+		// but we deliberately do not call it, because it crashes in SDL_QuitMouse. The result was a
+		// grab that outlived the process: after playing, the desktop kept routing clicks to a window
+		// that no longer existed, and the user could not click inside their terminal.
+		//
+		// This is the half of that trade nobody had written down. Releasing explicitly costs nothing
+		// and does not go anywhere near the crashing mouse-subsystem teardown.
+		SDL_CaptureMouse(false);
+		SDL_SetWindowMouseGrab(TheSDL3Window, false);
+		SDL_SetWindowKeyboardGrab(TheSDL3Window, false);
+		SDL_SetWindowRelativeMouseMode(TheSDL3Window, false);
+		SDL_ShowCursor();
+
 		SDL_DestroyWindow(TheSDL3Window);
 		TheSDL3Window = nullptr;
 		ApplicationHWnd = nullptr;

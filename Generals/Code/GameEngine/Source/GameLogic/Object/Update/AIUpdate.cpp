@@ -249,6 +249,7 @@ AIUpdateInterface::AIUpdateInterface( Thing *thing, const ModuleData* moduleData
 	m_turretSyncFlag = TURRET_INVALID;
 	m_attitude = ATTITUDE_NORMAL;
 	m_nextMoodCheckTime = 0;
+	m_stance = (UnsignedByte)STANCE_ENGAGE;		// refined per-template in onObjectCreated()
 #ifdef ALLOW_DEMORALIZE
 	m_demoralizedFramesLeft = 0;
 #endif
@@ -622,6 +623,11 @@ void AIUpdateInterface::onObjectCreated()
 		m_stateMachine = makeStateMachine();
 		m_stateMachine->initDefaultState();
 	}
+
+	// Retro42 stances: start on the rung that reproduces this template's shipped behaviour, read off
+	// its AutoAcquireEnemiesWhenIdle data, so turning the layer on changes nothing until the player
+	// touches the control.
+	m_stance = (UnsignedByte)Stance::defaultStanceFor( getObject() );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -4271,6 +4277,14 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 		return nullptr;  // we are doing a special ability.  Shouldn't auto-acquire a target at this time.  jba.
 	}
 
+	// Retro42 stances: this is THE auto-acquire funnel -- idle mood scans, attack-move scans, turret
+	// mood scans and passengers shooting out of a transport all arrive here, so an Avoid unit goes
+	// quiet in one place. Explicit orders (attack, force-fire) never come through here and are obeyed
+	// as always. passengerMayFire() also checks the RIDE's stance: a hold-fire transport whose crew
+	// keeps answering with small arms is the classic way this feature leaks.
+	if (!Stance::passengerMayFire(obj))
+		return nullptr;
+
 	const AIUpdateModuleData* d = getAIUpdateModuleData();
 
 	if (calledDuringIdle)
@@ -4293,7 +4307,12 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 	{
 		if( obj->getStatusBits().test( OBJECT_STATUS_STEALTHED ) )
 		{
-			if ((getAIUpdateModuleData()->m_autoAcquireEnemiesWhenIdle & AAS_Idle_Stealthed) == 0)
+			// Retro42 stances: Engage means "shoot on sight, I accept being revealed", so it overrides
+			// the template's cloak discipline. Hold leaves this alone -- silent while cloaked, fires
+			// once detected, which is what retail already does for the innately-stealthed units and is
+			// why they default to Hold.
+			if ((getAIUpdateModuleData()->m_autoAcquireEnemiesWhenIdle & AAS_Idle_Stealthed) == 0
+					&& !Stance::mayAcquireWhileStealthed( obj ))
 			{
 				//He's stealthed and idle, but if he's garrisoned, then that's a whole different matter....
 				const Object *container = obj->getContainedBy();
@@ -4387,6 +4406,12 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 	{
 		flags |= AI::WITHIN_ATTACK_RANGE;
 	}
+
+	// Retro42 stances: a unit that will not walk to a target has no use for one it cannot already
+	// shoot -- it would acquire, decline to approach and drop it again every scan. Same clamp retail
+	// applies to human units above, keyed on the stance instead of on who owns the unit.
+	if (!Stance::mayMoveToAttack(obj))
+		flags |= AI::WITHIN_ATTACK_RANGE;
 
 	// Instead of shroud affecting the ability to attack, it affects the ability to target.
 	// The same checks apply as the old WeaponSet check (now commented out, search for getShroudedStatus)
@@ -4813,16 +4838,28 @@ void AIUpdateInterface::crc( Xfer *x )
 	* 3: Removed lastFrameMoved and repulsorCountdown; removed surrender and demoralize variables
 	* 4: Read m_curLocomotorSet from ini
 	* 5: TheSuperHackers @fix Fixed out-of-bounds xfer of m_guardTargetType
+	* 6: Retro42 added m_stance (per-unit stance)
 	*/
 // ------------------------------------------------------------------------------------------------
 void AIUpdateInterface::xfer( Xfer *xfer )
 {
   // version
-#if RETAIL_COMPATIBLE_CRC || RETAIL_COMPATIBLE_XFER_SAVE
-	const XferVersion currentVersion = 4;
-#else
-	const XferVersion currentVersion = 5;
-#endif
+	//
+	// Retro42 14/08/2026 ⚠️ THIS BUMP LEAVES THE RETAIL-COMPATIBLE VERSION PIN, deliberately, to
+	// persist the per-unit stance. Zero Hour did the same for the same feature. Note the reasoning
+	// is NOT identical: Zero Hour could argue retail interoperability was already gone, because its
+	// default-ON behaviour changes desync a retail client within seconds. Base Generals has none of
+	// those yet, so this is the FIRST thing to move it off retail save/CRC compatibility.
+	//
+	// What it costs, precisely: the CRC value and the save format diverge from a retail-compatible
+	// build. It does NOT change behaviour — xfer() is pure serialization. Older saves still load,
+	// because the stance read below is version-gated and 4/5 remain accepted.
+	// ⚠️ Replays recorded before this bump will fail CRC verification (GENERALS42_REPLAY_IGNORE_CRC).
+	//
+	// The alternative — a separate save-only block that dodges the pin — is a trap Zero Hour calls
+	// out: it persists the value while leaving the CRC blind, so two builds, one knowing the block
+	// and one skipping it, diverge with matching CRCs.
+	const XferVersion currentVersion = 6;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
 
@@ -4997,6 +5034,14 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 	}
 	xfer->xferUser(&m_turretSyncFlag, sizeof(m_turretSyncFlag));
 	xfer->xferUser(&m_attitude, sizeof(m_attitude));
+
+	// Retro42 per-unit stance. Older saves predate the ladder; onObjectCreated has already put the
+	// object on its template default, which is the rung that reproduces the saved behaviour.
+	//
+	// Being here rather than in a side block is the point: this is the same stream crc() hashes, so
+	// the stance is covered by desync detection as well as persisted.
+	if (version >= 6)
+		xfer->xferUnsignedByte(&m_stance);
 
 	xfer->xferUnsignedInt(&m_nextMoodCheckTime);
 	if (version == 1)

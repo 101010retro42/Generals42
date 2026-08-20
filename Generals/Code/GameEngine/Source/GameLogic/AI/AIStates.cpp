@@ -52,6 +52,7 @@
 #include "GameLogic/AIGuard.h"
 #include "GameLogic/AITNGuard.h"
 #include "GameLogic/AIStateMachine.h"
+#include "GameLogic/UnitStance.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/PartitionManager.h"
@@ -1157,6 +1158,14 @@ Bool wantToSquishTarget( State *thisState, void* userData )
 	{
 		if (victim->getContainedBy()) {
 			return false; // can't crush guys in buildings or vehicles.
+		}
+		// Retro42 stances: deciding to CRUSH is deciding to drive into the victim, so a stance that
+		// forbids moving to attack must not take that decision -- otherwise the unit commits to a
+		// charge, is then refused the movement, and just sits there doing nothing instead of falling
+		// back to shooting.
+		if( !Stance::mayMoveToAttack(obj) )
+		{
+			return false;
 		}
 		if( obj->getAI() && (obj->getAI()->getWhichTurretForCurWeapon() != TURRET_INVALID) )
 		{
@@ -2296,6 +2305,13 @@ static Bool canPursue(Object *source, Weapon *weapon, Object *victim)
 		return false;
 	}
 
+	// Retro42 stances: chasing a fleeing victim is the purest form of "self-moves to attack".
+	// A unit under an engage order (attack / defend / patrol) still chases -- stances govern
+	// initiative, not orders.
+	if (!Stance::mayMoveToAttack(source)) {
+		return false;
+	}
+
 	// Have to have a turret to pursue.
 	WhichTurretType tur = ai->getWhichTurretForCurWeapon();
 	if (tur == TURRET_INVALID) {
@@ -2344,6 +2360,14 @@ Bool AIAttackApproachTargetState::computePath()
 
 	// if we're immobile we can't possibly approach the target
 	if( getMachineOwner()->isMobile() == false )
+		return false;
+
+	// Retro42 stances: this is where a unit decides to WALK to something it wants to shoot. Hold and
+	// Avoid stop here when the unit reached this on its OWN -- idle auto-acquire, or spotting
+	// something while merely moving -- which is what "stays exactly where I put it" means. Under an
+	// engage order (attack / defend / patrol / attack-move / hunt) the gate opens and the approach
+	// happens exactly as it always has.
+	if( !Stance::mayMoveToAttack( getMachineOwner() ) )
 		return false;
 
 	//CRCDEBUG_LOG(("AIAttackApproachTargetState::computePath - begin for object %d", getMachineOwner()->getID()));
@@ -2566,6 +2590,15 @@ StateReturnType AIAttackApproachTargetState::onEnter()
 			ai->setTurretTargetPosition(tur, getMachineGoalPosition());
 		}
 	}
+
+	// Retro42 stances: a unit that will not self-move to attack skips the approach and goes straight
+	// on to AIM instead of failing. In range that means "shoot from where I stand" -- the whole point
+	// of the rung; out of range the aim state exits and we go back to looking for something we can
+	// hit from here.
+	// ⚠️ Failing out of onEnter is NOT an option: STATE_FAILURE here exits the whole attack machine
+	// (APPROACH_TARGET's failure edge is EXIT_MACHINE_WITH_FAILURE), so the unit would never fire.
+	if (!Stance::mayMoveToAttack( getMachineOwner() ))
+		return STATE_SUCCESS;
 
 	// find a good spot to shoot from
 	//CRCDEBUG_LOG(("AIAttackApproachTargetState::onEnter() - calling computePath() for object %d", getMachineOwner()->getID()));

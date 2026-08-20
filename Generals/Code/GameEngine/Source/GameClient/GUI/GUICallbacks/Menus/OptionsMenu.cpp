@@ -204,7 +204,20 @@ extern void DoResolutionDialog();
 static Bool ignoreSelected = FALSE;
 WindowLayout *OptionsLayout = nullptr;
 
+// Retro42: Camera Settings overlay (Menus/ExtrasMenu.wnd), owned by the options screen
+static WindowLayout *CameraSettingsLayout = nullptr;
+
 static OptionPreferences *pref = nullptr;
+
+// Retro42: overlay dialogs (Camera Settings) save Options.ini while this screen still holds
+// the snapshot it loaded when it opened; UserPreferences::write() dumps the WHOLE map, so this
+// screen's Accept would silently restore the overlay's keys to their pre-overlay values. The
+// overlay calls this after its own save to keep this screen's map in sync.
+void OptionsMenuSetPreference(const char *key, const AsciiString &value)
+{
+	if (pref)
+		(*pref)[AsciiString(key)] = value;
+}
 
 static void setDefaults()
 {
@@ -866,6 +879,15 @@ static void DestroyOptionsLayout() {
 
 	SignalUIInteraction(SHELL_SCRIPT_HOOK_OPTIONS_CLOSED);
 
+	// Retro42: the Camera Settings overlay is owned by this screen — tear it down with it
+	if (CameraSettingsLayout)
+	{
+		CameraSettingsLayout->runShutdown();
+		CameraSettingsLayout->destroyWindows();
+		deleteInstance(CameraSettingsLayout);
+		CameraSettingsLayout = nullptr;
+	}
+
 	TheShell->destroyOptionsLayout();
 	OptionsLayout = nullptr;
 }
@@ -1495,6 +1517,7 @@ WindowMsgHandledType OptionsMenuSystem( GameWindow *window, UnsignedInt msg,
 	static NameKeyType buttonDefaults = NAMEKEY_INVALID;
 	static NameKeyType buttonAccept = NAMEKEY_INVALID;
 	static NameKeyType buttonReplayMenu = NAMEKEY_INVALID;
+	static NameKeyType buttonExtrasMenu = NAMEKEY_INVALID;   // Retro42: opens the Camera Settings overlay
 	static NameKeyType buttonKeyboardOptionsMenu = NAMEKEY_INVALID;
 
 	switch( msg )
@@ -1509,6 +1532,66 @@ WindowMsgHandledType OptionsMenuSystem( GameWindow *window, UnsignedInt msg,
 			buttonDefaults = TheNameKeyGenerator->nameToKey( "OptionsMenu.wnd:ButtonDefaults" );
 			buttonAccept = TheNameKeyGenerator->nameToKey( "OptionsMenu.wnd:ButtonAccept" );
 			buttonKeyboardOptionsMenu = TheNameKeyGenerator->nameToKey( "OptionsMenu.wnd:ButtonKeyboardOptions" );
+
+			// GeneralsX @feature fbraz3 08/06/2026 Create Extras button dynamically
+			// (OptionsMenu.wnd in WindowZH.big has no ButtonExtras, so we add it at runtime).
+			// Retro42 07/07/2026: scroll speed moved into the Camera Settings page (it was
+			// duplicated there) — hide the stock slider + label and put the button that opens
+			// that page in their spot, styled like the stock Accept button.
+			{
+				GameWindow *refreshBtn = TheWindowManager->winGetWindowFromId(window,
+					TheNameKeyGenerator->nameToKey("OptionsMenu.wnd:ButtonFirewallRefresh"));
+				GameWindow *scrollSlider = TheWindowManager->winGetWindowFromId(window,
+					TheNameKeyGenerator->nameToKey("OptionsMenu.wnd:SliderScrollSpeed"));
+				GameWindow *scrollLabel = TheWindowManager->winGetWindowFromId(window,
+					TheNameKeyGenerator->nameToKey("OptionsMenu.wnd:ScrollSpeedLabel"));
+				if (refreshBtn && scrollSlider) {
+					Int sx = 0, sy = 0, sw = 0, sh = 0;
+					scrollSlider->winGetPosition(&sx, &sy);
+					scrollSlider->winGetSize(&sw, &sh);
+					scrollSlider->winHide(TRUE);
+					if (scrollLabel)
+						scrollLabel->winHide(TRUE);
+
+					WinInstanceData instData;
+					instData.init();
+					BitSet(instData.m_style, GWS_PUSH_BUTTON | GWS_MOUSE_TRACK);
+					instData.m_textLabelString = "Camera Settings";
+
+					Int rw = 0, rh = 0;
+					refreshBtn->winGetSize(&rw, &rh);
+					Int ew = rw * 3 / 2;
+					Int eh = rh;
+					Int ex = sx + (sw - ew) / 2;
+					Int ey = sy + (sh - eh) / 2;
+
+					GameWindow *extrasBtn = TheWindowManager->gogoGadgetPushButton(
+						scrollSlider->winGetParent(),
+						refreshBtn->winGetStatus() & ~WIN_STATUS_HIDDEN,
+						ex, ey,
+						ew, eh,
+						&instData, nullptr, TRUE);
+
+					if (extrasBtn) {
+						buttonExtrasMenu = TheNameKeyGenerator->nameToKey("OptionsMenu.wnd:ButtonExtras");
+						extrasBtn->winSetWindowId(buttonExtrasMenu);
+
+						// borrow the stock Refresh NAT button's look AFTER creation so nothing
+						// the gadget factory does can reset it (images, text colors, font)
+						WinInstanceData *dst = extrasBtn->winGetInstanceData();
+						WinInstanceData *src = refreshBtn->winGetInstanceData();
+						for (Int i = 0; i < MAX_DRAW_DATA; ++i) {
+							dst->m_enabledDrawData[ i ] = src->m_enabledDrawData[ i ];
+							dst->m_disabledDrawData[ i ] = src->m_disabledDrawData[ i ];
+							dst->m_hiliteDrawData[ i ] = src->m_hiliteDrawData[ i ];
+						}
+						dst->m_enabledText = src->m_enabledText;
+						dst->m_disabledText = src->m_disabledText;
+						dst->m_hiliteText = src->m_hiliteText;
+						extrasBtn->winSetFont( refreshBtn->winGetFont() );
+					}
+				}
+			}
 
 			break;
 
@@ -1627,6 +1710,20 @@ WindowMsgHandledType OptionsMenuSystem( GameWindow *window, UnsignedInt msg,
 			else if ( controlID == buttonKeyboardOptionsMenu )
 			{
 				TheShell->push( "Menus/KeyboardOptionsMenu.wnd" );
+			}
+			else if ( controlID == buttonExtrasMenu )
+			{
+				// Retro42: the Options screen itself is an OVERLAY layout, not a shell
+				// screen — pushing Camera Settings onto the shell made the shell re-init
+				// the MAIN MENU on pop. Open it as an overlay owned by this screen instead.
+				if (CameraSettingsLayout == nullptr)
+					CameraSettingsLayout = TheWindowManager->winCreateLayout( "Menus/ExtrasMenu.wnd" );
+				if (CameraSettingsLayout)
+				{
+					CameraSettingsLayout->runInit();
+					CameraSettingsLayout->hide( FALSE );
+					CameraSettingsLayout->bringForward();
+				}
 			}
 			else if(controlID == checkDrawAnchorID )
       {
