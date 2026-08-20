@@ -191,6 +191,13 @@ namespace SmartAI
 	// retail behaviour); GENERALS42_NOHOLETHREAT=1 restores retail.
 	Object* findRebuildHoleToFinish( Object* self );
 
+	// --- Answering fire ---------------------------------------------------------------------------
+	// The enemy that damaged this unit within the last ~2 seconds (GENERALS42_ANSWER_WINDOW frames)
+	// and that this unit is able to attack; NULL otherwise. Used to put a live attacker ahead of a
+	// harmless structure: the attack state drops an auto-acquired unarmed-structure target when
+	// this returns someone, and the idle scan then answers the attacker.
+	Object* findRecentArmedAttacker( Object* self );
+
 	// --- Diagnostics ----------------------------------------------------------------------------
 	// GENERALS42_AILOG: per-decision trace to stderr (zero cost when unset). Use SMARTAI_LOG(...).
 	Bool logEnabled();

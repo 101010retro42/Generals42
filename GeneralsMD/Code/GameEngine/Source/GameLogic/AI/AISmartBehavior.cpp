@@ -435,8 +435,16 @@ Bool SmartAI::updateEconomyFlee( Object* self, Bool& fleeing, UnsignedInt& nextC
 		}
 	}
 
-	// (B) Only a NUISANCE (and nothing crushed above) -> shrug it off, keep working.
-	if (threat.level != THREAT_LETHAL)
+	// (B) Only a NUISANCE (and nothing crushed above) -> shrug it off, keep working. Exception,
+	// HUMAN-owned AIR haulers: every threat the scan can even see on an air unit is an anti-air
+	// weapon genuinely hitting it (nothing else may target aircraft), and the time-to-die estimate
+	// under-reads sustained autocannon fire (clip reload time as the fire rate) -- a Chinook under
+	// two Quad Cannons read "nuisance" and sat there. Fragile, cannot crush, cannot tank AA: any
+	// threat flees. Human-only so the computer AI keeps its established behaviour (an AI change is
+	// a difficulty change, decided separately).
+	const Player* fleeOwner = self->getControllingPlayer();
+	const Bool humanAirFlees = isAir && fleeOwner != NULL && fleeOwner->getPlayerType() == PLAYER_HUMAN;
+	if (threat.level != THREAT_LETHAL && !humanAirFlees)
 	{
 		if (fleeing)
 		{
@@ -964,6 +972,35 @@ Bool SmartAI::isSelfPreservationAllowed( const Object* self )
 }
 
 // ---------------------------------------------------------------------------------------------------
+// Who shot me just now, that I could shoot back? Retro42 @feature 20/08/2026
+// ---------------------------------------------------------------------------------------------------
+Object* SmartAI::findRecentArmedAttacker( Object* self )
+{
+	if (self == NULL || TheGameLogic == NULL)
+		return NULL;
+	const BodyModuleInterface* body = self->getBodyModule();
+	if (body == NULL || body->getLastDamageTimestamp() == 0)
+		return NULL;
+	// Damage older than the window is history, not an ongoing fight.
+	static const UnsignedInt WINDOW = getenv("GENERALS42_ANSWER_WINDOW")
+			? (UnsignedInt)atoi(getenv("GENERALS42_ANSWER_WINDOW")) : 2 * LOGICFRAMES_PER_SECOND;
+	if (TheGameLogic->getFrame() > body->getLastDamageTimestamp() + WINDOW)
+		return NULL;
+	const DamageInfo* info = body->getLastDamageInfo();
+	if (info == NULL)
+		return NULL;
+	Object* attacker = TheGameLogic->findObjectByID( info->in.m_sourceID );
+	if (attacker == NULL || attacker->isEffectivelyDead())
+		return NULL;
+	if (self->getRelationship( attacker ) != ENEMIES)
+		return NULL;
+	CanAttackResult r = self->getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, attacker, CMD_FROM_AI );
+	if (r != ATTACKRESULT_POSSIBLE && r != ATTACKRESULT_POSSIBLE_AFTER_MOVING)
+		return NULL;
+	return attacker;
+}
+
+// ---------------------------------------------------------------------------------------------------
 // Finishing GLA rebuild holes (see the header). Retro42 @feature 20/08/2026
 // ---------------------------------------------------------------------------------------------------
 Object* SmartAI::findRebuildHoleToFinish( Object* self )
@@ -984,6 +1021,16 @@ Object* SmartAI::findRebuildHoleToFinish( Object* self )
 	// happens (in-range only), so the move permission is not required.
 	if (!Stance::mayAutoAcquire( self ))
 		return NULL;
+
+	// Someone armed is shooting me RIGHT NOW: that is the important target, not the hole.
+	// (Reached when the idle mood scan returned nothing, which can happen when the attacker sits
+	// beyond acquire range -- a base defence firing from its own longer range.)
+	if (Object* attacker = findRecentArmedAttacker( self ))
+	{
+		SMARTAI_LOG("holethreat f%d id=%d answers attacker id=%d instead\n",
+			TheGameLogic->getFrame(), (Int)self->getID(), (Int)attacker->getID());
+		return attacker;
+	}
 
 	Weapon* w = self->getCurrentWeapon();
 	if (w == NULL)

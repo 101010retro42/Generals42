@@ -6322,6 +6322,38 @@ StateReturnType AIAttackState::update()
 			}
 		}
 
+		// Retro42 @feature 20/08/2026 answer fire instead of grinding a harmless structure. An
+		// auto-acquired attack on something that cannot shoot back (a GLA rebuild hole, an unarmed
+		// or still-rebuilding building) yields to whoever is shooting US: helicopters kept pounding
+		// a building while a Stinger Site killed them. Dropping the target sends the unit through
+		// the idle scan, where the mood scan or SmartAI::findRebuildHoleToFinish's answer-fire
+		// redirect acquires the attacker. Excepted: force-fire and direct player/script orders
+		// (the same rule as the capture veto above). Human-only, real gameplay only.
+		if (!m_isForceAttacking && victim != nullptr && SmartAI::behaviourChangesApply()
+				&& source->getControllingPlayer() != nullptr
+				&& source->getControllingPlayer()->getPlayerType() == PLAYER_HUMAN
+				&& (victim->isKindOf( KINDOF_REBUILD_HOLE )
+						|| (victim->isKindOf( KINDOF_STRUCTURE ) && !victim->isAbleToAttack())))
+		{
+			AIUpdateInterface *ai = source->getAI();
+			const CommandSourceType src = ai ? ai->getLastCommandSource() : CMD_FROM_AI;
+			const AIStateType top = ai ? ai->getAIStateType() : AI_IDLE;
+			const Bool orderedByPlayer = (src == CMD_FROM_PLAYER || src == CMD_FROM_SCRIPT)
+				&& (top == AI_ATTACK_OBJECT || top == AI_FORCE_ATTACK_OBJECT || top == AI_ATTACK_AND_FOLLOW_OBJECT);
+			Object* answering = (!orderedByPlayer && ai) ? SmartAI::findRecentArmedAttacker( source ) : nullptr;
+			if (answering != nullptr)
+			{
+				SMARTAI_LOG("answerfire f%d id=%d drops structure id=%d for attacker id=%d\n",
+					TheGameLogic->getFrame(), (Int)source->getID(), (Int)victim->getID(), (Int)answering->getID());
+				ai->friend_setGoalObject(nullptr);
+				if (victim == source->getTeam()->getTeamTargetObject()) {
+					source->getTeam()->setTeamTargetObject(nullptr);
+				}
+				ai->notifyVictimIsDead();	// not dead -- but someone shooting us matters more
+				return STATE_FAILURE;
+			}
+		}
+
 		if (victim != m_attackMachine->getGoalObject())
 		{
 			// Our parent machine has changed the goal.  We need to reset to the new goal.  jba.
