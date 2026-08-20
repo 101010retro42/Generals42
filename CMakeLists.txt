@@ -70,12 +70,6 @@ endif()
 # Elsewhere: the vendored D3D8 headers (Dependencies/D3D8Headers)
 include(cmake/dx8.cmake)
 
-# SDL3 windowing/input for Linux builds (Phase 1)
-# GeneralsX @build BenderAI 11/02/2026
-if(SAGE_USE_SDL3)
-    include(cmake/sdl3.cmake)
-endif()
-
 # Define a dummy stlport target when not on VC6.
 if (IS_VS6_BUILD)
     include(cmake/stlport.cmake)
@@ -84,6 +78,14 @@ else()
 endif()
 
 include(cmake/config.cmake)
+
+# SDL3 windowing/input (Phase 1)
+# GeneralsX @build BenderAI 11/02/2026
+# Retro42 16/08/2026: after config.cmake, which owns the SAGE_USE_SDL3 option and its default.
+if(SAGE_USE_SDL3)
+    include(cmake/sdl3.cmake)
+endif()
+
 include(cmake/gamespy.cmake)
 include(cmake/lzhl.cmake)
 include(cmake/stb.cmake)
@@ -129,7 +131,10 @@ add_subdirectory(Core)
 # and no CMakeLists at all: it was never built, only included.
 # It also sets up the d3d8lib INTERFACE includes for the D3D8 headers (windows_base.h) that
 # core_wwcommon depends on transitively, so it must be configured before the games.
-if(UNIX)
+# Retro42 @build 16/08/2026 On Windows the SDL3/Vulkan build (SAGE_USE_SDL3) needs it too: it
+# holds the d3dx8 replacement (Win64 has no D3DX library) and configures d3d8lib's include dirs.
+# Only the retail 32-bit Windows path (min-dx8-sdk, SAGE_USE_DX8) does without it.
+if(UNIX OR SAGE_USE_SDL3)
     add_subdirectory(Core/CompatLib)
 endif()
 

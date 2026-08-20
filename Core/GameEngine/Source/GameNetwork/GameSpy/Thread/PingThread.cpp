@@ -293,7 +293,7 @@ void PingThreadClass::Thread_Function()
 			}
 			else
 			{
-				in_addr *hostNode = (in_addr *) hostStruct->h_addr;
+				MAYBE_UNUSED in_addr *hostNode = (in_addr *) hostStruct->h_addr; // Retro42 19/08/2026 only logged; C4189 is an error by BaseTypeCore.h policy
 				}
 			}
 

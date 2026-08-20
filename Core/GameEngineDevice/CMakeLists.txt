@@ -208,7 +208,9 @@ endif()
 # Retro42 @build 13/08/2026 The whole SDL3 platform layer is SHARED by both games. It used to be
 # duplicated as Generals/ and GeneralsMD/ copies which drifted apart until base Generals no longer
 # linked; see the note at the top of Core/Main/SDL3Main.cpp. Nothing in here is game-specific.
-if(NOT WIN32)
+# Retro42 16/08/2026 Keyed on SAGE_USE_SDL3 (ON by default on every platform), not on the
+# platform: the same files build the Windows game.
+if(SAGE_USE_SDL3)
     list(APPEND GAMEENGINEDEVICE_SRC
         Include/SDL3GameEngine.h
         Source/SDL3GameEngine.cpp
@@ -253,10 +255,13 @@ target_link_libraries(corei_gameenginedevice_public INTERFACE
     corei_gameengine_public
 )
 
-if(WIN32)
+# d3d8lib carries the D3D8 header include dirs everywhere; the Miles/Bink SDK stubs are the retail
+# Windows path only (their cmake/*.cmake are included for 32-bit Windows alone; the SDL3/Vulkan
+# build has SDL3_mixer and FFmpeg instead).  Retro42 16/08/2026
+target_link_libraries(corei_gameenginedevice_public INTERFACE d3d8lib)
+if(WIN32 AND NOT SAGE_USE_SDL3)
     target_link_libraries(corei_gameenginedevice_public INTERFACE
         binkstub
-        d3d8lib
         milesstub
     )
 endif()
@@ -287,8 +292,8 @@ if(SAGE_USE_SDL3MIXER)
 endif()
 
 if(RTS_BUILD_OPTION_FFMPEG)
-    find_package(PkgConfig REQUIRED)
-    pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavcodec libavformat libavutil libswscale)
+    # Retro42 16/08/2026 One lookup for every platform (pkg-config here, FindFFmpeg on Windows).
+    include(${CMAKE_SOURCE_DIR}/cmake/ffmpeg.cmake)
 
     if(FFMPEG_FOUND)
         target_sources(corei_gameenginedevice_private INTERFACE

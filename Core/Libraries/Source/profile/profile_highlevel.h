@@ -32,7 +32,8 @@
 #include <Utility/intrin_compat.h>
 #include <cstdint>
 
-#ifndef _int64
+// Retro42 @build 19/08/2026 _int64 is a builtin keyword on MSVC
+#if !defined(_int64) && !defined(_MSC_VER)
 	typedef int64_t _int64;
 #endif
 

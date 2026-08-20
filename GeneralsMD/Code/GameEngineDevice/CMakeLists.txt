@@ -130,7 +130,9 @@ set(GAMEENGINEDEVICE_SRC
 )
 
 # GeneralsX @TheSuperHackers @build BenderAI 11/02/2026 Separate Windows and Linux platform-specific files
-if(WIN32)
+# Retro42 16/08/2026 The Win32Device layer is the RETAIL Windows path (D3D8, Miles, DirectInput).
+# The Windows SDL3/Vulkan build (SAGE_USE_SDL3) uses the shared SDL3 layer from Core instead.
+if(WIN32 AND NOT SAGE_USE_SDL3)
     # Windows-specific files (DirectX 8, Miles Sound, Win32 API)
     list(APPEND GAMEENGINEDEVICE_SRC
 #        Source/Win32Device/Common/Win32BIGFile.cpp

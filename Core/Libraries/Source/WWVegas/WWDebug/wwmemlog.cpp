@@ -393,7 +393,12 @@ ActiveCategoryStackClass::operator = (const ActiveCategoryStackClass & that)
 ActiveCategoryStackClass & ActiveCategoryClass::Get_Active_Stack()
 {
 	// GeneralsX @bugfix BenderAI 24/02/2026 Phase 5 - Use GetCurrentThreadIdAsInt for int-based thread tracking
+	// Retro42 @build 19/08/2026 GetCurrentThreadIdAsInt is a POSIX shim; Windows has the real call
+#ifdef _WIN32
+	int current_thread = (int)::GetCurrentThreadId();
+#else
 	int current_thread = GetCurrentThreadIdAsInt();
+#endif
 
 	/*
 	** If we already have an allocated category stack for the current thread,

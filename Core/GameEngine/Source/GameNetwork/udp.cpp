@@ -35,6 +35,12 @@
 //#include "GameNetwork/NetworkInterface.h"
 #include "GameNetwork/udp.h"
 
+// Retro42 @build 19/08/2026 The old winsock headers used here have no socklen_t; this matches
+// the ws2tcpip.h typedef, so a later include of that header stays legal.
+#ifdef _WIN32
+typedef int socklen_t;
+#endif
+
 
 //-------------------------------------------------------------------------
 
@@ -146,8 +152,8 @@ Int UDP::Bind(UnsignedInt IP,UnsignedShort Port)
 {
   int retval;
   int status;
-  UnsignedInt ipHostOrder = IP;
-  UnsignedShort portHostOrder = Port;
+  MAYBE_UNUSED UnsignedInt ipHostOrder = IP;      // Retro42 19/08/2026 only logged; C4189 is an error by policy
+  MAYBE_UNUSED UnsignedShort portHostOrder = Port;
 
   IP=htonl(IP);
   Port=htons(Port);
@@ -195,7 +201,7 @@ Int UDP::Bind(UnsignedInt IP,UnsignedShort Port)
   }
 
 // GeneralsX @bugfix BenderAI 13/02/2026 Use socklen_t for POSIX socket functions (fighter19 pattern)
-socklen_t namelen=sizeof(addr);
+MAYBE_UNUSED socklen_t namelen=sizeof(addr);
   retval=SetBlocking(FALSE);
   if (retval==-1)
     fprintf(stderr,"Couldn't set nonblocking mode!\n");

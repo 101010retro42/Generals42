@@ -43,7 +43,9 @@ static void drawFramerateBar();
 #include <shlobj.h> // SHGetFolderPathA/CSIDL_MYPICTURES for the screenshot folder
 #else
 #include <unistd.h> // access() for file existence checks
-#include <SDL3/SDL.h> // For SDL_ShowWindow() on Linux
+#endif
+#ifdef SAGE_USE_SDL3
+#include <SDL3/SDL.h> // SDL_ShowWindow() after the renderer is up, display size providers
 #endif
 #include <time.h>
 #include <vector>
@@ -979,7 +981,7 @@ void W3DDisplay::init()
 		}
 
 		// GeneralsX @bugfix felipebraz 16/02/2026 Show window after the renderer is initialized
-		#ifndef _WIN32
+		#ifdef SAGE_USE_SDL3
 		extern SDL_Window* TheSDL3Window;
 		if (TheSDL3Window) {
 			fprintf(stderr, "DEBUG: Showing SDL3 window after WW3D init...\n");
@@ -2015,10 +2017,14 @@ void W3DDisplay::draw()
 	// GeneralsX @feature xxorza 15/04/2026 Process deferred window resize for pillarbox
 	DX8Wrapper::Pillarbox_Process_Resize();
 
+	// Retro42 16/08/2026 Retail Windows only: on the SDL3 build ApplicationHWnd is the SDL_Window*
+	// (on Linux this reached the CompatLib IsIconic shim, which always answered "not minimized").
+#if defined(_WIN32) && !defined(SAGE_USE_SDL3)
 	extern HWND ApplicationHWnd;
 	if (ApplicationHWnd && ::IsIconic(ApplicationHWnd)) {
 		return;
 	}
+#endif
 
 	if (TheGlobalData->m_headless)
 		return;
@@ -3347,9 +3353,9 @@ void W3DDisplay::setShroudLevel( Int x, Int y, CellShroudStatus setting )
 
 //=============================================================================
 ///Utility function to dump data into a .BMP file
-// GeneralsX @build BenderAI 13/02/2026 Windows-only BMP helper (GDI). Retro42: the Linux
+// GeneralsX @build BenderAI 13/02/2026 Retail-Windows-only BMP helper (GDI, not on the SDL3 build). Retro42: the Linux
 // screenshot path does not use this — it encodes PNG in a background thread, further below.
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(SAGE_USE_SDL3)
 static void CreateBMPFile(LPTSTR pszFile, char *image, Int width, Int height)
 {
 	HANDLE hf;                  // file handle
@@ -3502,7 +3508,7 @@ static AsciiString getScreenShotDir()
 }
 
 // Retail's naming pattern, kept as-is: sshotNNN, first free number wins. The extension follows the
-// encoder actually used -- .bmp on Windows, .png everywhere else.
+// encoder actually used -- .bmp on retail Windows, .png on the SDL3/Vulkan build everywhere.
 static void pickScreenShotPath(char* leafname, Int leafSize, char* pathname, Int pathSize)
 {
 	static int frame_number = 1;
@@ -3512,7 +3518,7 @@ static void pickScreenShotPath(char* leafname, Int leafSize, char* pathname, Int
 	while (!done) {
 #ifdef CAPTURE_TO_TARGA
 		snprintf( leafname, leafSize, "%s%.3d.tga", "sshot", frame_number++);
-#elif defined(_WIN32)
+#elif defined(_WIN32) && !defined(SAGE_USE_SDL3)
 		snprintf( leafname, leafSize, "%s%.3d.bmp", "sshot", frame_number++);
 #else
 		// PNG on the Vulkan path: same pixels, ~10x smaller than BMP at modern resolutions, and
@@ -3528,8 +3534,10 @@ static void pickScreenShotPath(char* leafname, Int leafSize, char* pathname, Int
 }
 
 // GeneralsX @build BenderAI 13/02/2026 Windows screenshot implementation (GDI/BMP path).
+// Retro42 16/08/2026 RETAIL Windows only: it locks a D3D8 back buffer the Vulkan RHI does not have.
+// The Windows SDL3/Vulkan build takes the RHI PNG path in the #else, like Linux.
 // Retro42: the Linux implementation (asynchronous PNG, background-encoded) is in the #else below.
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(SAGE_USE_SDL3)
 void W3DDisplay::takeScreenShot(ScreenshotFormat format, Int jpegQuality)
 {
 	(void)format; (void)jpegQuality;

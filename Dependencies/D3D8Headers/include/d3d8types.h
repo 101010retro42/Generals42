@@ -19,6 +19,15 @@
 #ifndef __WINE_D3D8TYPES_H
 #define __WINE_D3D8TYPES_H
 
+/* Retro42 @build 19/08/2026 These vendored headers come from mingw-w64, whose windef.h defines
+ * WINBOOL. MSVC's Windows SDK does not, so define it for that compiler. */
+#if defined(_MSC_VER) && !defined(__MINGW32__)
+typedef int WINBOOL;
+#endif
+#ifndef __MSABI_LONG
+#define __MSABI_LONG(x) x##l
+#endif
+
 #ifdef __i386__
 #include <pshpack4.h>
 #endif

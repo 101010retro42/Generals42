@@ -44,7 +44,7 @@
 
 #include "Common/SubsystemInterface.h"
 // TheSuperHackers @build fighter19 11/02/2026 Stub WebBrowser for Linux (WOL servers offline since 2010)
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(SAGE_USE_SDL3)   // Retro42 16/08/2026 retail-only: the WOL/COM browser (ATL, MIDL, IE); the SDL3 build takes the stub on every platform
 #include <atlbase.h>
 #include <windows.h>
 #include <Common/GameMemory.h>
@@ -55,7 +55,7 @@
 
 class GameWindow;
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(SAGE_USE_SDL3)   // Retro42 16/08/2026 retail-only: the WOL/COM browser (ATL, MIDL, IE); the SDL3 build takes the stub on every platform
 // Windows implementation with COM support
 class WebBrowserURL : public MemoryPoolObject
 {

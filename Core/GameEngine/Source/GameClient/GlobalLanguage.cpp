@@ -63,6 +63,11 @@
 #include "GameClient/Display.h"
 #include "GameClient/GlobalLanguage.h"
 
+// Retro42 @build 19/08/2026 strcasecmp is the POSIX name; MSVC's is _stricmp
+#ifdef _MSC_VER
+#define strcasecmp _stricmp
+#endif
+
 //-----------------------------------------------------------------------------
 // DEFINES ////////////////////////////////////////////////////////////////////
 //-----------------------------------------------------------------------------

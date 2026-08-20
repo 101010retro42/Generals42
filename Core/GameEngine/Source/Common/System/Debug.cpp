@@ -82,6 +82,10 @@
 // Horrible reference, but we really, really need to know if we are windowed.
 extern bool DX8Wrapper_IsWindowed;
 extern HWND ApplicationHWnd;
+#ifdef _WIN32
+// Retro42 @build 19/08/2026 defined in each game's GameEngine.cpp; used by the Windows error box below
+extern const Bool TheSystemIsUnicode;
+#endif
 
 extern const char *gAppPrefix; /// So WB can have a different log file name.
 
@@ -761,11 +765,16 @@ void ReleaseCrash(const char *reason)
 {
 	/// do additional reporting on the crash, if possible
 
+	// Retro42 16/08/2026 Retail Windows only: on the SDL3 build ApplicationHWnd is an SDL_Window*, not
+	// an HWND (on Linux this reached a CompatLib no-op shim). The message box below has no owner
+	// window and still shows.
+#if defined(_WIN32) && !defined(SAGE_USE_SDL3)
 	if (!DX8Wrapper_IsWindowed) {
 		if (ApplicationHWnd) {
 			ShowWindow(ApplicationHWnd, SW_HIDE);
 		}
 	}
+#endif
 
 	TriggerMiniDump();
 
@@ -811,11 +820,16 @@ void ReleaseCrash(const char *reason)
 		theReleaseCrashLogFile = nullptr;
 	}
 
+	// Retro42 16/08/2026 Retail Windows only: on the SDL3 build ApplicationHWnd is an SDL_Window*, not
+	// an HWND (on Linux this reached a CompatLib no-op shim). The message box below has no owner
+	// window and still shows.
+#if defined(_WIN32) && !defined(SAGE_USE_SDL3)
 	if (!DX8Wrapper_IsWindowed) {
 		if (ApplicationHWnd) {
 			ShowWindow(ApplicationHWnd, SW_HIDE);
 		}
 	}
+#endif
 
 #if defined(RTS_DEBUG)
 	/* static */ char buff[8192]; // not so static so we can be threadsafe
@@ -863,11 +877,16 @@ void ReleaseCrashLocalized(const AsciiString& p, const AsciiString& m)
 	// Windows: Native MessageBox dialogs
 	// Linux: Console output (crash dialogs would need SDL_ShowSimpleMessageBox)
 	#ifdef _WIN32
+	// Retro42 16/08/2026 Retail Windows only: on the SDL3 build ApplicationHWnd is an SDL_Window*, not
+	// an HWND (on Linux this reached a CompatLib no-op shim). The message box below has no owner
+	// window and still shows.
+#if defined(_WIN32) && !defined(SAGE_USE_SDL3)
 	if (!DX8Wrapper_IsWindowed) {
 		if (ApplicationHWnd) {
 			ShowWindow(ApplicationHWnd, SW_HIDE);
 		}
 	}
+#endif
 
 	if (!(TheGlobalData && TheGlobalData->m_headless))
 	{
@@ -883,7 +902,9 @@ void ReleaseCrashLocalized(const AsciiString& p, const AsciiString& m)
 			promptA.translate(prompt);
 			mesgA.translate(mesg);
 			//Make sure main window is not TOP_MOST
+#if !defined(SAGE_USE_SDL3)   // Retro42 16/08/2026 not an HWND on the SDL3 build (see above)
 			::SetWindowPos(ApplicationHWnd, HWND_NOTOPMOST, 0, 0, 0, 0,SWP_NOSIZE |SWP_NOMOVE);
+#endif
 			::MessageBoxA(nullptr, mesgA.str(), promptA.str(), MB_OK|MB_TASKMODAL|MB_ICONERROR);
 		}
 	}

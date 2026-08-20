@@ -813,7 +813,7 @@ target_sources(z_gameengine PRIVATE ${GAMEENGINE_SRC})
 
 target_include_directories(z_gameengine PUBLIC
     Include
-    ${CMAKE_SOURCE_DIR}/Core/CompatLib/Include  # Needed for d3dx8math.h in PCH (Retro42: shared copy)
+    ${CMAKE_SOURCE_DIR}/Core/CompatLib/D3DX  # Needed for d3dx8math.h in PCH (Retro42: shared copy; D3DX headers only, the POSIX shims stay off Windows)
 )
 
 target_include_directories(z_gameengine PRIVATE

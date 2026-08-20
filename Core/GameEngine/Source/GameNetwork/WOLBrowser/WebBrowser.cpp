@@ -47,7 +47,7 @@
 #include "GameClient/Display.h"
 
 // GeneralsX @build BenderAI 13/02/2026 Stub WebBrowser on Linux (WOL/Westwood Online servers offline since 2010, fighter19 pattern)
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(SAGE_USE_SDL3)   // Retro42 16/08/2026 retail-only: the WOL/COM browser (ATL, MIDL, IE); the SDL3 build takes the stub on every platform
 
 /**
 	* OLEInitializer class - Init and shutdown OLE & COM as a global

@@ -48,7 +48,7 @@
 // SYSTEM INCLUDES ////////////////////////////////////////////////////////////
 
 // USER INCLUDES //////////////////////////////////////////////////////////////
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(SAGE_USE_SDL3)   // Retro42 16/08/2026 retail Win32Mouse/D3D8 cursor path; the SDL3 build (any platform) uses the Mouse base
 #include "Win32Device/GameClient/Win32Mouse.h"
 #else
 // Linux: W3DMouse inherits from Mouse abstract base; Win32Mouse.h has Windows-specific types
@@ -64,7 +64,7 @@ class SurfaceClass;
 // W3DMouse -----------------------------------------------------------------
 /** Mouse interface for when using only the Win32 messages and W3D for cursor */
 //-----------------------------------------------------------------------------
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(SAGE_USE_SDL3)   // Retro42 16/08/2026 retail Win32Mouse/D3D8 cursor path; the SDL3 build (any platform) uses the Mouse base
 class W3DMouse : public Win32Mouse
 #else
 class W3DMouse : public Mouse
@@ -113,7 +113,7 @@ private:
 
 	// GeneralsX @build fbraz 12/02/2026 BenderAI - Linux: member from Win32Mouse base class
 	// On Windows, inherited from Win32Mouse; on Linux, declare locally for setDirect/setCursor support
-	#ifndef _WIN32
+	#if !defined(_WIN32) || defined(SAGE_USE_SDL3)   // Retro42 16/08/2026 SDL3 build (any platform)
 	Int m_directionFrame;			///< current frame of directional cursor (from 0 points up).
 	#endif
 

@@ -9,7 +9,9 @@ target_link_libraries(z_wwcommon INTERFACE
 )
 
 # GeneralsX @build BenderAI 13/02/2026 Platform-specific multimedia stubs
-if(WIN32)
+# Retro42 19/08/2026 retail Windows only: the SDL3 build does not include cmake/miles.cmake,
+# so the milesstub target does not exist there (audio is SDL3_mixer).
+if(WIN32 AND NOT SAGE_USE_SDL3)
     target_link_libraries(z_wwcommon INTERFACE
         milesstub
     )

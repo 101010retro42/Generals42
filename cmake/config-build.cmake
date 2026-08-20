@@ -11,17 +11,24 @@ option(RTS_BUILD_OPTION_VC6_FULL_DEBUG "Build VC6 with full debug info." OFF)
 option(RTS_BUILD_OPTION_FFMPEG "Enable FFmpeg support" OFF)
 option(RTS_BUILD_OPTION_DEEP_CRC "Enable deep CRC snapshots on sync mismatch" ON)
 
-# Linux/SDL3 and OpenAL options (Phase 1 Linux port)
-option(SAGE_USE_SDL3 "Use SDL3 for windowing/input (Linux/macOS)" OFF)
+# SDL3 platform layer: window, input, entry point (Core/Main/SDL3Main.cpp, SDL3GameEngine).
+# Retro42 16/08/2026: the engine's platform layer on EVERY platform, Windows included, and ON by
+# default everywhere. Vulkan + SDL3 + SDL3_mixer is the one stack this fork builds; the retail
+# Win32/D3D8/Miles/Bink code is still in the tree behind `WIN32 AND NOT SAGE_USE_SDL3` only until
+# it is deleted (a separate decision), no preset builds it, and it has not built for months. Every
+# backend-selection gate in the source reads SAGE_USE_SDL3, not _WIN32.
+option(SAGE_USE_SDL3 "SDL3 platform layer (window, input, entry point) -- the only one; OFF is the dead retail Win32 path" ON)
 # Retro42 @feature 13/08/2026 SDL3_mixer is the audio backend. OpenAL and MiniAudio were
 # removed on 13/08/2026; see the commit for why and for what was lost with them.
-# Retro42 15/08/2026: default ON away from Windows. It is the ONLY audio backend there, so OFF
-# was never a working configuration -- it does not build, it fails in SDL3GameEngine.cpp. Windows
-# keeps the Miles path and so keeps the default OFF.
-if(WIN32)
-    option(SAGE_USE_SDL3MIXER "Use SDL3_mixer for audio backend (Linux/macOS)" OFF)
-else()
-    option(SAGE_USE_SDL3MIXER "Use SDL3_mixer for audio backend (Linux/macOS)" ON)
+# Retro42 15/08/2026: it is the ONLY audio backend, so OFF was never a working configuration -- it
+# does not build, it fails in SDL3GameEngine.cpp. Retro42 16/08/2026: ON by default on every
+# platform, Windows included (Miles is retail-path code, see SAGE_USE_SDL3 above).
+option(SAGE_USE_SDL3MIXER "SDL3_mixer audio backend -- the only one" ON)
+if(SAGE_USE_SDL3 AND NOT SAGE_USE_SDL3MIXER)
+    message(FATAL_ERROR "SAGE_USE_SDL3MIXER=OFF does not build: the SDL3 platform layer has no other audio backend (SDL3GameEngine.cpp).")
+endif()
+if(WIN32 AND SAGE_USE_SDL3 AND NOT RTS_BUILD_OPTION_FFMPEG)
+    message(FATAL_ERROR "The Windows build requires RTS_BUILD_OPTION_FFMPEG=ON: the only other video player is the Bink SDK of the dead retail path.")
 endif()
 
 # GeneralsX @feature BenderAI 21/04/2026 In-game update checker via GitHub Releases API (SDL3+libcurl builds only)

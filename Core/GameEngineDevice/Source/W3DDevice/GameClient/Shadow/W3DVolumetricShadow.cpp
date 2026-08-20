@@ -1396,8 +1396,8 @@ void W3DVolumetricShadow::RenderDynamicMeshVolume(Int meshIndex, Int lightIndex,
 {
 	Geometry *geometry;
 	Int numVerts, numPolys, numIndex;
-	SHADOW_DYNAMIC_VOLUME_VERTEX* pvVertices;
-	UnsignedShort *pvIndices;
+	MAYBE_UNUSED SHADOW_DYNAMIC_VOLUME_VERTEX* pvVertices; // Retro42 19/08/2026 used only in gated code below; C4101 is an error by BaseTypeCore.h policy
+	MAYBE_UNUSED UnsignedShort *pvIndices;
 
 	//Get D3D Device used by W3D for quicker access.
 	if (DX8Wrapper::Get_Device_Status() != DX8Wrapper::DEVICE_READY)

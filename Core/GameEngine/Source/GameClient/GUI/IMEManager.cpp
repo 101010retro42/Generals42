@@ -48,7 +48,12 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 // GeneralsX @build BenderAI 12/02/2026 Use compat header for Linux mbstring compatibility
+// Retro42 @build 19/08/2026 On Windows the real <mbstring.h> provides _mbsnccnt
+#ifdef _WIN32
+#include <mbstring.h>
+#else
 #include "mbstring_compat.h"
+#endif
 
 #include "Common/Debug.h"
 #include "Common/Language.h"
@@ -75,7 +80,10 @@ IMEManagerInterface *TheIMEManager = nullptr;
 
 // GeneralsX @build BenderAI 12/02/2026 Windows-specific IME (Input Method Editor) for CJK text input
 // Linux handles IME via system-level services (ibus, fcitx) through SDL text input APIs
-#ifdef _WIN32
+// Retro42 16/08/2026 Retail Windows only: this manager binds to ApplicationHWnd (an SDL_Window* on
+// the SDL3 build) and is fed WM_IME_* messages by the Win32 message loop, which SDL owns there.
+// The SDL3 build on Windows takes the stub below, exactly like Linux (SDL text input events).
+#if defined(_WIN32) && !defined(SAGE_USE_SDL3)
 
 extern HWND ApplicationHWnd;  ///< our application window handle
 extern Int	IMECandidateWindowLineSpacing;
@@ -1602,18 +1610,18 @@ void IMEManager::updateStatusWindow()
 
 }
 
-#else // !_WIN32
+#else // SDL3 build (any platform)
 
 //============================================================================
-// Linux stub - IME handled by system services (ibus/fcitx) via SDL
+// SDL3 stub - IME handled by system services (ibus/fcitx, or Windows IME) via SDL text input
 //============================================================================
 
 IMEManagerInterface *CreateIMEManagerInterface( void )
 {
-	// Linux doesn't need Windows IME manager - text input handled by SDL3
+	// The SDL3 build doesn't need the Win32 IME manager - text input handled by SDL3
 	// All TheIMEManager call sites are already null-checked
 	return nullptr;
 }
 
-#endif // _WIN32
+#endif // _WIN32 && !SAGE_USE_SDL3
 

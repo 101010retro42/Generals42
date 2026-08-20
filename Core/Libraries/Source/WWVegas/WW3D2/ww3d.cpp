@@ -1507,7 +1507,7 @@ void WW3D::Make_Screen_Shot( const char * filename_base , const float gamma, con
  *=============================================================================================*/
 void WW3D::Start_Movie_Capture( const char * filename_base, float frame_rate )
 {
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(SAGE_USE_SDL3) // Retro42 19/08/2026 VFW AVI capture is retail-only (FramGrab.cpp is not built elsewhere); the SDL3 build has its own capture
 	if (IsCapturing) {
 		Stop_Movie_Capture();
 	}
@@ -1550,7 +1550,7 @@ void WW3D::Start_Movie_Capture( const char * filename_base, float frame_rate )
  *=============================================================================================*/
 void WW3D::Stop_Movie_Capture()
 {
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(SAGE_USE_SDL3) // Retro42 19/08/2026 VFW AVI capture is retail-only (FramGrab.cpp is not built elsewhere); the SDL3 build has its own capture
 	if (IsCapturing) {
 		IsCapturing = false;
 		WWDEBUG_SAY(( "Stopping Movie" ));
@@ -1708,7 +1708,7 @@ bool WW3D::Is_Movie_Ready()
  *=============================================================================================*/
 void WW3D::Update_Movie_Capture()
 {
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(SAGE_USE_SDL3) // Retro42 19/08/2026 VFW AVI capture is retail-only (FramGrab.cpp is not built elsewhere); the SDL3 build has its own capture
 	WWASSERT( IsCapturing);
 	WWPROFILE("WW3D::Update_Movie_Capture");
 	WWDEBUG_SAY(( "Updating"));
@@ -1785,7 +1785,7 @@ void WW3D::Update_Movie_Capture()
  *=============================================================================================*/
 float	WW3D::Get_Movie_Capture_Frame_Rate()
 {
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(SAGE_USE_SDL3) // Retro42 19/08/2026 VFW AVI capture is retail-only (FramGrab.cpp is not built elsewhere); the SDL3 build has its own capture
 	if (IsCapturing) {
 		return Movie->GetFrameRate();
 	}

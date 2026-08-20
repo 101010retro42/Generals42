@@ -32,6 +32,7 @@
 #include <sys/types.h>
 #include <sys/timeb.h>
 #include <stdlib.h>
+#include <time.h>  // Retro42 @build 19/08/2026 time() below; MSVC does not get it transitively
 #ifdef _WIN32
 #include <process.h>
 #include <io.h>
@@ -1027,7 +1028,12 @@ unsigned long MyIPAddress( int sockfd )
 	if( sockfd != -1 )
 	{
 		// GeneralsX @TheSuperHackers @build BenderAI 11/02/2026 Use socklen_t for getsockname (POSIX compatibility)
+		// Retro42 @build 19/08/2026 winsock getsockname takes int*
+#ifdef _WIN32
+		int addrlen = sizeof( sin );
+#else
 		socklen_t addrlen = sizeof( sin );
+#endif
 		getsockname( sockfd, (struct sockaddr *)&sin, &addrlen );
 
 		// GeneralsX @TheSuperHackers @build BenderAI 11/02/2026 POSIX in_addr uses s_addr directly (not S_un.S_addr)
@@ -1150,7 +1156,12 @@ int Cftp::SendNewPort()
 
 
 		// GeneralsX @TheSuperHackers @build BenderAI 11/02/2026 Use socklen_t for getsockname (POSIX compatibility)
+		// Retro42 @build 19/08/2026 winsock getsockname takes int*
+#ifdef _WIN32
+		int addrlen = sizeof( m_DataSockAddr);
+#else
 		socklen_t addrlen = sizeof( m_DataSockAddr);
+#endif
 
 		getsockname( m_iDataSocket, (struct sockaddr *)&m_DataSockAddr, &addrlen );
 

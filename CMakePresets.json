@@ -58,6 +58,34 @@
             }
         },
         {
+            "name": "windows-vulkan",
+            "displayName": "Windows x64 Vulkan/SDL3/SDL3_mixer RelWithDebInfo (MSVC, Ninja, vcpkg)",
+            "description": "The Windows build: SDL3 platform layer, native Vulkan RHI, SDL3_mixer audio, FFmpeg video -- the same stack as linux64-deploy, and the only one this fork builds (SAGE_USE_SDL3/SAGE_USE_SDL3MIXER default ON everywhere). Configure from an x64 Native Tools / VsDevCmd -arch=x64 environment (Ninja takes cl from PATH). Needs VCPKG_ROOT and the Vulkan SDK.",
+            "inherits": "default-vcpkg",
+            "generator": "Ninja",
+            "hidden": false,
+            "binaryDir": "${sourceDir}/build/${presetName}",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            },
+            "cacheVariables": {
+                "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+                "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+                "VCPKG_TARGET_TRIPLET": "x64-windows",
+                "SAGE_USE_GLM": "ON",
+                "SAGE_USE_VULKAN": "ON",
+                "SAGE_UPDATE_CHECK": "OFF",
+                "RTS_CRASHDUMP_ENABLE": "OFF",
+                "RTS_BUILD_OPTION_FFMPEG": "ON",
+                "RTS_BUILD_OPTION_SAGE_PATCH": "OFF",
+                "RTS_BUILD_CORE_TOOLS": "OFF",
+                "RTS_BUILD_ZEROHOUR_TOOLS": "OFF",
+                "RTS_BUILD_GENERALS_TOOLS": "OFF"
+            }
+        },
+        {
             "name": "macos-vulkan",
             "displayName": "macOS (MoltenVK + SDL3 + SDL3_mixer) arm64 Native",
             "inherits": "default-vcpkg",
@@ -99,6 +127,17 @@
             "configurePreset": "linux64-deploy",
             "displayName": "Build Linux 64-bit Vulkan/SDL3/SDL3_mixer Release",
             "description": "Build Linux 64-bit with Vulkan graphics, SDL3 windowing, and SDL3_mixer audio"
+        },
+        {
+            "name": "windows-vulkan",
+            "configurePreset": "windows-vulkan",
+            "displayName": "Build Windows x64 Vulkan/SDL3/SDL3_mixer",
+            "description": "Build both games for Windows with Vulkan graphics, SDL3 windowing, and SDL3_mixer audio",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            }
         }
     ],
     "workflowPresets": [

@@ -203,7 +203,6 @@ void ControlBar::drawStanceBadges( GameWindow* win, WinInstanceData* instData )
 	win->winGetSize( &size.x, &size.y );
 	const Int stripH = REAL_TO_INT( size.y * STRIP_HEIGHT_FRAC );
 	const Int stripY = pos.y + size.y - stripH;
-	const Int cell   = size.x / STANCE_COUNT;
 
 	TheDisplay->drawFillRect( pos.x, stripY, size.x, stripH, GameMakeColor( 8, 12, 16, 205 ) );
 

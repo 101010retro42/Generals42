@@ -26,7 +26,9 @@
 ** P2-P3 features like video, web browser, CD manager are stubbed for now.
 */
 
-#ifndef _WIN32
+// Retro42 16/08/2026 SAGE_USE_SDL3, not !_WIN32: this file is the SDL3 platform layer and
+// builds on Windows too (windows-vulkan preset). It is only ever compiled when the option is ON.
+#ifdef SAGE_USE_SDL3
 
 #include <cstdio>
 #include "../../../Core/Libraries/Include/Lib/BaseType.h"
@@ -61,4 +63,4 @@ void OSDisplayWarningBox(AsciiString title, AsciiString message, unsigned int ic
 
 // P3: Legacy features (video player, web browser)
 
-#endif // !_WIN32
+#endif // SAGE_USE_SDL3

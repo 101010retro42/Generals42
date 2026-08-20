@@ -55,16 +55,21 @@
 #include "rhi_spv_embedded.h"   // build-time SPIR-V for the hand-written shaders (rhi/shaders/, embedded by cmake/embed_spv.cmake)
 #include <cstdlib>              // getenv, atoi
 #include <cstdio>               // fopen/fwrite (capture harness)
-#include <unistd.h>             // _exit (capture harness)
+#ifndef _WIN32
+#include <unistd.h>             // _exit (capture harness); on Windows <cstdlib> has it
+#endif
 #include <vector>
 // GeneralsX @build BenderAI 10/02/2026 - Need LoadLibrary/GetProcAddress/FreeLibrary for dynamic loading
+#ifndef _WIN32
 #include "module_compat.h"
+#endif
 // GeneralsX @build felipebraz 16/02/2026 - Need dlerror() for dlopen() error reporting on Linux
 #ifndef _WIN32
 #include <dlfcn.h>
 #endif
 // GeneralsX @build BenderAI 10/02/2026 - Embedded browser Windows-only (requires COM LPDISPATCH)
-#ifdef _WIN32
+// Retro42 16/08/2026 Retail Windows only; the SDL3 build has the browser stubbed on every platform.
+#if defined(_WIN32) && !defined(SAGE_USE_SDL3)
 #include "dx8webbrowser.h"
 #endif
 #include <set>
@@ -259,7 +264,8 @@ static void Resolve_Present_BackBuffer_Size(int gameW, int gameH, bool isWindowe
 	outW = (UINT)gameW;
 	outH = (UINT)gameH;
 
-#ifndef _WIN32
+#if !defined(_WIN32) || defined(SAGE_USE_SDL3)
+	// SDL3 build (every platform): the SDL display provider knows the real drawable size.
 	if (!isWindowed) {
 		int windowW = gameW;
 		int windowH = gameH;
@@ -354,6 +360,10 @@ extern "C" uint64_t           Generals42_Vulkan_CreateSurface(void* instance, vo
 // Actual window drawable size in pixels, published by the SDL layer (SDL3Main.cpp). Create_Device sizes
 // the RHI device to this so viewport scaling + screenshot capture match the real window framebuffer.
 extern "C" int TheDrawableW, TheDrawableH;
+#ifdef SAGE_USE_SDL3
+// Retro42 16/08/2026 SDL window resize, provided by SDL3Main.cpp (see the note there).
+extern "C" void Generals42_SDL_ResizeWindow(void* window, int width, int height);
+#endif
 
 // Retro42: accessor so the VB/IB/texture wrapper classes (other TUs) can own
 // RHI resources. The Vulkan backend has no IDirect3DDevice8 and owns its vertex/index/texture
@@ -1933,6 +1943,21 @@ void DX8Wrapper::Get_Format_Name(unsigned int format, StringClass *tex_format)
 
 void DX8Wrapper::Resize_And_Position_Window()
 {
+#ifdef SAGE_USE_SDL3
+	// Retro42 16/08/2026 SDL3 build, every platform. This is what the Linux build has always done
+	// here, made explicit: the CompatLib GetClientRect shim returned an empty rect, so the size test
+	// below always failed, and the CompatLib SetWindowPos shim then moved the SDL window to (0,0)
+	// and sized it to the resolution. In fullscreen SDL owns the size (see the !_WIN32 branch below).
+	// The thunk does the same two SDL calls; on Windows this keeps an SDL_Window* out of the real
+	// GetClientRect/SetWindowPos, which would reject it. _Hwnd IS the SDL_Window* (ApplicationHWnd).
+	if (IsWindowed) {
+		Generals42_SDL_ResizeWindow(_Hwnd, ResolutionWidth, ResolutionHeight);
+		DEBUG_LOG(("Window resized (SDL) to w:%d h:%d", ResolutionWidth, ResolutionHeight));
+	} else {
+		DEBUG_LOG(("Skipping explicit fullscreen resize on SDL platform"));
+	}
+	return;
+#endif
 	// Get the current dimensions of the 'render area' of the window
 	RECT rect = { 0 };
 	::GetClientRect (_Hwnd, &rect);
@@ -2056,10 +2081,11 @@ bool DX8Wrapper::Set_Render_Device(int dev, int width, int height, int bits, int
 	//I changed this to discard all the time (even when full-screen) since that the most efficient. 07-16-03 MW:
 	_PresentParameters.SwapEffect = D3DSWAPEFFECT_DISCARD;//IsWindowed ? D3DSWAPEFFECT_DISCARD : D3DSWAPEFFECT_FLIP;		// Shouldn't this be D3DSWAPEFFECT_FLIP?
 	_PresentParameters.hDeviceWindow = _Hwnd;
-	#ifndef _WIN32
+	#if !defined(_WIN32) || defined(SAGE_USE_SDL3)
 	// GeneralsX @bugfix xorza 14/04/2026 Force windowed presentation mode on Linux.
 	// The SDL3 WSI called SDL_SetWindowPosition during fullscreen entry, which Wayland rejects.
 	// SDL3 native fullscreen is applied separately after device creation (see W3DDisplay::init).
+	// Retro42 16/08/2026 Same on the Windows SDL3 build: SDL owns fullscreen there too.
 	_PresentParameters.Windowed = TRUE;
 	#else
 	_PresentParameters.Windowed = IsWindowed;
@@ -2443,7 +2469,7 @@ void DX8Wrapper::Begin_Scene()
 	if (s_rhiDevice) s_rhiDevice->BeginFrame();
 
 	// GeneralsX @build BenderAI 10/02/2026 - Embedded browser Windows-only
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(SAGE_USE_SDL3)   // retail only, see the include above
 	DX8WebBrowser::Update();
 #endif
 }

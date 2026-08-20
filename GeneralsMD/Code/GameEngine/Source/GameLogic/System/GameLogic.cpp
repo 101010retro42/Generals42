@@ -49,7 +49,10 @@
 #include "Common/GameState.h"
 
 #if DEEP_CRC_TO_MEMORY
+// Retro42 @build 19/08/2026 uname() is POSIX; Windows takes the fallback header string below
+#ifndef _WIN32
 #include <sys/utsname.h>
+#endif
 #include <SDL3/SDL.h>
 #endif
 #include "Common/GameUtility.h"
@@ -6866,6 +6869,7 @@ void GameLogic::writeCRCBuffersToDisk(UnsignedInt frame) const
 	AsciiString str;
 	// GeneralsX: Generate OS/Arch header
 	AsciiString headerStr;
+#ifndef _WIN32
 	struct utsname sysInfo;
 	if (uname(&sysInfo) == 0) {
 		headerStr.format("GeneralsX: %s %s (%s)\nArch: %s\nCPU Cores: %d\nRAM: %d MB\n\n",
@@ -6874,6 +6878,11 @@ void GameLogic::writeCRCBuffersToDisk(UnsignedInt frame) const
 	} else {
 		headerStr = "GeneralsX: Unknown OS/Arch\n\n";
 	}
+#else
+	// Retro42 @build 19/08/2026 no uname() on Windows; keep the same shape
+	headerStr.format("GeneralsX: Windows\nCPU Cores: %d\nRAM: %d MB\n\n",
+					 SDL_GetNumLogicalCPUCores(), SDL_GetSystemRAM());
+#endif
 
 	// Format filename as deep_crc_YYYY-MM-DD-HH-MM-SS.bin inside user data Debug dir
 	time_t t = time(nullptr);

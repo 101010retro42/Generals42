@@ -57,7 +57,7 @@ Bool W3DWebBrowser::createBrowserWindow(const char *tag, GameWindow *win)
 		return FALSE;
 	}
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(SAGE_USE_SDL3)   // Retro42 16/08/2026 retail-only: the WOL/COM browser (ATL, MIDL, IE); the SDL3 build takes the stub on every platform
 	#ifdef __GNUC__
 	CComQIIDPtr<I_ID(IDispatch)> idisp(m_dispatch);
 	#else
@@ -80,7 +80,7 @@ Bool W3DWebBrowser::createBrowserWindow(const char *tag, GameWindow *win)
 
 void W3DWebBrowser::closeBrowserWindow(GameWindow *win)
 {
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(SAGE_USE_SDL3)   // Retro42 16/08/2026 retail-only: the WOL/COM browser (ATL, MIDL, IE); the SDL3 build takes the stub on every platform
 	DX8WebBrowser::DestroyBrowser(win->winGetInstanceData()->m_decoratedNameString.str());
 #else
 	// GeneralsX @build fbraz 12/02/2026 - Web browser stub for Linux

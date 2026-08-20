@@ -1,11 +1,15 @@
-# SDL3 windowing/input library for Linux builds
+# SDL3 windowing/input library
 # GeneralsX @build BenderAI 11/02/2026 - Session 26
 # SDL3 provides cross-platform windowing, input events, and OS integration
-# Used by SDL3GameEngine (replaces Win32 window management on Linux)
+# Used by SDL3GameEngine (replaces Win32 window management)
 #
 # Fighter19 pattern: Use find_package (expects system install)
 # Our approach: Use FetchContent to download and compile SDL3 directly
 # This avoids vcpkg issues with libsystemd and complex dependencies
+#
+# Retro42 16/08/2026 Windows takes the FetchContent path as well (SDL3 3.4.2 + SDL3_image 3.4.0):
+# the engine needs SDL 3.4 API (SDL_CreateAnimatedCursor) and vcpkg's pinned baseline only has
+# 3.2.8. SDL3_image decodes PNG through its stb backend there, so no libpng dance is needed.
 
 if(SAGE_USE_SDL3)
     set(SDL3_FOUND FALSE)
@@ -47,8 +51,10 @@ if(SAGE_USE_SDL3)
         set(SDL_VIDEO ON CACHE BOOL "Enable video subsystem" FORCE)
         
         # Platform support
-        set(SDL_WAYLAND ON CACHE BOOL "Enable Wayland support (Linux)" FORCE)
-        set(SDL_X11 ON CACHE BOOL "Enable X11 support (Linux)" FORCE)
+        if(NOT WIN32)
+            set(SDL_WAYLAND ON CACHE BOOL "Enable Wayland support (Linux)" FORCE)
+            set(SDL_X11 ON CACHE BOOL "Enable X11 support (Linux)" FORCE)
+        endif()
         set(SDL_CAMERA OFF CACHE BOOL "Disable camera (unused)" FORCE)
         set(SDL_QSPI OFF CACHE BOOL "Disable QSPI (unused)" FORCE)
         
@@ -58,7 +64,18 @@ if(SAGE_USE_SDL3)
         # Before SDL3_image build: force PNG discovery to platform-specific libpng
         # Linux: System libpng16.so is dynamic shared library
         # macOS: Use Homebrew PNG or system framework
-        if(NOT APPLE)
+        if(WIN32)
+            # Retro42 16/08/2026 No libpng: SDL3_image's stb backend (SDLIMAGE_BACKEND_STB, default
+            # ON) decodes PNG and JPEG on its own. The cursor .ANI/.ICO frames are BMP anyway.
+            # SDLIMAGE_STRICT is OFF, so the optional decoders it cannot find are simply left out.
+            set(SDLIMAGE_PNG_LIBPNG OFF CACHE BOOL "" FORCE)
+            set(SDLIMAGE_AVIF OFF CACHE BOOL "" FORCE)
+            set(SDLIMAGE_TIF OFF CACHE BOOL "" FORCE)
+            set(SDLIMAGE_WEBP OFF CACHE BOOL "" FORCE)
+            set(SDLIMAGE_JXL OFF CACHE BOOL "" FORCE)
+            set(SDLIMAGE_SAMPLES OFF CACHE BOOL "" FORCE)
+            set(SDLIMAGE_INSTALL OFF CACHE BOOL "" FORCE)
+        elseif(NOT APPLE)
             # Find system shared libpng, bypassing vcpkg's static .a.
             # SDL3_image requires a shared .so but vcpkg only provides static libpng16.a.
             # NO_CMAKE_PATH + NO_CMAKE_FIND_ROOT_PATH skips all vcpkg-injected search paths,

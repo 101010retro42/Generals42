@@ -42,10 +42,14 @@ class STLSpecialAlloc;
 #ifdef _WIN32
     #define WIN32_LEAN_AND_MEAN
     // TheSuperHackers @build JohnsterID 05/01/2026 Add ATL compatibility for MinGW-w64 builds
-    #if defined(__GNUC__)
-        #include <Utility/atl_compat.h>
+    // Retro42 16/08/2026 ATL only for the retail path: its one user is the WOL/COM browser, which the
+    // SDL3/Vulkan build stubs out on every platform, so that build needs no ATL installed.
+    #if !defined(SAGE_USE_SDL3)
+        #if defined(__GNUC__)
+            #include <Utility/atl_compat.h>
+        #endif
+        #include <atlbase.h>
     #endif
-    #include <atlbase.h>
     #include <windows.h>
 #else
     // GeneralsX @build BenderAI 09/02/2026 Linux compatibility - Windows API stubs

@@ -49,7 +49,8 @@
 #include <cstdint>
 
 // GeneralsX @bugfix fbraz 03/02/2026 Use guard macro to prevent typedef conflicts
-#ifndef _INT64_TYPES_DEFINED
+// Retro42 @build 19/08/2026 __int64 is a builtin keyword on MSVC
+#if !defined(_INT64_TYPES_DEFINED) && !defined(_MSC_VER)
 	#define _INT64_TYPES_DEFINED
 	typedef int64_t __int64;
 	typedef int64_t _int64;

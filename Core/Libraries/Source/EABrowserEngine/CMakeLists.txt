@@ -1,6 +1,8 @@
 add_library(core_browserengine INTERFACE)
 
-if(WIN32 OR "${CMAKE_SYSTEM}" MATCHES "Windows")
+# Retro42 16/08/2026 Retail Windows only: MIDL-generated COM interfaces for the WOL browser, which the
+# SDL3/Vulkan build stubs out on every platform.
+if((WIN32 OR "${CMAKE_SYSTEM}" MATCHES "Windows") AND NOT SAGE_USE_SDL3)
     if(MINGW AND IDL_COMPILER_FOUND)
         # Use widl for MinGW builds
         add_idl_file(browserengine_idl "${CMAKE_CURRENT_LIST_DIR}/BrowserEngine.idl")

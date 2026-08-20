@@ -177,7 +177,9 @@ void initSubsystem(
 //-------------------------------------------------------------------------------------------------
 extern HINSTANCE ApplicationHInstance;  ///< our application instance
 // TheSuperHackers @build fighter19 11/02/2026 COM module (Windows-only)
-#ifdef _WIN32
+// Retro42 19/08/2026 Retail Windows only: _Module lives in the WOL browser (WebBrowser.cpp), which the
+// SDL3 build compiles as a stub on every platform -- so no ATL there.
+#if defined(_WIN32) && !defined(SAGE_USE_SDL3)
 extern CComModule _Module;
 #endif
 
@@ -247,12 +249,14 @@ static void updateWindowTitle()
 		extern HWND ApplicationHWnd;  ///< our application window handle
 		if (ApplicationHWnd) {
 // TheSuperHackers @build fighter19 11/02/2026 SetWindowText is Windows-only
-#ifdef _WIN32
+// Retro42 16/08/2026 Retail Windows only: on the SDL3 build (every platform) ApplicationHWnd is the
+// SDL_Window*, not an HWND, and SDL sets the title at window creation.
+#if defined(_WIN32) && !defined(SAGE_USE_SDL3)
 			//Set it twice because Win 9x does not support SetWindowTextW.
 			::SetWindowText(ApplicationHWnd, titleA.str());
 			::SetWindowTextW(ApplicationHWnd, title.str());
 #else
-			// Linux: SDL3 handles window title (set via SDL_SetWindowTitle if needed)
+			// SDL3: the window title is SDL's (set via SDL_SetWindowTitle if needed)
 #endif
 		}
 	}
@@ -267,7 +271,7 @@ GameEngine::GameEngine()
 	m_isActive = FALSE;
 
 // TheSuperHackers @build fighter19 11/02/2026 COM initialization (Windows-only)
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(SAGE_USE_SDL3)   // retail only, see the extern above
 	_Module.Init(nullptr, ApplicationHInstance, nullptr);
 #endif
 }
@@ -318,7 +322,7 @@ GameEngine::~GameEngine()
 	Drawable::killStaticImages();
 
 // TheSuperHackers @build fighter19 11/02/2026 COM termination (Windows-only)
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(SAGE_USE_SDL3)   // retail only, see the extern above
 	_Module.Term();
 #endif
 

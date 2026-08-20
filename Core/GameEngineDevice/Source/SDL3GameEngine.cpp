@@ -26,7 +26,9 @@
 ** Based on fighter19 reference implementation.
 */
 
-#ifndef _WIN32
+// Retro42 16/08/2026 SAGE_USE_SDL3, not !_WIN32: this file is the SDL3 platform layer and
+// builds on Windows too (windows-vulkan preset). It is only ever compiled when the option is ON.
+#ifdef SAGE_USE_SDL3
 
 #include "SDL3GameEngine.h"
 // GeneralsX @build Mr. Meeseeks 16/06/2026 Make audio headers mutually exclusive to avoid redefinition conflicts
@@ -53,6 +55,9 @@
 #include "StdDevice/Common/StdBIGFileSystem.h"
 #include "Common/GlobalData.h"
 #include <SDL3/SDL.h>
+#ifdef _MSC_VER
+#define strtok_r strtok_s   // same signature; used by the SAGE_TEST_HOOKS input-injection parsers
+#endif
 #include <SDL3/SDL_vulkan.h>
 #include <cstdio>
 #include <cstdlib>
@@ -810,5 +815,5 @@ AudioManager *SDL3GameEngine::createAudioManager(Bool dummy)
 #endif
 }
 
-#endif // !_WIN32
+#endif // SAGE_USE_SDL3
 

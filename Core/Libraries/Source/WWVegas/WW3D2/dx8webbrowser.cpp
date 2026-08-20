@@ -47,14 +47,14 @@
 #include "Utility/comsupp_compat.h"  // MinGW COM support compatibility
 #endif
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(SAGE_USE_SDL3)   // Retro42 16/08/2026 retail-only: the WOL/COM browser (ATL, MIDL, IE); the SDL3 build takes the stub on every platform
 #include <comutil.h>
 #include <comip.h>
 #include "EABrowserEngine/BrowserEngine.h"
 #endif
 
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(SAGE_USE_SDL3)   // Retro42 16/08/2026 retail-only: the WOL/COM browser (ATL, MIDL, IE); the SDL3 build takes the stub on every platform
 typedef _com_ptr_t<_com_IIID<IFEBrowserEngine2, &__uuidof(IFEBrowserEngine2)>> IFEBrowserEngine2Ptr;
 static	IFEBrowserEngine2Ptr	pBrowser = 0;
 #else
@@ -63,7 +63,7 @@ static void* pBrowser = nullptr;  // Stub for Linux
 
 #endif
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(SAGE_USE_SDL3)   // Retro42 16/08/2026 retail-only: the WOL/COM browser (ATL, MIDL, IE); the SDL3 build takes the stub on every platform
 
 HWND		DX8WebBrowser::hWnd = nullptr;
 

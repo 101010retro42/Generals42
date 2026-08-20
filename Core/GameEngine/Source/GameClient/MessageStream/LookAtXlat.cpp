@@ -124,7 +124,10 @@ Bool LookAtTranslator::canScrollAtScreenEdge() const
 	if (!TheMouse->isCursorCaptured())
 		return false;
 
-#ifdef _WIN32
+	// Retro42 16/08/2026 Retail Windows only. The SDL3 build never honoured the windowed/fullscreen
+	// edge-scroll modes (Linux has always taken the "return true" path); the Windows SDL3 build
+	// does the same so the two platforms behave alike, rather than inheriting the retail branch.
+#if defined(_WIN32) && !defined(SAGE_USE_SDL3)
 	if (TheDisplay->getWindowed())
 	{
 		if ((m_screenEdgeScrollMode & ScreenEdgeScrollMode_EnabledInWindowedApp) == 0)

@@ -278,7 +278,9 @@ endif()
 
 # Retro42 @feature 09/08/2026 libpng: screenshots are written as PNG (BMP at 2880x1920 is ~16MB
 # a shot). Already an indirect dependency via freetype; linked explicitly because we call it.
-if(UNIX)
+# Retro42 16/08/2026 The Windows SDL3/Vulkan build takes the same RHI PNG screenshot path (the
+# GDI/BMP one read a D3D8 front buffer that no longer exists), so it needs libpng too (vcpkg).
+if(UNIX OR (WIN32 AND SAGE_USE_SDL3))
     find_package(PNG REQUIRED)
 endif()
 
@@ -288,6 +290,7 @@ target_link_libraries(corei_ww3d2 INTERFACE
     core_wwmath
     $<$<PLATFORM_ID:Linux>:PNG::PNG>
     $<$<PLATFORM_ID:Darwin>:PNG::PNG>
+    $<$<AND:$<PLATFORM_ID:Windows>,$<BOOL:${SAGE_USE_SDL3}>>:PNG::PNG>
     $<$<PLATFORM_ID:Linux>:Freetype::Freetype>
     $<$<PLATFORM_ID:Darwin>:Freetype::Freetype>
     $<$<PLATFORM_ID:Linux>:Fontconfig::Fontconfig>
@@ -297,7 +300,7 @@ target_link_libraries(corei_ww3d2 INTERFACE
     $<$<PLATFORM_ID:Darwin>:Iconv::Iconv>
 )
 
-if(UNIX)
+if(UNIX OR (WIN32 AND SAGE_USE_SDL3))
     target_compile_definitions(corei_ww3d2 INTERFACE SAGE_HAS_LIBPNG)
 endif()
 

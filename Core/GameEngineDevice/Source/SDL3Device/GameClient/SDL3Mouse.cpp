@@ -25,7 +25,9 @@
 ** Replaces Win32Mouse/Win32DIMouse with SDL3 mouse APIs for Linux.
 */
 
-#ifndef _WIN32
+// Retro42 16/08/2026 SAGE_USE_SDL3, not !_WIN32: this file is the SDL3 platform layer and
+// builds on Windows too (windows-vulkan preset). It is only ever compiled when the option is ON.
+#ifdef SAGE_USE_SDL3
 
 // GeneralsX @bugfix BenderAI 13/02/2026 Fix include path (fighter19 pattern)
 #include "SDL3Device/GameClient/SDL3Mouse.h"
@@ -40,6 +42,13 @@
 #include "GameClient/InGameUI.h"
 // GeneralsX @bugfix BenderAI 22/02/2026 Add SDL3_image for cursor loading
 // SDL3_image now finds system libpng via pkg-config (CMAKE_PREFIX_PATH reordered in cmake/sdl3.cmake)
+#ifdef _MSC_VER
+#include <intrin.h>   // _ReturnAddress() for the CURSORLOG diagnostic
+#endif
+#include <cmath>
+#ifndef M_PI   // MSVC's <cmath> only defines it with _USE_MATH_DEFINES; the cursor-direction math needs it
+#define M_PI 3.14159265358979323846f
+#endif
 #include <SDL3_image/SDL_image.h>
 // GeneralsX @bugfix BenderAI 22/02/2026 Add array header for AnimatedCursor
 #include <array>
@@ -513,7 +522,11 @@ void SDL3Mouse::setCursor(MouseCursor cursor)
 			++s_callsThisFrame;
 			fprintf(stderr, "[CURSORLOG] f=%d call#%d cursor=%d (was %d) from=%p\n",
 			        now, s_callsThisFrame, (int)cursor, (int)m_currentCursor,
+#ifdef _MSC_VER
+			        _ReturnAddress());   // MSVC spelling of __builtin_return_address(0)
+#else
 			        __builtin_return_address(0));
+#endif
 		}
 	}
 
@@ -606,10 +619,6 @@ void SDL3Mouse::applyCursor(void)
 	m_appliedDirection = m_directionFrame;
 	m_appliedDefault = bUseDefaultCursor;
 }
-
-#ifndef M_PI
-#define M_PI 3.14159265358979323846f
-#endif
 
 /**
  * Set cursor visibility
@@ -1049,4 +1058,4 @@ void SDL3Mouse::translateEvent(UnsignedInt eventIndex, MouseIO *result)
 	result->pos.y = scaledY;
 }
 
-#endif // !_WIN32
+#endif // SAGE_USE_SDL3

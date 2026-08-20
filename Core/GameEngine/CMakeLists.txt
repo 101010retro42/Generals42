@@ -1220,3 +1220,10 @@ if(SAGE_UPDATE_CHECK)
     )
     target_link_libraries(corei_gameengine_public INTERFACE CURL::libcurl SDL3::SDL3)
 endif()
+
+# Retro42 @build 19/08/2026 GameLogic's DEEP_CRC header and MainMenu's SDL_OpenURL use SDL3
+# directly; on Linux the headers arrived through the update-checker link above (curl is built only
+# away from Windows), which left the Windows build without them. Make the dependency explicit.
+if(SAGE_USE_SDL3)
+    target_link_libraries(corei_gameengine_public INTERFACE SDL3::SDL3)
+endif()

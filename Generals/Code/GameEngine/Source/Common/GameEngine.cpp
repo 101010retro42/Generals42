@@ -173,7 +173,9 @@ void initSubsystem(
 //-------------------------------------------------------------------------------------------------
 extern HINSTANCE ApplicationHInstance;  ///< our application instance
 // TheSuperHackers @build fighter19 11/02/2026 COM module (Windows-only)
-#ifdef _WIN32
+// Retro42 16/08/2026 Retail Windows only: _Module lives in the WOL browser (WebBrowser.cpp), which the
+// SDL3 build compiles as a stub on every platform -- so no ATL there.
+#if defined(_WIN32) && !defined(SAGE_USE_SDL3)
 extern CComModule _Module;
 #endif
 
@@ -242,7 +244,9 @@ static void updateWindowTitle()
 
 		extern HWND ApplicationHWnd;  ///< our application window handle
 		if (ApplicationHWnd) {
-	#ifdef _WIN32
+// Retro42 16/08/2026 Retail Windows only: on the SDL3 build (every platform) ApplicationHWnd is the
+// SDL_Window*, not an HWND, and SDL sets the title at window creation.
+#if defined(_WIN32) && !defined(SAGE_USE_SDL3)
 			//Set it twice because Win 9x does not support SetWindowTextW.
 			::SetWindowText(ApplicationHWnd, titleA.str());
 			::SetWindowTextW(ApplicationHWnd, title.str());
@@ -259,7 +263,7 @@ GameEngine::GameEngine()
 	m_quitting = FALSE;
 	m_isActive = FALSE;
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(SAGE_USE_SDL3)   // retail only, see the extern above
 	_Module.Init(nullptr, ApplicationHInstance, nullptr);
 #endif
 }
@@ -303,7 +307,7 @@ GameEngine::~GameEngine()
 
 	Drawable::killStaticImages();
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(SAGE_USE_SDL3)   // retail only, see the extern above
 	_Module.Term();
 #endif
 
@@ -1419,3 +1423,16 @@ void updateTGAtoDDS()
 
 	system(CONVERT_EXEC1);
 }
+
+
+//-------------------------------------------------------------------------------------------------
+// If we're using the Wide character version of MessageBox, then there's no additional
+// processing necessary. Please note that this is a sleazy way to get this information,
+// but pending a better one, this'll have to do.
+// Retro42 @build 19/08/2026 Same definition as Zero Hour's GameEngine.cpp: the shared
+// Core Debug.cpp reads it in the Windows error box path, and base Generals never defined it.
+#ifdef _WIN32
+extern const Bool TheSystemIsUnicode = (((void*) (::MessageBox)) == ((void*) (::MessageBoxW)));
+#else
+extern const Bool TheSystemIsUnicode = true;  // Linux: Always Unicode (UTF-8)
+#endif

@@ -25,7 +25,9 @@
 ** Replaces Win32DIKeyboard with SDL3 keyboard APIs for Linux.
 */
 
-#ifndef _WIN32
+// Retro42 16/08/2026 SAGE_USE_SDL3, not !_WIN32: this file is the SDL3 platform layer and
+// builds on Windows too (windows-vulkan preset). It is only ever compiled when the option is ON.
+#ifdef SAGE_USE_SDL3
 
 // GeneralsX @bugfix BenderAI 13/02/2026 Fix include path (fighter19 pattern)
 #include "SDL3Device/GameClient/SDL3Keyboard.h"
@@ -375,4 +377,4 @@ KeyVal SDL3Keyboard::translateScanCodeToKeyVal(unsigned char scan)
 	}
 }
 
-#endif // !_WIN32
+#endif // SAGE_USE_SDL3

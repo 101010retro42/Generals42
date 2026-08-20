@@ -47,8 +47,8 @@
     #define AILCALLBACK
 #endif
 
-// Windows type stubs
-#if !defined(_WIN32)
+// Miles scalar types (mss.h names). Retro42 16/08/2026: unconditional -- this stub stands in for
+// mss.h wherever SAGE_USE_SDL3MIXER is on, Windows included, and nothing else defines them.
     typedef unsigned char  U8;
     typedef signed char    S8;
     typedef unsigned short U16;
@@ -57,7 +57,6 @@
     typedef signed int     S32;
     typedef float          F32;
     typedef double         F64;
-#endif
 
 // Miles Sound System type stubs (not including callback typedefs - those are defined in AudioEvents.h)
 struct DIGDRIVER_STUB {

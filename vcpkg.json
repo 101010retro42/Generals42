@@ -21,6 +21,10 @@
             ]
         },
         "ffmpeg",
+        {
+            "name": "libpng",
+            "platform": "windows"
+        },
         "stb"
     ]
 }

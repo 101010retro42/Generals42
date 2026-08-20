@@ -39,22 +39,24 @@ DBGHELP(StackWalk,
         PGET_MODULE_BASE_ROUTINE GetModuleBaseRoutine,
         PTRANSLATE_ADDRESS_ROUTINE TranslateAddress))
 
+// Retro42 @build 19/08/2026 DbgAddrT (defined in debug_stack.cpp) is DWORD64 on _WIN64, where the
+// 64-suffixed exports are loaded instead; the IMAGEHLP struct names map automatically.
 DBGHELP(SymFunctionTableAccess,
         LPVOID,
-        (HANDLE hProcess, DWORD AddrBase))
+        (HANDLE hProcess, DbgAddrT AddrBase))
 
 DBGHELP(SymGetModuleBase,
-        DWORD,
-        (HANDLE hProcess, DWORD dwAddr))
+        DbgAddrT,
+        (HANDLE hProcess, DbgAddrT dwAddr))
 
 DBGHELP(SymGetSymFromAddr,
         BOOL,
-        (HANDLE hProcess, DWORD Address, LPDWORD Displacement,
+        (HANDLE hProcess, DbgAddrT Address, DbgAddrT *Displacement,
         PIMAGEHLP_SYMBOL Symbol))
 
 DBGHELP(SymGetLineFromAddr,
         BOOL,
-        (HANDLE hProcess, DWORD dwAddr, PDWORD pdwDisplacement,
+        (HANDLE hProcess, DbgAddrT dwAddr, PDWORD pdwDisplacement,
         PIMAGEHLP_LINE Line))
 
 // keep this always as last entry

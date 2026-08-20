@@ -37,6 +37,16 @@
 
 #ifdef _WIN32
 
+// Retro42 @build 19/08/2026 On 64-bit Windows the game must use the explicit 64-bit dbghelp API
+// (StackWalk64 and friends): the unsuffixed exports only walk 32-bit stacks. DbgHelpAddr is the
+// address width that API family takes. The unsuffixed IMAGEHLP struct/callback type names map to
+// their 64-bit forms automatically on _WIN64 (dbghelp.h defines _IMAGEHLP64).
+#if defined(_WIN64)
+typedef DWORD64 DbgHelpAddr;
+#else
+typedef DWORD DbgHelpAddr;
+#endif
+
 class DbgHelpLoader
 {
 private:
@@ -75,26 +85,26 @@ public:
 		HANDLE hFile,
 		LPSTR ImageName,
 		LPSTR ModuleName,
-		DWORD BaseOfDll,
+		DbgHelpAddr BaseOfDll,
 		DWORD SizeOfDll);
 
-	static DWORD WINAPI symGetModuleBase(
+	static DbgHelpAddr WINAPI symGetModuleBase(
 		HANDLE hProcess,
-		DWORD dwAddr);
+		DbgHelpAddr dwAddr);
 
 	static BOOL WINAPI symUnloadModule(
 		HANDLE hProcess,
-		DWORD BaseOfDll);
+		DbgHelpAddr BaseOfDll);
 
 	static BOOL WINAPI symGetSymFromAddr(
 		HANDLE hProcess,
-		DWORD Address,
-		LPDWORD Displacement,
+		DbgHelpAddr Address,
+		DbgHelpAddr* Displacement,
 		PIMAGEHLP_SYMBOL Symbol);
 
 	static BOOL WINAPI symGetLineFromAddr(
 		HANDLE hProcess,
-		DWORD dwAddr,
+		DbgHelpAddr dwAddr,
 		PDWORD pdwDisplacement,
 		PIMAGEHLP_LINE Line);
 
@@ -103,7 +113,7 @@ public:
 
 	static LPVOID WINAPI symFunctionTableAccess(
 		HANDLE hProcess,
-		DWORD AddrBase);
+		DbgHelpAddr AddrBase);
 
 	static BOOL WINAPI stackWalk(
 		DWORD MachineType,
@@ -139,31 +149,32 @@ private:
 	typedef BOOL (WINAPI *SymCleanup_t) (
 		HANDLE hProcess);
 
-	typedef BOOL (WINAPI *SymLoadModule_t) (
+	// Retro42 @build 19/08/2026 SymLoadModule64 returns the DWORD64 base address
+	typedef DbgHelpAddr (WINAPI *SymLoadModule_t) (
 		HANDLE hProcess,
 		HANDLE hFile,
 		LPSTR ImageName,
 		LPSTR ModuleName,
-		DWORD BaseOfDll,
+		DbgHelpAddr BaseOfDll,
 		DWORD SizeOfDll);
 
-	typedef DWORD (WINAPI *SymGetModuleBase_t) (
+	typedef DbgHelpAddr (WINAPI *SymGetModuleBase_t) (
 		HANDLE hProcess,
-		DWORD dwAddr);
+		DbgHelpAddr dwAddr);
 
 	typedef BOOL (WINAPI *SymUnloadModule_t) (
 		HANDLE hProcess,
-		DWORD BaseOfDll);
+		DbgHelpAddr BaseOfDll);
 
 	typedef BOOL (WINAPI *SymGetSymFromAddr_t) (
 		HANDLE hProcess,
-		DWORD Address,
-		LPDWORD Displacement,
+		DbgHelpAddr Address,
+		DbgHelpAddr* Displacement,
 		PIMAGEHLP_SYMBOL Symbol);
 
 	typedef BOOL (WINAPI* SymGetLineFromAddr_t) (
 		HANDLE hProcess,
-		DWORD dwAddr,
+		DbgHelpAddr dwAddr,
 		PDWORD pdwDisplacement,
 		PIMAGEHLP_LINE Line);
 
@@ -172,7 +183,7 @@ private:
 
 	typedef LPVOID (WINAPI *SymFunctionTableAccess_t) (
 		HANDLE hProcess,
-		DWORD AddrBase);
+		DbgHelpAddr AddrBase);
 
 	typedef BOOL (WINAPI *StackWalk_t) (
 		DWORD MachineType,

@@ -26,7 +26,9 @@
 ** Instantiates SDL3GameEngine and calls GameMain().
 */
 
-#ifndef _WIN32
+// Retro42 16/08/2026 SAGE_USE_SDL3, not !_WIN32: this file is the SDL3 platform layer and
+// builds on Windows too (windows-vulkan preset). It is only ever compiled when the option is ON.
+#ifdef SAGE_USE_SDL3
 
 // SYSTEM INCLUDES
 #include <SDL3/SDL.h>
@@ -38,8 +40,24 @@
 #include <cctype>
 #include <cstring>
 #include <cstdio>
+#ifdef _WIN32
+// Retro42 16/08/2026 Windows: SDL_main.h supplies the WinMain shim that calls our main() (the exe is
+// a GUI-subsystem app), and _exit() lives in stdlib.h. The Vulkan ICD filter below is Linux-only.
+#include <SDL3/SDL_main.h>
+#include <stdlib.h>   // _exit()
+#else
 #include <unistd.h>   // _exit()
+#endif
+#ifdef __linux__
 #include <glob.h>     // glob() for Vulkan ICD discovery
+#endif
+
+#ifdef _WIN32
+// Retro42 @build 19/08/2026 HWND (ApplicationHWnd below) and CRITICAL_SECTION (CriticalSection.h,
+// pulled in by the engine headers) need the real Windows headers; this TU does not use PreRTS.
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 
 // USER INCLUDES (match WinMain.cpp pattern)
 #include "Lib/BaseType.h"
@@ -63,8 +81,12 @@ static CriticalSection critSec5;
 // TheSuperHackers @build felipebraz 13/02/2026
 // Store argc/argv from main() for use by CommandLine.cpp parseCommandLine() on Linux
 // Windows provides these automatically; Linux needs explicit globals
+// Retro42 16/08/2026 On Windows the CRT owns them (they are macros over __p___argc()/__p___argv()
+// there, so defining them is a compile error), and CommandLine.cpp reads GetCommandLineA() instead.
+#ifndef _WIN32
 int __argc = 0;          ///< global argument count
 char** __argv = nullptr; ///< global argument vector
+#endif
 
 // GLOBAL WINDOW HANDLE
 // TheSuperHackers @build felipebraz 13/02/2026
@@ -108,6 +130,19 @@ extern "C" uint64_t Generals42_Vulkan_CreateSurface(void* instance, void* window
 }
 #endif
 
+// Retro42 16/08/2026 Window resize thunk for DX8Wrapper::Resize_And_Position_Window (WW3D2 cannot
+// call SDL, same rule as the Vulkan thunks above). It does exactly what CompatLib's SetWindowPos
+// shim did for that caller on Linux -- move to (0,0), then resize -- so the SDL3 build behaves the
+// same on every platform, and on Windows the call never reaches the real SetWindowPos with an
+// SDL_Window* posing as an HWND.
+extern "C" void Generals42_SDL_ResizeWindow(void* window, int width, int height)
+{
+	SDL_Window* win = (SDL_Window*)window;
+	if (!win) return;
+	SDL_SetWindowPosition(win, 0, 0);
+	SDL_SetWindowSize(win, width, height);
+}
+
 // Actual drawable size in pixels. DX8Wrapper reads these to size the RHI device so the viewport
 // scaling + screenshot capture match the real framebuffer.
 extern "C" { int TheDrawableW = 0, TheDrawableH = 0; }
@@ -138,9 +173,12 @@ extern Int GameMain();
  * so the user can always override by setting those variables externally.
  *
  * GeneralsX @bugfix BenderAI 06/03/2026
+ * Retro42 16/08/2026 Linux only: it globs the Linux ICD directories, and on Windows a software ICD
+ * (lavapipe) may be the only Vulkan there is (a VM), so nothing is filtered there.
  */
 static void FilterSoftwareVulkanICDs()
 {
+#ifdef __linux__
 	if (getenv("VK_DRIVER_FILES") || getenv("VK_ICD_FILENAMES")) {
 		return;
 	}
@@ -192,6 +230,7 @@ static void FilterSoftwareVulkanICDs()
 		fprintf(stderr, "WARNING: Vulkan ICD filter: no hardware ICDs found, LLVMpipe exclusion skipped\n");
 		fprintf(stderr, "WARNING: If startup crashes in libvulkan_lvp.so, set VK_DRIVER_FILES manually\n");
 	}
+#endif // __linux__
 }
 
 /**
@@ -225,8 +264,10 @@ int main(int argc, char* argv[])
 
 	// TheSuperHackers @build felipebraz 13/02/2026
 	// Store command line arguments in globals for CommandLine.cpp parser
+#ifndef _WIN32
 	__argc = argc;
 	__argv = argv;
+#endif
 
 	fprintf(stderr, "=================================================\n");
 	fprintf(stderr, " " GENERALS42_GAME_TITLE " (Linux)\n");
@@ -407,4 +448,4 @@ int main(int argc, char* argv[])
 	_exit(exitcode);
 }
 
-#endif // !_WIN32
+#endif // SAGE_USE_SDL3

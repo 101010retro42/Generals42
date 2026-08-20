@@ -82,7 +82,12 @@
 #include <mutex>
 #include <condition_variable>
 #include <deque>
+#ifdef _WIN32
+#include <string.h>           // _stricmp: MSVC's strcasecmp (extension match in WriteImage)
+#define strcasecmp _stricmp
+#else
 #include <strings.h>          // strcasecmp (extension match in WriteImage)
+#endif
 #ifdef SAGE_HAS_LIBPNG
 #include <png.h>
 #endif
@@ -782,12 +787,14 @@ public:
 				      m_stat.uboWrites / n);
 				// Memory telemetry: resource-map sizes + process RSS — catches unbounded growth
 				// (the CreatePipeline per-draw handle leak was invisible without this).
-				long rssKb = 0;
+				long rssKb = 0;   // Linux only (/proc); reads 0 elsewhere -- it is a diagnostic
+#ifdef __linux__
 				if (FILE* sf = fopen("/proc/self/status", "r")) {
 					char ln[128];
 					while (fgets(ln, sizeof(ln), sf)) if (sscanf(ln, "VmRSS: %ld kB", &rssKb) == 1) break;
 					fclose(sf);
 				}
+#endif
 				VkLog("STATLOG mem: rss %ldMB | pipes %zu (%zu built) bufs %zu texs %zu trash %zu shaders %zu",
 				      rssKb / 1024, m_pipelines.size(), (size_t)m_pipeBuilt, m_buffers.size(),
 				      m_textures.size(), m_trash.size(), m_shaderModules.size());

@@ -511,7 +511,7 @@ void StdBIGFileSystem::init() {
 	}
 
 	AsciiString primaryAssetsDirectory;
-	const Bool loadedPrimaryAssets = loadPrimaryGameAssets(this, &primaryAssetsDirectory);
+	MAYBE_UNUSED const Bool loadedPrimaryAssets = loadPrimaryGameAssets(this, &primaryAssetsDirectory); // Retro42 19/08/2026 only asserted; C4189 is an error by policy
 	DEBUG_ASSERTCRASH(loadedPrimaryAssets, ("No BIG files were loaded for the primary game assets."));
 
 	// GeneralsX @bugfix felipebraz 23/03/2026 Propagate the resolved asset root to the local file system.

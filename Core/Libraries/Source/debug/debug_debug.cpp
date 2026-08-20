@@ -27,6 +27,10 @@
 // Debug class implementation
 //////////////////////////////////////////////////////////////////////////////
 
+// Retro42 @build 19/08/2026 _ReturnAddress() for the x64 SkipNext port
+#if defined(_MSC_VER)
+#include <intrin.h>
+#endif
 #include "debug.h"
 #include "internal.h"
 #include "internal_except.h"
@@ -306,7 +310,11 @@ bool Debug::SkipNext()
   // do not implement this function inline, we do need
   // a valid frame pointer here!
   unsigned help;
-#if defined(_MSC_VER)
+#if defined(_MSC_VER) && defined(_M_X64)
+  // Retro42 @build 19/08/2026 x64 has no inline assembly; the intrinsic gives the same value.
+  // The frame key stays 32-bit (it is only a hash key for the skip table).
+  help = (unsigned)(uintptr_t)_ReturnAddress();
+#elif defined(_MSC_VER)
   _asm
   {
     mov eax,[ebp+4]   // return address
@@ -435,7 +443,7 @@ bool Debug::AssertDone()
           break;
         case IDRETRY:
 #if defined(_MSC_VER)
-          _asm int 0x03
+          __debugbreak();  // Retro42 19/08/2026 same trap; _asm int 3 does not exist on x64
 #elif defined(__GNUC__)
           __builtin_trap();
 #else

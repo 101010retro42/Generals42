@@ -55,7 +55,8 @@
 #include "W3DDevice/GameClient/W3DMouse.h"
 
 // TheSuperHackers @build 10/02/2026 BenderAI - Phase 1.5 SDL3 input devices
-#ifndef _WIN32
+// Retro42 16/08/2026 SAGE_USE_SDL3, not the platform: the SDL3 layer is the Windows build too.
+#ifdef SAGE_USE_SDL3
 #include <cstdlib>
 #include "SDL3Device/GameClient/SDL3Mouse.h"
 #include "SDL3Device/GameClient/SDL3Keyboard.h"
@@ -136,18 +137,18 @@ protected:
 
 // TheSuperHackers @build 10/02/2026 BenderAI - Phase 1.5 SDL3 input factory wiring
 inline Keyboard *W3DGameClient::createKeyboard() {
-#ifndef _WIN32
-	return NEW SDL3Keyboard();  // Linux: SDL3 keyboard
+#ifdef SAGE_USE_SDL3
+	return NEW SDL3Keyboard();  // SDL3 build (any platform): SDL3 keyboard
 #else
-	return NEW DirectInputKeyboard;  // Windows: DirectInput keyboard
+	return NEW DirectInputKeyboard;  // Retail Windows: DirectInput keyboard
 #endif
 }
 
 inline Mouse *W3DGameClient::createMouse()
 {
 // GeneralsX @bugfix BenderAI 14/03/2026 SDL3 mouse creation must fail fast instead of returning nullptr.
-#ifndef _WIN32
-	// Linux: SDL3 mouse requires the pre-initialized SDL3GameEngine window.
+#ifdef SAGE_USE_SDL3
+	// SDL3 build (any platform): SDL3 mouse requires the pre-initialized SDL3GameEngine window.
 	SDL3GameEngine* sdlEngine = dynamic_cast<SDL3GameEngine*>(TheGameEngine);
 	if (sdlEngine && sdlEngine->getSDLWindow()) {
 		return NEW SDL3Mouse(sdlEngine->getSDLWindow());
@@ -155,7 +156,7 @@ inline Mouse *W3DGameClient::createMouse()
 	fprintf(stderr, "FATAL: W3DGameClient::createMouse() requires SDL3GameEngine with an initialized SDL window\n");
 	std::abort();
 #else
-	// Windows: W3DMouse (wraps Win32Mouse with 3D cursor)
+	// Retail Windows: W3DMouse (wraps Win32Mouse with 3D cursor)
 	Win32Mouse * mouse = NEW W3DMouse;
 	TheWin32Mouse = mouse;   ///< global cheat for the WndProc()
 	return mouse;

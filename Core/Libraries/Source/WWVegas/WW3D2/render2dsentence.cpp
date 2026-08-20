@@ -1466,7 +1466,13 @@ FontCharsClass::Store_GDI_Char (WCHAR ch)
 bool
 FontCharsClass::Create_GDI_Font (const char *font_name)
 {
+#ifdef SAGE_USE_SDL3
+	// Retro42 16/08/2026 Windows SDL3 build: WW3D::Get_Window() is the SDL_Window*, not an HWND, and
+	// GDI only needs a display-compatible DC to rasterize glyphs into -- the screen DC is that.
+	HDC screen_dc = ::GetDC (nullptr);
+#else
 	HDC screen_dc = ::GetDC ((HWND)WW3D::Get_Window());
+#endif
 
 	const char *fontToUseForGenerals = "Arial";
 	bool doingGenerals = false;
@@ -1536,7 +1542,11 @@ FontCharsClass::Create_GDI_Font (const char *font_name)
 	//
 	// Release our temporary screen DC
 	//
+#ifdef SAGE_USE_SDL3
+	::ReleaseDC (nullptr, screen_dc);   // pairs with GetDC(nullptr) above
+#else
 	::ReleaseDC ((HWND)WW3D::Get_Window(), screen_dc);
+#endif
 
 	//
 	//	Now select the BMP and font into the DC

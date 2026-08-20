@@ -50,7 +50,9 @@
 //----------------------------------------------------------------------------
 
 #include "GameClient/VideoPlayer.h"
-#ifdef _WIN32
+// Retro42 @build 19/08/2026 bink.h is retail-only (the SDL3 build plays video through FFmpeg and
+// compiles the stub); every other build only needs the opaque handle type.
+#if defined(_WIN32) && !defined(SAGE_USE_SDL3)
 #include "bink.h"
 #else
 typedef struct BINK *HBINK;

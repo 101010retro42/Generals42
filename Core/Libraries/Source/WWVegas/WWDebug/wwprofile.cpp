@@ -353,7 +353,12 @@ int									WWProfileManager::FrameCounter = 0;
 __int64								WWProfileManager::ResetTime = 0;
 
 // GeneralsX @bugfix BenderAI 24/02/2026 Phase 5 - ThreadID type must match THREAD_ID on all platforms
+// Retro42 @build 19/08/2026 thread_compat.h is a POSIX shim; on Windows the native id type is DWORD
+#ifdef _WIN32
+typedef DWORD THREAD_ID;
+#else
 #include "thread_compat.h"
+#endif
 static THREAD_ID				ThreadID = {};  // Default-initialized thread ID (platform-specific)
 
 

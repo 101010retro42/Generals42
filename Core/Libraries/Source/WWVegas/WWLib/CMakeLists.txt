@@ -187,7 +187,7 @@ target_precompile_headers(core_wwlib PRIVATE
     [["WWLib/win.h"]]
     [["WWLib/WWCommon.h"]]
     [["WWLib/wwstring.h"]]
-    [["PchCompat.h"]] # TheSuperHackers @build 08/02/2026 Platform-safe windows.h wrapper
+    [["WWLib/PchCompat.h"]] # TheSuperHackers @build 08/02/2026 Platform-safe windows.h wrapper -- Retro42 19/08/2026 with its directory, so the PCH resolves without WWLib itself on the include path
 )
 
 target_link_libraries(core_wwlib PRIVATE

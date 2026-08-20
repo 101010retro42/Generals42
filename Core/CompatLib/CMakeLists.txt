@@ -1,8 +1,16 @@
-# On 64-bit Windows, macOS, and Linux: use our d3dx8 implementation (GLI/GLM for math helpers)
+# Core/CompatLib: two things live here.
+#   1. d3dx8      -- our D3DX replacement (math + texture helpers over GLM/GLI), used on every
+#                    platform that has no D3DX library: Linux, macOS and 64-bit Windows. Its four
+#                    headers live in D3DX/ so that ONLY they go on the include path; the POSIX
+#                    shims in Include/ must never be visible to a Windows compile (Include/windows.h
+#                    would shadow the SDK's).  Retro42 16/08/2026 (Windows SDL3/Vulkan build).
+#   2. CompatLib  -- the POSIX shims for the Win32 API surface the engine still uses. UNIX only.
+#   3. d3d8lib    -- the INTERFACE target that carries the D3D8 header include dirs (created early
+#                    in Core/CMakeLists.txt, configured here).
+#
 # GeneralsX @build BenderAI 24/02/2026 Phase 5 - Skip d3dx8 on macOS/Linux due to GLI/GLM ambiguity
 # GeneralsX @build felipebraz 20/06/2025 - Also build d3dx8 STATIC on macOS (D3DX math/texture stubs required for link)
 # GeneralsX @bugfix felipebraz 02/03/2026 - Build real d3dx8 STATIC on Linux too (D3DXGetFVFVertexSize / D3DXLoadSurfaceFromSurface required for link)
-# d3dx8 is a math/texture helper stub; core game code doesn't require it
 if((WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8) OR APPLE OR (UNIX AND NOT APPLE))
 list(APPEND SOURCE_D3DX_COMPAT
     d3dx8_compat.cpp
@@ -32,10 +40,12 @@ if(NOT APPLE)
     target_link_libraries(d3dx8 PUBLIC gli)
 endif()
 
+# The D3DX headers (D3DX/) on every platform; the POSIX shims (Include/) only away from Windows.
 # d3dx8 needs bittype.h from WWLib for Win32 types (DWORD, BYTE, UINT, etc.)
 # Add only WWLib directory (not full core_wwcommon to avoid d3d8.h conflicts from WWAudio)
-target_include_directories(d3dx8 PUBLIC 
-    ${CMAKE_CURRENT_SOURCE_DIR}/Include
+target_include_directories(d3dx8 PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/D3DX
+    $<$<BOOL:${UNIX}>:${CMAKE_CURRENT_SOURCE_DIR}/Include>
     ${CMAKE_SOURCE_DIR}/Core/Libraries/Source/WWVegas/WWLib
 )
 
@@ -43,15 +53,14 @@ target_include_directories(d3dx8 PUBLIC
 target_link_libraries(d3dx8 PUBLIC d3d8lib)
 
 else()
-# Linux only: Create empty d3dx8 stub library to satisfy d3d8lib linkage
-# macOS and Win64 both build real d3dx8 STATIC above; Linux can use the stub for now
+# 32-bit Windows retail path: min-dx8-sdk carries the real d3dx8.lib, so d3dx8 is just an alias.
 add_library(d3dx8 INTERFACE)
 target_link_libraries(d3dx8 INTERFACE d3d8lib)
 endif()
 
 # Configure d3d8lib target globally (created early in Core/CMakeLists.txt)
-# Windows uses min-dx8-sdk, every other platform the vendored headers -- one or the other,
-# never both (see cmake/dx8.cmake).
+# SAGE_USE_DX8 (retail Windows) uses min-dx8-sdk, everything else the vendored headers -- one or
+# the other, never both (see cmake/dx8.cmake).
 if(SAGE_USE_DX8)
     # Windows native: Use min-dx8-sdk headers and libs
     if(NOT dx8_SOURCE_DIR)
@@ -64,12 +73,18 @@ if(SAGE_USE_DX8)
         ${dx8_SOURCE_DIR}/lib
     )
 else()
-    # Linux + macOS: the vendored Direct3D 8 headers (Dependencies/D3D8Headers).
-    # windows_base.h in there also supplies the core Windows types the CompatLib shims
-    # build on -- windows_compat.h includes it directly.
+    # The vendored Direct3D 8 headers (Dependencies/D3D8Headers). Away from Windows the winbase/
+    # sub-directory supplies windows.h/objbase.h/unknwn.h and windows_base.h, the core Windows
+    # types the CompatLib shims build on -- windows_compat.h includes it directly. On Windows
+    # the real SDK provides those, and winbase/ stays OFF the path.
     target_include_directories(d3d8lib INTERFACE
         ${D3D8_HEADERS_INCLUDE_DIR}
     )
+    if(D3D8_WINBASE_INCLUDE_DIR)
+        target_include_directories(d3d8lib INTERFACE
+            ${D3D8_WINBASE_INCLUDE_DIR}
+        )
+    endif()
 endif()
 
 if (UNIX)
@@ -104,4 +119,12 @@ target_link_libraries(d3d8lib INTERFACE CompatLib)
 # SDL3 headers available via vcpkg but linking happens in GameEngineDevice/Main
 target_link_libraries(CompatLib PUBLIC d3dx8)
 
+endif()
+
+# Retro42 @build 19/08/2026 Windows (SDL3/Vulkan) has no CompatLib STATIC and no POSIX shims, but
+# everything that sees the d3d8 headers still needs the D3DX replacement (d3dx8math.h, glm) and the
+# WWLib types dir that d3dx8 exports. Mirror the UNIX chain d3d8lib -> CompatLib -> d3dx8, without
+# the shims.
+if(WIN32)
+    target_link_libraries(d3d8lib INTERFACE d3dx8)
 endif()
