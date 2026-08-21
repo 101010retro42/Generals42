@@ -528,10 +528,6 @@ void GameEngine::init()
 		initSubsystem(TheGameText, "TheGameText", CreateGameTextInterface(), nullptr);
 		updateWindowTitle();
 
-#if RETAIL_COMPATIBLE_CRC
-		if (xferCRC.getCRC() == 0x2E876341)
-			TheNameKeyGenerator->verifyNameKeyID(1);
-#endif
 
 		initSubsystem(TheScienceStore,"TheScienceStore", MSGNEW("GameEngineSubsystem") ScienceStore(), &xferCRC, "Data\\INI\\Default\\Science", "Data\\INI\\Science");
 		initSubsystem(TheMultiplayerSettings,"TheMultiplayerSettings", MSGNEW("GameEngineSubsystem") MultiplayerSettings(), &xferCRC, "Data\\INI\\Default\\Multiplayer", "Data\\INI\\Multiplayer");
@@ -561,10 +557,6 @@ void GameEngine::init()
 		initSubsystem(TheBuildAssistant,"TheBuildAssistant", MSGNEW("GameEngineSubsystem") BuildAssistant, nullptr);
 		initSubsystem(TheThingFactory,"TheThingFactory", createThingFactory(), &xferCRC, "Data\\INI\\Default\\Object", "Data\\INI\\Object");
 
-#if RETAIL_COMPATIBLE_CRC
-		if (xferCRC.getCRC() == 0xD9A74E13)
-			TheNameKeyGenerator->verifyNameKeyID(1586);
-#endif
 
 		initSubsystem(TheUpgradeCenter,"TheUpgradeCenter", MSGNEW("GameEngineSubsystem") UpgradeCenter, &xferCRC, "Data\\INI\\Default\\Upgrade", "Data\\INI\\Upgrade");
 		// skipping the shell map + intro movie via GENERALS42_NO_SHELLMAP=1 — useful for capturing

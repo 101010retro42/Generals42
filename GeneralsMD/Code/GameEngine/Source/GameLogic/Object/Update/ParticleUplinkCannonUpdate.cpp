@@ -286,9 +286,7 @@ Bool ParticleUplinkCannonUpdate::initiateIntentToDoSpecialPower(const SpecialPow
 		m_startAttackFrame = TheGameLogic->getFrame();
 		m_laserStatus = LASERSTATUS_NONE;
 		m_manualTargetMode = TRUE;
-#if !RETAIL_COMPATIBLE_CRC
 		m_scriptedWaypointMode = FALSE;
-#endif
 		m_initialTargetPosition.set( *targetPos );
 		m_overrideTargetDestination.set( *targetPos );
 		m_currentTargetPosition.set( *targetPos );
@@ -302,9 +300,7 @@ Bool ParticleUplinkCannonUpdate::initiateIntentToDoSpecialPower(const SpecialPow
 		pos.set( *way->getLocation() );
 
 		m_startAttackFrame = max( now, (UnsignedInt)1 );
-#if !RETAIL_COMPATIBLE_CRC
 		m_manualTargetMode = FALSE;
-#endif
 		m_scriptedWaypointMode = TRUE;
 		m_laserStatus = LASERSTATUS_NONE;
 		setLogicalStatus( STATUS_READY_TO_FIRE );
@@ -341,10 +337,8 @@ Bool ParticleUplinkCannonUpdate::initiateIntentToDoSpecialPower(const SpecialPow
 		{
 			pos.set( *targetObj->getPosition() );
 		}
-#if !RETAIL_COMPATIBLE_CRC
 		m_manualTargetMode = FALSE;
 		m_scriptedWaypointMode = FALSE;
-#endif
 		m_initialTargetPosition.set( pos );
 		m_startAttackFrame = max( now, (UnsignedInt)1 );
 		m_laserStatus = LASERSTATUS_NONE;
@@ -510,11 +504,6 @@ UpdateSleepTime ParticleUplinkCannonUpdate::update()
 				break;
 		}
 
-#if RETAIL_COMPATIBLE_CRC
-		// TheSuperHackers @info helmutbuhler 12/06/2025
-		// Note that this code is very brittle for retail compatibility. Inlining isFiring
-		// can cause incompatibility in some circumstances.
-#endif
 		const Bool isFiring = orbitalBirthFrame <= now && now < orbitalDeathFrame;
 		if ( isFiring )
 		{
@@ -662,10 +651,6 @@ UpdateSleepTime ParticleUplinkCannonUpdate::update()
 			const Real logicalLaserRadius = templateLaserRadius * m_orbitToTargetLaserRadius.getWidthScale();
 			damageRadius = logicalLaserRadius * data->m_damageRadiusScalar;
 			scorchRadius = logicalLaserRadius * data->m_scorchMarkScalar;
-#if defined(RETAIL_COMPATIBLE_CRC)
-			DEBUG_ASSERTCRASH(logicalLaserRadius == visualLaserRadius,
-				("ParticleUplinkCannonUpdate's laser radius does not match LaserUpdate's laser radius - will cause mismatch in VS6 retail compatible builds"));
-#endif
 
 			//Create scorch marks periodically
 			if( m_nextScorchMarkFrame <= now )

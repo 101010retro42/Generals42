@@ -316,8 +316,8 @@ Real GetGameLogicRandomValueReal( Real lo, Real hi, const char *file, int line )
 // choice of which sound file to play moved the simulation's random stream, and WHEN a looping
 // ambient restarted (a backend timing decision) moved it too. Every client still picks the same
 // sound, because the same seed and inputs give the same answer -- they just do not consume it.
-// This is upstream's own non-retail behaviour, adopted here on its own without RETAIL_COMPATIBLE_CRC,
-// which elsewhere also swaps out AI state machines that this fork's unit-AI work was tuned against.
+// This is upstream's own behaviour, adopted here on its own before the rest of the
+// retail compatibility removal.
 Int GetGameLogicRandomValueUnchanged( int lo, int hi, const char *file, int line )
 {
 
@@ -351,8 +351,8 @@ Int GetGameLogicRandomValueUnchanged( int lo, int hi, const char *file, int line
 // choice of which sound file to play moved the simulation's random stream, and WHEN a looping
 // ambient restarted (a backend timing decision) moved it too. Every client still picks the same
 // sound, because the same seed and inputs give the same answer -- they just do not consume it.
-// This is upstream's own non-retail behaviour, adopted here on its own without RETAIL_COMPATIBLE_CRC,
-// which elsewhere also swaps out AI state machines that this fork's unit-AI work was tuned against.
+// This is upstream's own behaviour, adopted here on its own before the rest of the
+// retail compatibility removal.
 Real GetGameLogicRandomValueRealUnchanged( Real lo, Real hi, const char *file, int line )
 {
 

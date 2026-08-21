@@ -4024,19 +4024,11 @@ void Object::crc( Xfer *xfer )
 		logString.concat(tmp);
 	}
 #endif // DEBUG_CRC
-#if RETAIL_COMPATIBLE_CRC
-	xfer->xferUser(&m_objectUpgradesCompleted,				sizeof(Int64));
-#else
 	xfer->xferUser(&m_objectUpgradesCompleted, sizeof(m_objectUpgradesCompleted));
-#endif
 #ifdef DEBUG_CRC
 	if (doLogging)
 	{
-#if RETAIL_COMPATIBLE_CRC
-		tmp.format("m_objectUpgradesCompleted: %I64X, ", m_objectUpgradesCompleted);
-#else
 		tmp.format("m_objectUpgradesCompleted: %s, ", m_objectUpgradesCompleted.toHexString().str());
-#endif
 		logString.concat(tmp);
 	}
 #endif // DEBUG_CRC

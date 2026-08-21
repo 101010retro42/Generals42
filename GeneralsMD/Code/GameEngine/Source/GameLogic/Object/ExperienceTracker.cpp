@@ -249,9 +249,7 @@ void ExperienceTracker::crc( Xfer *xfer )
 {
 	xfer->xferInt( &m_currentExperience );
 	xfer->xferUser( &m_currentLevel, sizeof( VeterancyLevel ) );
-#if !RETAIL_COMPATIBLE_CRC
 	xfer->xferBool(&m_isTrainable);
-#endif
 }
 
 //-----------------------------------------------------------------------------

@@ -5336,7 +5336,7 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 {
   // version
 	//
-	// ⭐ Retro42: version 6 UNCONDITIONALLY, i.e. NOT behind RETAIL_COMPATIBLE_CRC. The stance is
+	// ⭐ Retro42: version 6 UNCONDITIONALLY. The stance is
 	// simulation state -- it gates whether a unit fires and whether it moves -- so it has to be inside
 	// the CRC, not merely inside the save file. State that steers the sim but is invisible to the CRC
 	// is the worst of both worlds: two peers can run different simulations while agreeing that they

@@ -1403,9 +1403,6 @@ protected:
 				{
 					DEBUG_ASSERTCRASH(resultPos == *pos, ("Position should not have been changed"));
 
-#if RETAIL_COMPATIBLE_CRC
-					DEBUG_CRASH(("A mismatch is likely to happen if this code path is used in a match with unpatched clients."));
-#endif
 				}
 				doStuffToObj( debris, m_names[pick], &resultPos, mtx, orientation, sourceObj, lifetimeFrames );
 			}
