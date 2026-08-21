@@ -11421,7 +11421,10 @@ void Pathfinder::crc( Xfer *xfer )
 	xfer->xferInt(&m_numWallPieces);
 	CRCDEBUG_LOG(("m_numWallPieces: %8.8X", ((XferCRC *)xfer)->getCRC()));
 
-#if RETAIL_COMPATIBLE_CRC
+#if RETAIL_COMPATIBLE_XFER_SAVE
+	// This xfer runs in the save path as well as the CRC path, so the retail
+	// layout must be kept while save compatibility is kept. Both layouts write
+	// the same number of bytes.
 	// TheSuperHackers @fix The original code effectively accessed m_numWallPieces 128 times,
 	// because it used &m_wallPieces[MAX_WALL_PIECES] which is out-of-bounds and points to m_numWallPieces.
 	static_assert(sizeof(Int) == sizeof(ObjectID), "Type sizes must be equal for correct xfer");
