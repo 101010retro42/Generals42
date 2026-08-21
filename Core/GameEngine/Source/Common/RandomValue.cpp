@@ -267,16 +267,10 @@ Real GetGameClientRandomValueReal( Real lo, Real hi, const char *file, int line 
 //
 Int GetGameLogicRandomValue( int lo, int hi, const char *file, int line )
 {
-#if RETAIL_COMPATIBLE_CRC
-	const UnsignedInt delta = hi - lo + 1;
-	if (delta == 0)
-		return hi;
-#else
 	if (lo >= hi)
 		return hi;
 
 	const UnsignedInt delta = hi - lo + 1;
-#endif
 
 	const Int rval = ((Int)(randomValue(theGameLogicSeed) % delta)) + lo;
 
@@ -294,16 +288,10 @@ Int GetGameLogicRandomValue( int lo, int hi, const char *file, int line )
 //
 Real GetGameLogicRandomValueReal( Real lo, Real hi, const char *file, int line )
 {
-#if RETAIL_COMPATIBLE_CRC
-	const Real delta = hi - lo;
-	if (delta <= 0.0f)
-		return hi;
-#else
 	if (lo >= hi)
 		return hi;
 
 	const Real delta = hi - lo;
-#endif
 
 	const Real rval = ((Real)(randomValue(theGameLogicSeed)) * theMultFactor) * delta + lo;
 

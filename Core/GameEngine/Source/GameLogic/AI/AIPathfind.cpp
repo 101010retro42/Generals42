@@ -7266,9 +7266,6 @@ Path *Pathfinder::findGroundPath( const Coord3D *from,
 	m_closedList.reset();
 
 	// TheSuperHackers @fix helmutbuhler This was originally uninitialized and in the loop below.
-#if RETAIL_COMPATIBLE_CRC
-	UnsignedInt newCostSoFar = 0;
-#endif
 
 	//
 	// Continue search until "open" list is empty, or
@@ -7344,11 +7341,7 @@ Path *Pathfinder::findGroundPath( const Coord3D *from,
 		Bool neighborFlags[8] = { 0 };
 
 		// TheSuperHackers @fix Mauller 23/05/2025 Fixes uninitialized variable.
-#if RETAIL_COMPATIBLE_CRC
-		// newCostSoFar defined in outer block.
-#else
 		UnsignedInt newCostSoFar = 0;
-#endif
 
 		for( int i=0; i<numNeighbors; i++ )
 		{
@@ -7410,16 +7403,6 @@ Path *Pathfinder::findGroundPath( const Coord3D *from,
 				}
 				cellCount++;
 
-#if RETAIL_COMPATIBLE_CRC
-				// TheSuperHackers @fix helmutbuhler 11/06/2025 The indentation was wrong on retail here.
-				newCostSoFar = newCell->costSoFar( parentCell );
-				if (clearDiameter<pathDiameter) {
-					int delta = pathDiameter-clearDiameter;
-					newCostSoFar += 0.6f*(delta*COST_ORTHOGONAL);
-				}
-				newCell->setBlockedByAlly(false);
-			}
-#else
 			}
 			newCostSoFar = newCell->costSoFar( parentCell );
 			if (clearDiameter<pathDiameter) {
@@ -7427,7 +7410,6 @@ Path *Pathfinder::findGroundPath( const Coord3D *from,
 				newCostSoFar += 0.6f*(delta*COST_ORTHOGONAL);
 			}
 			newCell->setBlockedByAlly(false);
-#endif
 			Int costRemaining = 0;
 			costRemaining = newCell->costToGoal( goalCell );
 
@@ -8453,14 +8435,7 @@ struct TightenPathStruct
 		return 0; // failure
 	}
 
-#if RETAIL_COMPATIBLE_CRC
-	// TheSuperHackers @bugfix Caball009 27/02/2026 This was originally uninitialized.
-	// The uninitialized values that retail uses here are usually close to zero as long as foundNewDest == false, otherwise it uses the new values of newDestPos.
-	// newDestPos is zero initialized by the caller, so there is no need to check foundNewDest here.
-	Coord3D pos = d->newDestPos;
-#else
 	Coord3D pos = d->orgDestPos;
-#endif
 
 	if (!TheAI->pathfinder()->checkForAdjust(d->obj, *d->locomotorSet, true, to_x, to_y, to->getLayer(), d->radius, d->center, &pos, nullptr))
 	{
@@ -8484,9 +8459,6 @@ void Pathfinder::tightenPath(Object *obj, const LocomotorSet& locomotorSet, Coor
 	info.locomotorSet = &locomotorSet;
 	info.foundNewDest = false;
 	info.orgDestPos = *to;
-#if RETAIL_COMPATIBLE_CRC
-	info.newDestPos.zero();
-#endif
 	iterateCellsAlongLine(*from, *to, info.layer, tightenPathCallback, &info);
 	if (info.foundNewDest) {
 		*from = info.newDestPos;
