@@ -4633,9 +4633,6 @@ void Object::onCapture( Player *oldOwner, Player *newOwner )
 	// TheSuperHackers @tweak Stubbjax 19/11/2025 Except when the new owner is an ally, so that Hackers keep on hacking, etc.
 	if( getAIUpdateInterface()  &&  (oldOwner != newOwner) )
 	{
-#if RETAIL_COMPATIBLE_CRC
-		getAIUpdateInterface()->aiIdle(CMD_FROM_AI);
-#else
 		if (oldOwner->getRelationship(newOwner->getDefaultTeam()) != ALLIES)
 		{
 			getAIUpdateInterface()->aiIdle(CMD_FROM_AI);
@@ -4646,7 +4643,6 @@ void Object::onCapture( Player *oldOwner, Player *newOwner )
 				dozerAI->cancelAllTasks();
 			}
 		}
-#endif
 	}
 
 	// this gets the new owner some points
