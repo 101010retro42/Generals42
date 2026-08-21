@@ -119,13 +119,6 @@ OCLUpdate::~OCLUpdate()
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime OCLUpdate::update()
 {
-#if RETAIL_COMPATIBLE_CRC
-	if( getObject()->isDisabled() )
-	{
-		m_nextCreationFrame++;
-		return UPDATE_SLEEP_NONE;
-	}
-#else
 	// TheSuperHackers @bugfix dizzyj/Caball009/Mauller 14/07/2025 prevent triggering supply drop when subdued while under construction
 	// When the construction is finished, we allow the timer to be initialized and then start shifting the timer while subdued
 	if ( m_timerStartedFrame > 0 && getObject()->isDisabled() )
@@ -134,7 +127,6 @@ UpdateSleepTime OCLUpdate::update()
 		m_timerStartedFrame++;
 		return UPDATE_SLEEP_NONE;
 	}
-#endif
 
 	const OCLUpdateModuleData *data = getOCLUpdateModuleData();
 

@@ -302,10 +302,8 @@ UpdateSleepTime WorkerAIUpdate::update()
 			if( currentTask == DOZER_TASK_REPAIR &&
 					TheActionManager->canRepairObject( getObject(), targetObject, getLastCommandSource() ) == FALSE )
 				invalidTask = TRUE;
-#if !RETAIL_COMPATIBLE_CRC
 			else if (currentTask == DOZER_TASK_BUILD && targetObject == nullptr)
 				invalidTask = TRUE;
-#endif
 
 			// cancel the task if it's now invalid
 			if( invalidTask == TRUE )

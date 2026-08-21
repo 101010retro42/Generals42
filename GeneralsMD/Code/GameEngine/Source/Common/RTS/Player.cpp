@@ -2213,7 +2213,6 @@ void Player::transferAssetsFromThat(Player *that)
 		return;
 	}
 
-#if !RETAIL_COMPATIBLE_CRC
 	// TheSuperHackers @bugfix Stubbjax 03/02/2026 Cancel any in-progress player upgrades 'that'
 	// player currently has in progress that 'this' player already has in progress or completed.
 	std::vector<const UpgradeTemplate*> upgradesToCancel;
@@ -2238,7 +2237,6 @@ void Player::transferAssetsFromThat(Player *that)
 	// TheSuperHackers @bugfix Stubbjax 03/02/2026 Ensure the in-progress upgrade mask is copied from 'that'
 	// player to 'this' player to prevent duplicate player upgrades being purchased.
 	m_upgradesInProgress.set(that->m_upgradesInProgress);
-#endif
 
 	std::list<Object *> objsToTransfer;
 
@@ -2543,12 +2541,8 @@ void Player::doBountyForKill(const Object* killer, const Object* victim)
 		return;
 
 	Int costToBuild = victim->getTemplate()->calcCostToBuild(victim->getControllingPlayer());
-#if RETAIL_COMPATIBLE_CRC
-	Int bounty = REAL_TO_INT_CEIL(costToBuild * m_cashBountyPercent);
-#else
 	// TheSuperHackers @bugfix Stubbjax 20/02/2026 Subtract epsilon to ensure bounty is rounded up correctly.
 	Int bounty = WWMath::Ceil((costToBuild * m_cashBountyPercent) - WWMATH_EPSILON);
-#endif
 
 	if( bounty )
 	{
