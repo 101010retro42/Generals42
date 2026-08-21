@@ -43,6 +43,13 @@ struct FieldParse;
 
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
+// A ready frame that never arrives. Set transiently by
+// MissileLauncherBuildingUpdate::initiateIntentToDoSpecialPower when a launch is ordered
+// before the launcher module is bound; the special power callers recognize it and abort
+// that launch. Must never be used as an initial value (see the SpecialPowerModule
+// constructor).
+constexpr UnsignedInt NEVER_READY_FRAME = 0xFFFFFFFFu;
+
 class SpecialPowerModuleInterface
 {
 public:

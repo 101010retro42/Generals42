@@ -100,8 +100,9 @@ SpecialPowerModule::SpecialPowerModule( Thing *thing, const ModuleData *moduleDa
 {
 
 	// TheSuperHackers @bugfix fbraz 13/07/2026: Always initialize to 0.
-	// Disabling RETAIL_COMPATIBLE_CRC previously forced this to 0xFFFFFFFF, which caused unpaused
-	// targetless special powers (like Spy Satellite and Battle Plans) to never become ready.
+	// Initializing to NEVER_READY_FRAME here keeps unpaused targetless special powers
+	// (like Spy Satellite and Battle Plans) from ever becoming ready; that value is only
+	// set transiently by the early launch abort path.
 	m_availableOnFrame = 0;
 	m_pausedCount = 0;
 	m_pausedOnFrame = 0;
@@ -471,14 +472,12 @@ Bool SpecialPowerModule::initiateIntentToDoSpecialPower( const Object *targetObj
 		}
 	}
 
-#if RETAIL_COMPATIBLE_CRC
-	// TheSuperHackers @info we need to leave early if we are in the MissileLauncherBuildingUpdate crash fix codepath
-	if (m_availableOnFrame == 0xFFFFFFFF)
+	// Abort a launch that MissileLauncherBuildingUpdate rejected before its module was bound.
+	if (m_availableOnFrame == NEVER_READY_FRAME)
 	{
 		DEBUG_ASSERTCRASH(!valid, ("Using MissileLauncherBuildingUpdate escape path when valid is set to true"));
 		return false;
 	}
-#endif
 
 	getObject()->getControllingPlayer()->getAcademyStats()->recordSpecialPowerUsed( getSpecialPowerModuleData()->m_specialPowerTemplate );
 
@@ -741,11 +740,9 @@ void SpecialPowerModule::doSpecialPowerAtLocation( const Coord3D *loc, Real angl
 	//will then start processing each frame.
 	initiateIntentToDoSpecialPower( nullptr, loc, nullptr, commandOptions );
 
-#if RETAIL_COMPATIBLE_CRC
-	// TheSuperHackers @info we need to leave early if we are in the MissileLauncherBuildingUpdate crash fix codepath
-	if (m_availableOnFrame == 0xFFFFFFFF)
+	// Abort a launch that MissileLauncherBuildingUpdate rejected before its module was bound.
+	if (m_availableOnFrame == NEVER_READY_FRAME)
 		return;
-#endif
 
 	//Only trigger the special power immediately if the updatemodule doesn't start the attack.
 	//An example of a case that wouldn't trigger immediately is for a unit that needs to

@@ -176,11 +176,9 @@ void OCLSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, 
 	// call the base class action cause we are *EXTENDING* functionality
 	SpecialPowerModule::doSpecialPowerAtLocation( &targetCoord, angle, commandOptions );
 
-#if RETAIL_COMPATIBLE_CRC
-	// TheSuperHackers @info we need to leave early if we are in the MissileLauncherBuildingUpdate crash fix codepath
-	if (m_availableOnFrame == 0xFFFFFFFF)
+	// Abort a launch that MissileLauncherBuildingUpdate rejected before its module was bound.
+	if (m_availableOnFrame == NEVER_READY_FRAME)
 		return;
-#endif
 
 	const ObjectCreationList* ocl = findOCL();
 
