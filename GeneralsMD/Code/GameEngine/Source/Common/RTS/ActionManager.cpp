@@ -1593,9 +1593,6 @@ Bool ActionManager::canDoSpecialPowerAtLocation( const Object *obj, const Coord3
 		{
 			case SPECIAL_SNEAK_ATTACK:
 			{
-#if RETAIL_COMPATIBLE_CRC
-				return ThePartitionManager->getShroudStatusForPlayer( obj->getControllingPlayer()->getPlayerIndex(), loc ) != CELLSHROUD_SHROUDED;
-#else
 				const ThingTemplate* referenceThing = mod->getReferenceThingTemplate();
 				if (!referenceThing)
 					return FALSE;
@@ -1611,7 +1608,6 @@ Bool ActionManager::canDoSpecialPowerAtLocation( const Object *obj, const Coord3
 					BuildAssistant::SHROUD_REVEALED |
 					BuildAssistant::IGNORE_STEALTHED,
 					obj, nullptr) == LBC_OK;
-#endif
 			}
 		}
 	}
