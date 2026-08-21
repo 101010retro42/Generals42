@@ -2221,9 +2221,7 @@ Int PartitionData::calcMaxCoiForShape(GeometryType geom, Real majorRadius, Real 
 				// this actually allocates a few too many, but that's ok.
 				Int cells = ThePartitionManager->worldToCellDist(majorRadius*2) + 1;
 				result = cells * cells;
-#if !RETAIL_COMPATIBLE_CRC
 				break;
-#endif
 			}
 			case GEOMETRY_BOX:
 			{
@@ -3326,11 +3324,10 @@ Object *PartitionManager::getClosestObjects(
 	Object* closestObj = nullptr;
 	Real closestDistSqr = maxDist * maxDist;	// if it's not closer than this, we shouldn't consider it anyway...
 	Coord3D closestVec;
-#if !RETAIL_COMPATIBLE_CRC // TheSuperHackers @info This should be safe to initialize because it is unused, but let us be extra safe for now.
+	// TheSuperHackers @info This should be safe to initialize because it is unused, but let us be extra safe for now.
 	closestVec.x = maxDist;
 	closestVec.y = maxDist;
 	closestVec.z = maxDist;
-#endif
 
 #ifdef FASTER_GCO
 

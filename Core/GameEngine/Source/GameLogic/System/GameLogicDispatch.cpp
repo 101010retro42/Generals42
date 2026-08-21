@@ -1095,7 +1095,6 @@ bool GameLogic::onSetRallyPoint(MAYBE_UNUSED GameMessage *msg)
 	if (!obj)
 		return false;
 
-#if !RETAIL_COMPATIBLE_CRC
 	// TheSuperHackers @fix stephanmeesters 11/03/2026 Validate the owner of the source object
 	Player *msgPlayer = getMessagePlayer(msg);
 	if ( obj->getControllingPlayer() != msgPlayer )
@@ -1106,7 +1105,6 @@ bool GameLogic::onSetRallyPoint(MAYBE_UNUSED GameMessage *msg)
 			obj->getControllingPlayer()->getPlayerDisplayName().str()) );
 		return false;
 	}
-#endif
 
 	doSetRallyPoint( obj, dest );
 
@@ -1275,7 +1273,6 @@ bool GameLogic::onDoSpecialPower(MAYBE_UNUSED GameMessage *msg, AIGroupPtr &curr
 	Object* source = findObjectByID(sourceID);
 	if (source != nullptr)
 	{
-#if !RETAIL_COMPATIBLE_CRC
 		// TheSuperHackers @fix stephanmeesters 01/03/2026 Validate the origin of the source object
 		Player *msgPlayer = getMessagePlayer(msg);
 		if ( source->getControllingPlayer() != msgPlayer )
@@ -1286,7 +1283,6 @@ bool GameLogic::onDoSpecialPower(MAYBE_UNUSED GameMessage *msg, AIGroupPtr &curr
 					source->getControllingPlayer()->getPlayerDisplayName().str()) );
 			return false;
 		}
-#endif
 
 		AIGroupPtr theGroup = TheAI->createGroup();
 		theGroup->add(source);
@@ -1335,7 +1331,6 @@ bool GameLogic::onDoSpecialPowerAtLocation(MAYBE_UNUSED GameMessage *msg, AIGrou
 	Object* source = findObjectByID( sourceID );
 	if (source != nullptr)
 	{
-#if !RETAIL_COMPATIBLE_CRC
 		// TheSuperHackers @fix stephanmeesters 01/03/2026 Validate the origin of the source object
 		Player *msgPlayer = getMessagePlayer(msg);
 		if ( source->getControllingPlayer() != msgPlayer )
@@ -1346,7 +1341,6 @@ bool GameLogic::onDoSpecialPowerAtLocation(MAYBE_UNUSED GameMessage *msg, AIGrou
 					source->getControllingPlayer()->getPlayerDisplayName().str()) );
 			return false;
 		}
-#endif
 
 		AIGroupPtr theGroup = TheAI->createGroup();
 		theGroup->add(source);
@@ -1391,7 +1385,6 @@ bool GameLogic::onDoSpecialPowerAtObject(MAYBE_UNUSED GameMessage *msg, AIGroupP
 	Object* source = findObjectByID(sourceID);
 	if (source != nullptr)
 	{
-#if !RETAIL_COMPATIBLE_CRC
 		// TheSuperHackers @fix stephanmeesters 01/03/2026 Validate the origin of the source object
 		Player *msgPlayer = getMessagePlayer(msg);
 		if ( source->getControllingPlayer() != msgPlayer )
@@ -1402,7 +1395,6 @@ bool GameLogic::onDoSpecialPowerAtObject(MAYBE_UNUSED GameMessage *msg, AIGroupP
 					source->getControllingPlayer()->getPlayerDisplayName().str()) );
 			return false;
 		}
-#endif
 
 		AIGroupPtr theGroup = TheAI->createGroup();
 		theGroup->add(source);
@@ -1839,7 +1831,6 @@ bool GameLogic::onDoSpecialPowerOverrideDestination(MAYBE_UNUSED GameMessage *ms
 
 	if (source != nullptr)
 	{
-#if !RETAIL_COMPATIBLE_CRC
 		// TheSuperHackers @fix stephanmeesters 01/03/2026 Validate the origin of the source object
 		Player *msgPlayer = getMessagePlayer(msg);
 		if ( source->getControllingPlayer() != msgPlayer )
@@ -1850,7 +1841,6 @@ bool GameLogic::onDoSpecialPowerOverrideDestination(MAYBE_UNUSED GameMessage *ms
 					source->getControllingPlayer()->getPlayerDisplayName().str()) );
 			return false;
 		}
-#endif
 
 		AIGroupPtr theGroup = TheAI->createGroup();
 		theGroup->add(source);
