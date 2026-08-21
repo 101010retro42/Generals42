@@ -379,9 +379,6 @@ Real SpecialPowerModule::getPercentReady() const
 
 Bool SpecialPowerModule::startsReady() const
 {
-#if RETAIL_COMPATIBLE_CRC
-	return false;
-#endif
 
 	const SpecialPowerModuleData* modData = getSpecialPowerModuleData();
 	return modData->m_startsReady;

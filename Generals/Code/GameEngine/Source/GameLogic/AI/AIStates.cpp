@@ -1020,12 +1020,10 @@ void AIStateMachine::clear()
 	m_goalWaypoint = nullptr;
 	m_goalSquad = nullptr;
 
-#if !RETAIL_COMPATIBLE_CRC
 	if (m_temporaryState)
 		m_temporaryState->onExit(EXIT_RESET);
 
 	m_temporaryState = nullptr;
-#endif
 
 	AIUpdateInterface* ai = getOwner()->getAI();
 	if (ai)
@@ -2770,15 +2768,11 @@ StateReturnType AIAttackApproachTargetState::updateInternal()
 		{
 			// If obj is stealthed, can no longer approach.
 			// TheSuperHackers @bugfix Stubbjax 19/11/2025 Except when disarming stealthed mines.
-#if RETAIL_COMPATIBLE_CRC
-			return STATE_FAILURE;
-#else
 			const Bool isTargetingMine = weapon && weapon->getDamageType() == DAMAGE_DISARM &&
 				(victim->isKindOf(KINDOF_MINE));
 
 			if (!isTargetingMine)
 				return STATE_FAILURE;
-#endif
 		}
 		ai->setCurrentVictim(victim);
 		// Attacking an object.

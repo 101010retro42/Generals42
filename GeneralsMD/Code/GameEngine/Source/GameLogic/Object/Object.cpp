@@ -3115,9 +3115,7 @@ Bool Object::isSelectable() const
 	if ( m_isSelectable )
     if ( !testStatus(OBJECT_STATUS_UNSELECTABLE) )
 		  if ( !isEffectivelyDead() )
-#if !RETAIL_COMPATIBLE_CRC
 				if ( !getTemplate()->isKindOf(KINDOF_NO_SELECT) )
-#endif
 					return TRUE;
 
   return FALSE;
@@ -5663,10 +5661,9 @@ void Object::doCommandButtonAtObject( const CommandButton *commandButton, Object
 		switch( commandButton->getCommandType() )
 		{
 			case GUI_COMMAND_COMBATDROP:
-#if RETAIL_COMPATIBLE_CRC
+				// The special power and dock paths must not run with a null target object.
 				if (!obj)
 					return;
-#endif
 
 				if( ai )
 				{
@@ -5675,10 +5672,9 @@ void Object::doCommandButtonAtObject( const CommandButton *commandButton, Object
 				return;
 			case GUI_COMMAND_SPECIAL_POWER:
 			{
-#if RETAIL_COMPATIBLE_CRC
+				// The special power and dock paths must not run with a null target object.
 				if (!obj)
 					return;
-#endif
 
 				if( commandButton->getSpecialPowerTemplate() )
 				{

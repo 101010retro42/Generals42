@@ -1862,14 +1862,7 @@ void PartitionData::doCircleFill(
 	Int y = cellRadius - 1;
 	Int dec = 3 - 2*cellRadius;
 
-#if RETAIL_COMPATIBLE_CRC
-	// Cell coverage diverges at radii >= 240 between algorithms.
-	Int end = cellRadius - 1;
-	Int& endRef = (cellRadius < 240) ? y : end;
-	for (Int x = 0; x <= endRef; ++x)
-#else
 	for (Int x = 0; x <= y; ++x)
-#endif
 	{
 		hLineCircle(cellCenterX - x, cellCenterX + x, cellCenterY + y);
 		hLineCircle(cellCenterX - x, cellCenterX + x, cellCenterY - y);
