@@ -689,11 +689,9 @@ void Network::processDestroyPlayerCommand(NetDestroyPlayerCommandMsg *msg)
 	if (pPlayer)
 	{
 		GameMessage *msg = newInstance(GameMessage)(GameMessage::MSG_SELF_DESTRUCT);
-#if RETAIL_COMPATIBLE_CRC
-		const Bool transferAssets = FALSE;
-#else
+		// TheSuperHackers @tweak A disconnected player's assets transfer to allies,
+		// the same as a quit through the menu.
 		const Bool transferAssets = TRUE;
-#endif
 		msg->appendBooleanArgument(transferAssets);
 		msg->friend_setPlayerIndex(pPlayer->getPlayerIndex());
 		TheCommandList->appendMessage(msg);
@@ -980,11 +978,9 @@ void Network::quitGame() {
 		m_conMgr->quitGame();
 	}
 
-#if !RTS_GENERALS || !RETAIL_COMPATIBLE_CRC
 	// Blow up / Transfer your units when you quit.  Like a normal quit menu quit.
 	GameMessage *msg = TheMessageStream->appendMessage(GameMessage::MSG_SELF_DESTRUCT);
 	msg->appendBooleanArgument(TRUE);
-#endif
 
 	TheGameLogic->exitGame();
 	m_localStatus = NETLOCALSTATUS_POSTGAME;
