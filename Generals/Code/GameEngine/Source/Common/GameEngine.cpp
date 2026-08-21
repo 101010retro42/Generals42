@@ -543,10 +543,6 @@ void GameEngine::init()
 		if (!TheAudio->isMusicAlreadyLoaded())
 			setQuitting(TRUE);
 
-#if RTS_ZEROHOUR && RETAIL_COMPATIBLE_CRC
-		TheNameKeyGenerator->syncNameKeyID();
-#endif
-
 		initSubsystem(TheFunctionLexicon,"TheFunctionLexicon", createFunctionLexicon(), nullptr);
 		initSubsystem(TheModuleFactory,"TheModuleFactory", createModuleFactory(), nullptr);
 		initSubsystem(TheMessageStream,"TheMessageStream", createMessageStream(), nullptr);

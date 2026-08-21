@@ -4759,7 +4759,7 @@ StateReturnType AIFollowWaypointPathState::update()
 			if (!TheAI->pathfinder()->adjustDestination(obj, ai->getLocomotorSet(), &m_goalPosition)) {
 				if (m_currentWaypoint) {
 // TheSuperHackers @info helmutbuhler 05/05/2025 This debug mutates the code to become CRC incompatible
-#if defined(RTS_DEBUG) || !RETAIL_COMPATIBLE_CRC
+#if defined(RTS_DEBUG)
 					DEBUG_LOG(("Breaking out of follow waypoint path %s of %s",
 					m_currentWaypoint->getName().str(), m_currentWaypoint->getPathLabel1().str()));
 #endif
@@ -4836,7 +4836,7 @@ StateReturnType AIFollowWaypointPathState::update()
 			if (!TheAI->pathfinder()->adjustDestination(obj, ai->getLocomotorSet(), &m_goalPosition)) {
 				if (m_currentWaypoint) {
 // TheSuperHackers @info helmutbuhler 05/05/2025 This debug mutates the code to become CRC incompatible
-#if defined(RTS_DEBUG) || !RETAIL_COMPATIBLE_CRC
+#if defined(RTS_DEBUG)
 					DEBUG_LOG(("Breaking out of follow waypoint path %s of %s",
 					m_currentWaypoint->getName().str(), m_currentWaypoint->getPathLabel1().str()));
 #endif

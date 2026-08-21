@@ -667,7 +667,7 @@ void AISkirmishPlayer::buildAIBaseDefenseStructure(const AsciiString &thingName,
 		Real c = WWMath::CosTrig(angle);
 
 // TheSuperHackers @info helmutbuhler 21/04/2025 This debug mutates the code to become CRC incompatible
-#if defined(RTS_DEBUG) || !RETAIL_COMPATIBLE_CRC
+#if defined(RTS_DEBUG)
 		DEBUG_LOG(("Angle is %f sin %f, cos %f ", 180*angle/PI, s, c));
 		DEBUG_LOG(("Offset is %f  %f, new is %f, %f ",
 			offset.x, offset.y,
