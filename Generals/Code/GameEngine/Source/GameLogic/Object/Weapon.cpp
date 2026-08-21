@@ -582,7 +582,6 @@ Real WeaponTemplate::estimateWeaponTemplateDamage(
 		}
 	}
 
-#if !RETAIL_COMPATIBLE_CRC
 	// hmm.. must be shooting a firebase or such, if there is noone home to take the bullet, return 0!
 	if ( victimObj->isKindOf( KINDOF_STRUCTURE) && damageType == DAMAGE_SNIPER )
 	{
@@ -601,7 +600,6 @@ Real WeaponTemplate::estimateWeaponTemplateDamage(
 			return 0.0f;
 #endif
 	}
-#endif
 
 // this stays, even if ALLOW_SURRENDER is not defed, since flashbangs still use 'em
 	if ( damageType == DAMAGE_SURRENDER || m_allowAttackGarrisonedBldgs )
@@ -1115,7 +1113,7 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 }
 
 //-------------------------------------------------------------------------------------------------
-#if RETAIL_COMPATIBLE_CRC || PRESERVE_UNRELIABLE_FIRESTORMS
+#if PRESERVE_UNRELIABLE_FIRESTORMS
 void WeaponTemplate::trimOldHistoricDamage() const
 {
 	UnsignedInt expirationDate = TheGameLogic->getFrame() - TheGlobalData->m_historicDamageLimit;
@@ -1178,7 +1176,7 @@ static Bool is2DDistSquaredLessThan(const Coord3D& a, const Coord3D& b, Real dis
 }
 
 //-------------------------------------------------------------------------------------------------
-#if RETAIL_COMPATIBLE_CRC || PRESERVE_UNRELIABLE_FIRESTORMS
+#if PRESERVE_UNRELIABLE_FIRESTORMS
 void WeaponTemplate::processHistoricDamage(const Object* source, const Coord3D* pos) const
 {
 	//
