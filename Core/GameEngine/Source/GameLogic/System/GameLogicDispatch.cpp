@@ -976,7 +976,6 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 
 bool GameLogic::onNewGame(MAYBE_UNUSED GameMessage *msg)
 {
-#if !RETAIL_COMPATIBLE_CRC
 	// TheSuperHackers @fix stephanmeesters 11/03/2026
 	// Make sure we're ready to start a new game. This prevents an issue where an infinite disconnect screen
 	// can be force-triggered in an online match by using cheats.
@@ -987,7 +986,6 @@ bool GameLogic::onNewGame(MAYBE_UNUSED GameMessage *msg)
 
 		return false;
 	}
-#endif
 
 	//DEBUG_ASSERTCRASH(msg->getArgumentCount() == 1 || msg->getArgumentCount() == 2, ("%d arguments to MSG_NEW_GAME", msg->getArgumentCount()));
 	GameMode gameMode = (GameMode)msg->getArgument( 0 )->integer;
@@ -1218,27 +1216,9 @@ bool GameLogic::onEnableRetaliationMode(MAYBE_UNUSED GameMessage *msg)
 {
 	Player *msgPlayer = getMessagePlayer(msg);
 
-#if RETAIL_COMPATIBLE_CRC
-	(void)msgPlayer;
-	//Logically turns on or off retaliation mode for a specified player.
-	const Int playerIndex = msg->getArgument( 0 )->integer;
-	const Bool enableRetaliation = msg->getArgument( 1 )->boolean;
-
-	Player *player = ThePlayerList->getNthPlayer( playerIndex );
-	if( player )
-	{
-		DEBUG_ASSERTCRASH(player == msgPlayer,
-			("Retaliation mode of player '%ls' was illegally set by player '%ls'. Before: '%d', after: '%d'.",
-				player->getPlayerDisplayName().str(), msgPlayer->getPlayerDisplayName().str(),
-				player->isLogicalRetaliationModeEnabled(), enableRetaliation) );
-
-		player->setLogicalRetaliationModeEnabled( enableRetaliation );
-	}
-#else
 	// TheSuperHackers @fix stephanmeesters 08/03/2026 Ensure that players can only set their own retaliation mode.
 	const Bool enableRetaliation = msg->getArgument( 0 )->boolean;
 	msgPlayer->setLogicalRetaliationModeEnabled( enableRetaliation );
-#endif
 
 	return true;
 }

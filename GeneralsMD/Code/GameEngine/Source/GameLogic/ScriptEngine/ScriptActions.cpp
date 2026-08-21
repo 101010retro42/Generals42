@@ -3044,20 +3044,12 @@ void ScriptActions::doCameraMotionBlur(Bool zoomIn, Bool saturate)
 
 static PlayerMaskType getHumanPlayerMask()
 {
-#if RETAIL_COMPATIBLE_CRC
-	PlayerMaskType mask;
-#else
 	PlayerMaskType mask = 0;
-#endif
 	for (Int i=0; i<ThePlayerList->getPlayerCount(); ++i)
 	{
 		const Player *player = ThePlayerList->getNthPlayer(i);
 		if (player->getPlayerType() == PLAYER_HUMAN)
-#if RETAIL_COMPATIBLE_CRC
-			mask &= player->getPlayerMask();
-#else
 			mask |= player->getPlayerMask();
-#endif
 	}
 
 	//DEBUG_LOG(("getHumanPlayerMask(): mask was %4.4X", mask));
@@ -5883,10 +5875,6 @@ void ScriptActions::doTeamUseCommandButtonOnNearestObjectType( const AsciiString
 		theGroup->getCenter(&pos);
 
 		bestObj = ThePartitionManager->getClosestObject(&pos, REALLY_FAR, FROM_CENTER_2D, filters);
-#if RETAIL_COMPATIBLE_CRC
-		if (!bestObj)
-			return;
-#endif
 	}
 	else
 	{
@@ -5925,10 +5913,8 @@ void ScriptActions::doTeamUseCommandButtonOnNearestObjectType( const AsciiString
 		}
 	}
 
-#if !RETAIL_COMPATIBLE_CRC
 	if (!bestObj)
 		return;
-#endif
 
 	// already been checked for validity
 	theGroup->groupDoCommandButtonAtObject(commandButton, bestObj, CMD_FROM_SCRIPT);
