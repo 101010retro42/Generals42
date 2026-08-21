@@ -1257,7 +1257,7 @@ protected:
 	virtual void xfer( Xfer *xfer ) override
 	{
 		// version
-#if RETAIL_COMPATIBLE_CRC || RETAIL_COMPATIBLE_XFER_SAVE
+#if RETAIL_COMPATIBLE_XFER_SAVE
 		XferVersion currentVersion = 1;
 #else
 		XferVersion currentVersion = 2;
@@ -1269,7 +1269,7 @@ protected:
 		xfer->xferUnsignedInt(&m_whenTakeoff);
 		xfer->xferUnsignedInt(&m_whenTransfer);
 
-#if RETAIL_COMPATIBLE_CRC || RETAIL_COMPATIBLE_XFER_SAVE
+#if RETAIL_COMPATIBLE_XFER_SAVE
 		if (version <= 1)
 		{
 			xfer->xferBool(&m_afterburners);
@@ -1297,12 +1297,12 @@ private:
 	UnsignedInt		m_whenTakeoff;
 	UnsignedInt		m_whenTransfer;
 	ObjectID			m_waitedForTaxiID;
-#if RETAIL_COMPATIBLE_CRC || RETAIL_COMPATIBLE_XFER_SAVE
+#if RETAIL_COMPATIBLE_XFER_SAVE
 	Bool					m_resetTimer;
 	Bool					m_afterburners;
 #endif
 
-#if RETAIL_COMPATIBLE_CRC || RETAIL_COMPATIBLE_XFER_SAVE
+#if RETAIL_COMPATIBLE_XFER_SAVE
 	Bool findWaiter()
 	{
 		Object* jet = getMachineOwner();
@@ -1372,7 +1372,7 @@ public:
 		, m_whenTakeoff(0)
 		, m_whenTransfer(0)
 		, m_waitedForTaxiID(INVALID_ID)
-#if RETAIL_COMPATIBLE_CRC || RETAIL_COMPATIBLE_XFER_SAVE
+#if RETAIL_COMPATIBLE_XFER_SAVE
 		, m_resetTimer(false)
 		, m_afterburners(false)
 #endif
@@ -1393,7 +1393,7 @@ public:
 		m_whenTakeoff = 0;
 		m_whenTransfer = 0;
 		m_waitedForTaxiID = INVALID_ID;
-#if RETAIL_COMPATIBLE_CRC || RETAIL_COMPATIBLE_XFER_SAVE
+#if RETAIL_COMPATIBLE_XFER_SAVE
 		m_resetTimer = false;
 		m_afterburners = false;
 #endif
@@ -1411,7 +1411,7 @@ public:
 		return AIFaceState::onEnter();
 	}
 
-#if RETAIL_COMPATIBLE_CRC || RETAIL_COMPATIBLE_XFER_SAVE
+#if RETAIL_COMPATIBLE_XFER_SAVE
 	virtual StateReturnType update() override
 	{
 		Object* jet = getMachineOwner();
