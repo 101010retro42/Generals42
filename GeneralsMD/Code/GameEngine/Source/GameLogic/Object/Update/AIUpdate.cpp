@@ -5026,11 +5026,9 @@ void AIUpdateInterface::evaluateMoraleBonus( Bool inHorde, Bool allowNationalism
 		evaluateNationalismBonusClassic(inHorde, allowNationalism);
 		break;
 
-#if !RETAIL_COMPATIBLE_CRC
 	case HORDEACTION_HORDE_FIXED:
 		evaluateNationalismBonus(inHorde, allowNationalism);
 		break;
-#endif
 	}
 }
 

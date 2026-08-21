@@ -2862,11 +2862,9 @@ Bool Object::hasAnySpecialPower() const
 //-------------------------------------------------------------------------------------------------
 void Object::onVeterancyLevelChanged( VeterancyLevel oldLevel, VeterancyLevel newLevel, Bool provideFeedback )
 {
-#if !RETAIL_COMPATIBLE_CRC
 	// TheSuperHackers @bugfix Stubbjax 10/12/2025 Do not apply veterancy bonuses and animations for dead units.
 	if (isEffectivelyDead())
 		return;
-#endif
 
 	updateUpgradeModules();
 
@@ -2925,10 +2923,6 @@ void Object::onVeterancyLevelChanged( VeterancyLevel oldLevel, VeterancyLevel ne
 
 void Object::createVeterancyLevelFX(VeterancyLevel oldLevel, VeterancyLevel newLevel)
 {
-#if RETAIL_COMPATIBLE_CRC
-	if (isEffectivelyDead())
-		return;
-#endif
 
 	if (TheGameLogic->getDrawIconUI())
 	{
@@ -3433,11 +3427,7 @@ void Object::onDisabledEdge(Bool becomingDisabled)
 	Int powerToAdjust = getTemplate()->getEnergyProduction();
 
 	// TheSuperHackers @bugfix Caball009 18/07/2025 Don't adjust the power for power plants that are still under construction.
-#if !RETAIL_COMPATIBLE_CRC
 	if ( powerToAdjust > 0 && !testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) )
-#else
-	if ( powerToAdjust > 0 )
-#endif
 	{
 		// We can't affect something that consumes, or else we go low power which removes the consumption
 		// which makes us not low power so we add the consumption so we go low power...
