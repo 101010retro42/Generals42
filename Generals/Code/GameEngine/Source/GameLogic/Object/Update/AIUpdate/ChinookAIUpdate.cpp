@@ -361,11 +361,7 @@ private:
 			for (std::list<ObjectID>::iterator oit = it->rappellerIDs.begin(); oit != it->rappellerIDs.end(); )
 			{
 				Object* rappeller = TheGameLogic->findObjectByID(*oit);
-#if RETAIL_COMPATIBLE_CRC
-				if (rappeller == nullptr || rappeller->isEffectivelyDead() || !rappeller->isAboveTerrain())
-#else
 				if (rappeller == nullptr || rappeller->isEffectivelyDead() || !rappeller->isAboveTerrain() || rappeller->isContained())
-#endif
 				{
 					oit = it->rappellerIDs.erase(oit);
 				}
@@ -587,18 +583,6 @@ public:
 				Object* rappeller = getPotentialRappeller(obj);
 				if (rappeller != nullptr)
 				{
-#if RETAIL_COMPATIBLE_CRC
-					ExitInterface *exitInterface = obj->getObjectExitInterface();
-					ExitDoorType exitDoor = exitInterface ? exitInterface->reserveDoorForExit(rappeller->getTemplate(), rappeller) : DOOR_NONE_AVAILABLE;
-					if(exitDoor != DOOR_NONE_AVAILABLE)
-					{
-						exitInterface->exitObjectViaDoor(rappeller, exitDoor);
-					}
-					else
-					{
-						DEBUG_CRASH(("rappeller is not free to exit... what?"));
-					}
-#else
 					// TheSuperHackers @bugfix 03/01/2026 Bypass door reservation as rappellers are always
 					// expected to be free to exit. This avoids prior rappel conditions in getAiFreeToExit
 					// from allowing rappellers to be freely 'dropped' from the Chinook during this state.
@@ -606,7 +590,6 @@ public:
 					{
 						exitInterface->exitObjectViaDoor(rappeller, DOOR_1);
 					}
-#endif
 
 					rappeller->setTransformMatrix(&it->dropStartMtx);
 
@@ -993,12 +976,7 @@ ObjectID ChinookAIUpdate::getBuildingToNotPathAround() const
 //-------------------------------------------------------------------------------------------------
 AIFreeToExitType ChinookAIUpdate::getAiFreeToExit(const Object* exiter) const
 {
-#if RETAIL_COMPATIBLE_CRC
-	 if (m_flightStatus == CHINOOK_LANDED
-				|| (m_flightStatus == CHINOOK_DOING_COMBAT_DROP && exiter->isKindOf(KINDOF_CAN_RAPPEL)))
-#else
 	if (m_flightStatus == CHINOOK_LANDED)
-#endif
 		return FREE_TO_EXIT;
 
 	return WAIT_TO_EXIT;
@@ -1022,10 +1000,8 @@ UpdateSleepTime ChinookAIUpdate::update()
 	if (pp != nullptr)
 	{
 		if (m_flightStatus == CHINOOK_LANDED &&
-#if !RETAIL_COMPATIBLE_CRC
 				// TheSuperHackers @bugfix Stubbjax 03/11/2025 Prevent Chinooks from taking off while there are still units wanting to enter or exit.
 				!waitingToEnterOrExit &&
-#endif
 				!m_hasPendingCommand &&
 				getObject()->getBodyModule()->getHealth() == getObject()->getBodyModule()->getMaxHealth())
 		{
@@ -1033,7 +1009,6 @@ UpdateSleepTime ChinookAIUpdate::update()
 			pp->setHealee(getObject(), false);
 			setMyState(TAKING_OFF, nullptr, nullptr, CMD_FROM_AI);
 
-#if !RETAIL_COMPATIBLE_CRC
 			// TheSuperHackers @bugfix arcticdolphin 02/03/2026 Move healed Chinook to rally point if present.
 			if (Object *airfield = TheGameLogic->findObjectByID( m_airfieldForHealing ))
 			{
@@ -1045,7 +1020,6 @@ UpdateSleepTime ChinookAIUpdate::update()
 					}
 				}
 			}
-#endif
 		}
 		else
 		{
@@ -1156,14 +1130,9 @@ void ChinookAIUpdate::privateCombatDrop( Object* target, const Coord3D& pos, Com
 //-------------------------------------------------------------------------------------------------
 void ChinookAIUpdate::aiDoCommand(const AICommandParms* parms)
 {
-#if RETAIL_COMPATIBLE_CRC
-	// this gets reset every time a command is issued.
-	setAirfieldForHealing(INVALID_ID);
-#else
 	// TheSuperHackers @bugfix Stubbjax 31/10/2025 Don't leave healing state for evacuation commands.
 	if (parms->m_cmd != AICMD_EVACUATE && parms->m_cmd != AICMD_EXIT)
 		setAirfieldForHealing(INVALID_ID);
-#endif
 
 	if (!isAllowedToRespondToAiCommands(parms))
 		return;
@@ -1189,7 +1158,6 @@ void ChinookAIUpdate::aiDoCommand(const AICommandParms* parms)
 			// just pass it thru.
 		}
 		break;
-#if !RETAIL_COMPATIBLE_CRC
 		case AICMD_ENTER:
 		{
 			// TheSuperHackers @bugfix Stubbjax 12/08/2026 Ignore the command if we are told to enter ourselves (we can be in the same group).
@@ -1201,7 +1169,6 @@ void ChinookAIUpdate::aiDoCommand(const AICommandParms* parms)
 				return;
 		}
 		break;
-#endif
 
 		case AICMD_MOVE_TO_POSITION_AND_EVACUATE:
 		case AICMD_MOVE_TO_POSITION_AND_EVACUATE_AND_EXIT:

@@ -177,18 +177,9 @@ ObjectID CountermeasuresBehavior::calculateCountermeasureToDivertTo( const Objec
 				closestFlareDist = weaponToFlareDist;
 				closestFlare = obj;
 			}
-#if RETAIL_COMPATIBLE_CRC
-			// TheSuperHackers @info Original EA code did not work as intended and stopped on the first retrieved flare
-			// The non retail behaviour corrects the code to iterate through all flares in the volley
-			break;
-#else
 			++volleyFlaresCounted;
-#endif
 		}
 
-#if RETAIL_COMPATIBLE_CRC
-		++volleyFlaresCounted;
-#endif
 	}
 
 	if( closestFlare )
