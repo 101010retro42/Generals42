@@ -339,11 +339,6 @@ void OpenContain::addToContain( Object *rider )
 		addOrRemoveObjFromWorld(rider, false);
 	}
 
-#if RETAIL_COMPATIBLE_CRC
-	// ensure our occupants are positioned correctly.
-	// TheSuperHackers @info Moving this call elsewhere will cause retail mismatch.
-	redeployOccupants();
-#endif
 
 	// trigger an onContaining event for the object that just "ate" something
 	if( getObject()->getContain() )
@@ -354,9 +349,7 @@ void OpenContain::addToContain( Object *rider )
 	// ensure our occupants are positioned correctly.
 	// TheSuperHackers @fix Skyaero 10/07/2025 Now (re)deploys the occupants after the garrison points
 	// had a chance to initialize with prior call to onContaining(). No user facing bug was observed.
-#if !RETAIL_COMPATIBLE_CRC
 	redeployOccupants();
-#endif
 
 	// trigger an onContainedBy event for the object that just got "eaten" by us
 	rider->onContainedBy( getObject() );
@@ -675,9 +668,7 @@ void OpenContain::scatterToNearbyPosition(Object* rider)
 		// set position of the object at center of building and move them toward pos
 		rider->setPosition( theContainer->getPosition() );
 		ai->ignoreObstacle(theContainer);
-#if !RETAIL_COMPATIBLE_CRC
 		ai->friend_setGoalObject(nullptr);
-#endif
 		ai->aiMoveToPosition( &pos, CMD_FROM_AI );
 
 	}
@@ -814,9 +805,7 @@ void OpenContain::onDie( const DamageInfo * damageInfo )
 	if (!getOpenContainModuleData()->m_dieMuxData.isDieApplicable(getObject(), damageInfo))
 		return;
 
-#if !RETAIL_COMPATIBLE_CRC
 	killRidersWhoAreNotFreeToExit();
-#endif
 
 	//Check to see if we are going to inflict damage on contained units.
 	if( getOpenContainModuleData()->m_damagePercentageToUnits > 0 )
@@ -825,9 +814,6 @@ void OpenContain::onDie( const DamageInfo * damageInfo )
 		processDamageToContained(getOpenContainModuleData()->m_damagePercentageToUnits);
 	}
 
-#if RETAIL_COMPATIBLE_CRC
-	killRidersWhoAreNotFreeToExit();
-#endif
 
 	// Leaving this commented out to show it can't work.  We are about to die, so they will have zero
 	// chance to hit an exitState::Update.  At least we would clean them up in onDelete.
@@ -1350,69 +1336,10 @@ void OpenContain::orderAllPassengersToExit( CommandSourceType commandSource )
 	}
 }
 
-#if RETAIL_COMPATIBLE_CRC
-
-//-------------------------------------------------------------------------------------------------
-void OpenContain::processDamageToContainedInternal(Object* const* objects, size_t size, Real percentDamage)
-{
-	const bool killContained = percentDamage == 1.0f;
-
-	for (size_t i = 0; i < size; ++i)
-	{
-		Object* object = objects[i];
-
-		// Calculate the damage to be inflicted on each unit.
-		Real damage = object->getBodyModule()->getMaxHealth() * percentDamage;
-
-		DamageInfo damageInfo;
-		damageInfo.in.m_damageType = DAMAGE_UNRESISTABLE;
-		damageInfo.in.m_deathType = DEATH_BURNED;
-		damageInfo.in.m_sourceID = getObject()->getID();
-		damageInfo.in.m_amount = damage;
-		object->attemptDamage( &damageInfo );
-
-		if( !object->isEffectivelyDead() && killContained )
-			object->kill(); // in case we are carrying flame proof troops we have been asked to kill
-
-		// TheSuperHackers @info Calls to Object::attemptDamage and Object::kill may not remove
-		// the occupant from the host container straight away. Instead it would be removed when the
-		// Object deletion is finalized in a Game Logic update. This will lead to strange behavior
-		// where the occupant will be removed after death with a delay. This behavior cannot be
-		// changed without breaking retail compatibility.
-	}
-}
-
-#endif // RETAIL_COMPATIBLE_CRC
 
 //-------------------------------------------------------------------------------------------------
 void OpenContain::processDamageToContained(Real percentDamage)
 {
-#if RETAIL_COMPATIBLE_CRC
-
-	DEBUG_ASSERTCRASH(m_containListSize == m_containList.size(), ("contain list size doesn't match size of container"));
-
-	// TheSuperHackers @bugfix Caball009 11/03/2026 Use a temporary copy of the contain list to iterate over,
-	// because causing damage to the occupants may remove some or all elements from the list
-	// while iterating over it, which may be unsafe.
-
-	constexpr const UnsignedInt smallContainerSize = 16;
-	const size_t containCount = m_containList.size();
-	if (containCount < smallContainerSize)
-	{
-		// GeneralsX @bugfix Bender 01/04/2026 Use copied element count to avoid invalid reads in non-assert builds.
-		Object* containCopy[smallContainerSize];
-		std::copy(m_containList.begin(), m_containList.end(), containCopy);
-
-		processDamageToContainedInternal(containCopy, containCount, percentDamage);
-	}
-	else
-	{
-		const std::vector<Object*> containCopy(m_containList.begin(), m_containList.end());
-
-		processDamageToContainedInternal(&containCopy[0], containCopy.size(), percentDamage);
-	}
-
-#else
 
 	// TheSuperHackers @bugfix xezon 05/06/2025 Temporarily empty the m_containList
 	// because causing damage to the occupants may remove some or all elements from the list
@@ -1467,7 +1394,6 @@ void OpenContain::processDamageToContained(Real percentDamage)
 	m_containList.swap(list);
 	m_containListSize = (UnsignedInt)m_containList.size();
 
-#endif // RETAIL_COMPATIBLE_CRC
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1496,7 +1422,6 @@ const Coord3D *OpenContain::getRallyPoint() const
 	if (m_rallyPointExists)
 		return &m_rallyPoint;
 
-#if !RETAIL_COMPATIBLE_CRC
 	// TheSuperHackers @bugfix arcticdolphin 02/03/2026 Use primary exit interface rally point if available.
 	if (getObject())
 	{
@@ -1506,7 +1431,6 @@ const Coord3D *OpenContain::getRallyPoint() const
 			return primaryExit->getRallyPoint();
 		}
 	}
-#endif
 
 	return nullptr;
 }

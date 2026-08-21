@@ -3921,11 +3921,9 @@ void AIUpdateInterface::privateExit( Object *objectToExit, CommandSourceType cmd
 	{
 		// TheSuperHackers @bugfix Caball009 / Okladnoj 10/08/2026 Don't process invalid exit commands,
 		// because an object should not attempt to exit something it's not contained by.
-#if !RETAIL_COMPATIBLE_CRC
 		const ContainModuleInterface *contain = objectToExit->getContain();
 		if (contain == nullptr || !contain->isContained(us))
 			return;
-#endif
 	}
 
   if ( objectToExit->isDisabledByType( DISABLED_SUBDUED ) )
@@ -3959,11 +3957,9 @@ void AIUpdateInterface::privateExitInstantly( Object *objectToExit, CommandSourc
 	{
 		// TheSuperHackers @bugfix Caball009 / Okladnoj 10/08/2026 Don't process invalid exit commands,
 		// because an object should not attempt to exit something it's not contained by.
-#if !RETAIL_COMPATIBLE_CRC
 		const ContainModuleInterface *contain = objectToExit->getContain();
 		if (contain == nullptr || !contain->isContained(us))
 			return;
-#endif
 	}
 
   if ( objectToExit->isDisabledByType( DISABLED_SUBDUED ) )
