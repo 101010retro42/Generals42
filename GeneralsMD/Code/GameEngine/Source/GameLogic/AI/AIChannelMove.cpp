@@ -907,6 +907,7 @@ struct ChannelTick
 
 	// the unit's body: speeds, sizes and the lengths derived from them (readBody)
 	Real vmax, braking, tBrake;
+	Real ownTop;   // the unit's own top speed; vmax is lower where the whole order drives at one speed
 	Bool against;    // another order comes against this one and this unit has not yet passed the last of it
 	Bool keepHalf;   // ... and this unit is right of the centre line
 	Real wallLeft = 0.0f, wallRight = 0.0f;   // the centre limits the terrain alone leaves here (left/right also hold another order's ground)
@@ -1000,12 +1001,6 @@ void readBody( ChannelTick &u, Locomotor *loco )
 	// --- the unit's own physical facts ---
 	const BodyDamageType bdt = u.obj->getBodyModule()->getDamageState();
 	u.vmax = loco->getMaxSpeedForCondition( bdt );
-	// GENERALS42_GROUPPACE=1: the order marches at its slowest member's pace
-	{
-		static const Bool s_pace = getenv("GENERALS42_GROUPPACE") != nullptr;
-		if (s_pace && u.mc->paceVmax > 0.0f && u.mc->paceVmax < u.vmax)
-			u.vmax = u.mc->paceVmax;
-	}
 	// GENERALS42_LONESPEED (default 1, 0 = off): the top speed is the one the engine gives this vehicle when
 	// it is ordered alone along the same stretch. The locomotor regulates itself on a forward-speed
 	// reading that is sqrt(dx^4 + dy^4) of the truth for a heading (dx, dy), so a vehicle driving
@@ -1031,6 +1026,13 @@ void readBody( ChannelTick &u, Locomotor *loco )
 			}
 		}
 	}
+	u.ownTop = u.vmax;
+	// One speed for the whole order: the slowest member's top speed is everyone's, so the gaps, the
+	// waiting times and the braking of every rule are those of the speed the unit really drives at.
+	// (GENERALS42_PACE=0: every member at its own top speed.)
+	static const Bool s_pace = channelSwitch( "GENERALS42_PACE", 1.0f ) != 0.0f;
+	if (s_pace && u.mc->commonSpeed > 0.0f && u.vmax > u.mc->commonSpeed)
+		u.vmax = u.mc->commonSpeed;
 	u.braking = loco->getBraking();
 	if (u.braking <= 0.0f)
 		u.braking = u.vmax / (Real)LOGICFRAMES_PER_SECOND;    // no braking figure: stop within a second
@@ -1294,6 +1296,9 @@ void locate( ChannelTick &u )
 			mc->memberHeld.swap( mc->memberHeldNext ); mc->memberHeldNext.clear();
 			mc->topSpeed = mc->topSpeedNext; mc->topSpeedNext = 0.0f;
 			mc->lowSpeed = mc->lowSpeedNext; mc->lowSpeedNext = 0.0f;
+			// (the slow members park too, and the rest is not to speed up then)
+			if (mc->lowSpeed > 0.0f && (mc->parkedEdge <= 0.0f || mc->commonSpeed <= 0.0f || mc->lowSpeed < mc->commonSpeed))
+				mc->commonSpeed = mc->lowSpeed;
 			mc->unplaced.swap( mc->unplacedNext ); mc->unplacedNext.clear();
 			mc->spanFrame = now;
 		}
@@ -1301,7 +1306,7 @@ void locate( ChannelTick &u )
 		mc->memberTNext.push_back( u.cc.t );
 		mc->memberHeldNext.push_back( (u.ai->getChannelHeldBeforeGround() || u.ai->getChannelStopped() > 15) ? 1 : 0 );
 		if (u.vmax > mc->topSpeedNext) mc->topSpeedNext = u.vmax;
-		if (u.vmax > 0.01f && (mc->lowSpeedNext <= 0.0f || u.vmax < mc->lowSpeedNext)) mc->lowSpeedNext = u.vmax;
+		if (u.ownTop > 0.01f && (mc->lowSpeedNext <= 0.0f || u.ownTop < mc->lowSpeedNext)) mc->lowSpeedNext = u.ownTop;
 		if (u.ai->getChannelPoint() < 0)
 		{
 			AI::MoveChannel::Unplaced up;

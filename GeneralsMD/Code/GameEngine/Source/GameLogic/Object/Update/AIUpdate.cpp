@@ -5888,7 +5888,7 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 	// Interoperability with retail was already gone: our default-ON behaviour changes (harvester and
 	// dozer flee, auto-crush, crush-dodge, arrival, guard settle-facing, idle-scan backoff) desync a
 	// retail client within seconds regardless. See the retail-compatible-macros review note.
-	const XferVersion currentVersion = 13;
+	const XferVersion currentVersion = 14;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
 
@@ -6184,6 +6184,12 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 		xfer->xferUnsignedInt(&m_channelAsideFor);
 	else if (xfer->getXferMode() == XFER_LOAD)
 		m_channelAsideFor = 0;
+	// v14: a mark that is no longer kept
+	if (version >= 14)
+	{
+		Bool unused = FALSE;
+		xfer->xferBool(&unused);
+	}
 	if (version < 8 && xfer->getXferMode() == XFER_LOAD)
 	{
 		m_channelID = 0;

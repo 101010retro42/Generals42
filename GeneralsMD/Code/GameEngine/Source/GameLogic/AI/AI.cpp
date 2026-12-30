@@ -1321,7 +1321,7 @@ void AI::xfer( Xfer *xfer )
 			xfer->xferInt( &mc->members );
 			xfer->xferInt( &mc->refs );
 			xfer->xferReal( &mc->parkedEdge );
-			xfer->xferReal( &mc->paceVmax );
+			xfer->xferReal( &mc->commonSpeed );
 			if (version >= 4)
 			{
 				Int rowsReleased = 0;   // v4 saved the dispatch rows' release; the rows are gone
@@ -1396,7 +1396,6 @@ UnsignedInt AI::registerMoveChannel( const GroupChannel& channel, const Coord3D&
 	mc->orderFrame = TheGameLogic->getFrame();
 	mc->parkedEdge = 0.0f;
 	mc->shift = false;
-	mc->paceVmax = 0.0f;
 	mc->frontS = mc->frontNext = -1.0e9f;
 	mc->tailS = mc->tailNext = 1.0e9f;
 	mc->leftEdge = mc->leftNext = -1.0e9f;

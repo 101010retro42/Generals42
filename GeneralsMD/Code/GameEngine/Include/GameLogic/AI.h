@@ -385,7 +385,6 @@ public:
 			Real lineOld = 0.0f;     ///< ... and across the older order's route
 		};
 		std::vector<Beside> beside;       ///< against each order that came against this one: how the two pass (decided once, kept in the younger order's record)
-		Real         paceVmax;   ///< the slowest member's top speed at dispatch (GENERALS42_GROUPPACE=1 caps everyone to it)
 		// Ground shared with other orders (AI::groundOfOrders). The members under way give the
 		// order's extent across its route; from its last member to the end of its route, that wide,
 		// is the order's ground. For an order that does not have the way, the ground of those that
@@ -403,6 +402,7 @@ public:
 		std::vector<char> memberHeld, memberHeldNext; ///< ... and whether it is stopped before another order's ground, or has stood for half a second
 		Real topSpeed = 0.0f, topSpeedNext = 0.0f; ///< the top speed of the fastest member under way (collected each frame)
 		Real lowSpeed = 0.0f, lowSpeedNext = 0.0f; ///< ... and of the slowest
+		Real commonSpeed = 0.0f;                  ///< the slowest member's top speed, which no longer rises once a member has parked
 		UnsignedInt orderFrame = 0;               ///< the frame this order was last given
 		Bool urgent = false;                      ///< the order was given again within a short time (AI::orderBecameUrgent)
 		struct WayOver { UnsignedInt other; Bool mine; Bool clearing; };   ///< clearing: the way changed hands, and members of the order that had it are still leaving it

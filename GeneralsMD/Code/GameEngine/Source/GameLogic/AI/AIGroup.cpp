@@ -963,6 +963,13 @@ Bool AIGroup::friend_computeGroundPath( const Coord3D *pos, CommandSourceType cm
 	// lost by the dozen and the march took a fifth to a half longer. Not kept. The members behind
 	// the first point need the channel carried back over them, not the route moved to them.)
 	m_groundPath = TheAI->pathfinder()->findGroundPath(&center, pos, getGroupPathDiameter(), false);
+	if (m_groundPath == nullptr && groupMovementOn() && centerVehicle->getAI() != nullptr)
+	{
+		// a click on a building: the route goes to the nearest ground beside it
+		Coord3D beside = *pos;
+		if (TheAI->pathfinder()->adjustToPossibleDestination( centerVehicle, centerVehicle->getAI()->getLocomotorSet(), &beside ))
+			m_groundPath = TheAI->pathfinder()->findGroundPath(&center, &beside, getGroupPathDiameter(), false);
+	}
 	groupLogPath("computeGroundPath", m_groundPath, (Int)m_memberList.size(), &center, pos);
 	// The channel: the route resampled with its clear width measured perpendicular to travel.
 	// Built for the centre vehicle's locomotor and sized to this order's footprint.
@@ -1146,24 +1153,6 @@ Bool AIGroup::friend_moveAlongChannel( const Coord3D *pos, CommandSourceType cmd
 		if (wm > widest) widest = wm;
 	}
 	std::stable_sort( byT.begin(), byT.end(), firstIsLess );   // by lateral position, then list order
-	// the slowest member's top speed, for the group-pace option
-	{
-		AI::MoveChannel *mcp = TheAI->findMoveChannel( id );
-		if (mcp != nullptr)
-		{
-			Real slowest = 1.0e30f;
-			for (size_t m = 0; m < movers.size(); ++m)
-			{
-				AIUpdateInterface *mai = movers[m]->getAIUpdateInterface();
-				if (mai && mai->getCurLocomotor())
-				{
-					const Real vm = mai->getCurLocomotor()->getMaxSpeedForCondition( movers[m]->getBodyModule()->getDamageState() );
-					if (vm < slowest) slowest = vm;
-				}
-			}
-			mcp->paceVmax = slowest < 1.0e29f ? slowest : 0.0f;
-		}
-	}
 	(void)widest;
 	for (size_t m = 0; m < byT.size(); ++m)
 	{
