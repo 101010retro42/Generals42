@@ -3109,6 +3109,8 @@ void AIUpdateInterface::privateTightenToPosition( const Coord3D *pos, CommandSou
  */
 Bool AIUpdateInterface::isMovingAwayFrom(Object *obj)	 const
 {
+	if (isUpdateFrozenByDisable())
+		return FALSE; // a frozen state machine cannot execute the move-aside
 	ObjectID id = obj->getID();
 	if (m_stateMachine->getTemporaryState() == AI_MOVE_OUT_OF_THE_WAY) {
 		if (m_moveOutOfWay1 == id) return TRUE;
@@ -3120,8 +3122,29 @@ Bool AIUpdateInterface::isMovingAwayFrom(Object *obj)	 const
 /**
  * Is this moving out of the way of another unit.
  */
+//----------------------------------------------------------------------------------------
+/**
+ * The engine only runs this module's update while every set disable reason is in its
+ * tolerated mask. While that is not the case the state machine and locomotor are frozen:
+ * the unit cannot move, cannot clear its stale movement state, and cannot honor a
+ * move-aside request. Blockers use this to treat such a unit as standing still.
+ */
+Bool AIUpdateInterface::isUpdateFrozenByDisable() const
+{
+	DisabledMaskType dis = getObject()->getDisabledFlags();
+	if (!dis.any())
+		return FALSE;
+	return !getDisabledTypesToProcess().testForAll(dis);
+}
+
 Bool AIUpdateInterface::isMoving() const
 {
+	// A unit whose update is frozen by a disable (EMP, subdual, ...) keeps its stale
+	// locomotor goal because nothing runs to clear it. It is not moving, and claiming
+	// otherwise made blocked units behind it wait forever instead of pathing around.
+	if (isUpdateFrozenByDisable()) {
+		return FALSE;
+	}
 	if (isIdle()) {
 		return false;
 	}
@@ -3145,6 +3168,11 @@ void AIUpdateInterface::privateMoveAwayFromUnit( Object *unit, CommandSourceType
 	{
 		return;
 	}
+
+	// neither do the disabled: accepting the request would promise a move the frozen
+	// state machine can never execute, and the requester would wait on that promise
+	if (isUpdateFrozenByDisable())
+		return;
 
 	// TheSuperHacker @bugfix Mauller 26/05/2025 Fix dereferencing a nullptr when a delayed ai command refers to a deleted object.
 	// This can occur when a hacker is told to move away from an object when in its hacking state and is transitioning to a movement state.

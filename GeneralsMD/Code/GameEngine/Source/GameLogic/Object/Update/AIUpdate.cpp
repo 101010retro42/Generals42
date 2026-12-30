@@ -286,6 +286,10 @@ AIUpdateInterface::AIUpdateInterface( Thing *thing, const ModuleData* moduleData
 	m_executingWaypointQueue = FALSE;
 	m_retryPath = FALSE;
 	m_groupArrival = FALSE;
+	m_laneBiasOn = FALSE;
+	m_laneOrigin.x = m_laneOrigin.y = 0.0f;
+	m_laneNormal.x = m_laneNormal.y = 0.0f;
+	m_laneOffset = 0.0f;
 	m_arrivalCenter.zero();
 	m_arrivalRadius = 0.0f;
 	m_arrivalFwd.x = 0.0f; m_arrivalFwd.y = 0.0f;
@@ -1468,6 +1472,58 @@ Bool AIUpdateInterface::needToRotate()
 }
 
 
+// GENERALS42_BLOCKLOG=<player>[:interval] (test hook, print-only): which branch of the blocked
+// logic below a colliding unit of that player takes, sampled every interval frames. Reads only
+// values the branch already computed — no extra calls into the path or locomotor.
+#ifdef SAGE_TEST_HOOKS
+static void blockLog(const Object* obj, const Object* other, const char* branch, Bool otherMoving, Int blockedFrames)
+{
+	static const char* s_spec = getenv("GENERALS42_BLOCKLOG");
+	if (s_spec == nullptr) return;
+	static const Int s_player = atoi(s_spec);
+	static const Int s_interval = strchr(s_spec, ':') ? atoi(strchr(s_spec, ':') + 1) : 30;
+	static const Int s_from = (strchr(s_spec, ':') && strchr(strchr(s_spec, ':') + 1, ':')) ? atoi(strchr(strchr(s_spec, ':') + 1, ':') + 1) : 0;
+	if (s_interval <= 0 || TheGameLogic->getFrame() < (UnsignedInt)s_from || (TheGameLogic->getFrame() % s_interval) != 0) return;
+	const Player* p = obj->getControllingPlayer();
+	if (p == nullptr || p->getPlayerIndex() != s_player) return;
+	fprintf(stderr, "[BLOCK] f%d id=%d by=%d %s otherMoving=%d blockedF=%d\n",
+		TheGameLogic->getFrame(), (Int)obj->getID(), (Int)other->getID(), branch, (Int)otherMoving, blockedFrames);
+}
+static void pathLog(const Object* obj, const char* what, Int blockedFrames, Bool stuck)
+{
+	static const char* s_spec = getenv("GENERALS42_BLOCKLOG");
+	if (s_spec == nullptr) return;
+	static const Int s_player = atoi(s_spec);
+	static const Int s_from = (strchr(s_spec, ':') && strchr(strchr(s_spec, ':') + 1, ':')) ? atoi(strchr(strchr(s_spec, ':') + 1, ':') + 1) : 0;
+	if (TheGameLogic->getFrame() < (UnsignedInt)s_from) return;
+	const Player* p = obj->getControllingPlayer();
+	if (p == nullptr || p->getPlayerIndex() != s_player) return;
+	fprintf(stderr, "[PATH] f%d id=%d %s blockedF=%d stuck=%d\n", TheGameLogic->getFrame(), (Int)obj->getID(), what, blockedFrames, (Int)stuck);
+}
+#else
+static inline void blockLog(const Object*, const Object*, const char*, Bool, Int) {}
+static inline void pathLog(const Object*, const char*, Int, Bool) {}
+#endif
+
+// Wait-chain breaking (default ON; GENERALS42_NOCHAINBREAK=1 restores retail). Retail resolves a
+// blocked unit only when its blocker is still (-> stuck, repath) or blocked by it in turn
+// (-> one gives way). A unit whose blocker is itself waiting on a third unit takes the "just
+// wait" branch, and a chain or a 3+ cycle of such units waits forever: every member commands
+// speed, so every member counts as moving, and the blocked-frame counter never grows because
+// doLocomotor resets it whenever the locomotor is not turning. With this on, the counter keeps
+// counting while the unit is physically at rest, and a unit that has waited in the chain for
+// WAIT_CHAIN_FRAMES escalates to blocked-and-stuck, i.e. the existing repath that treats the
+// units around it as obstacles. Escalation is staggered by object id so a chain does not
+// repath in one frame. SIM-side (deterministic; replays from older builds diverge).
+static Bool chainBreakOn()
+{
+	static const Bool s_on = (getenv("GENERALS42_NOCHAINBREAK") == nullptr);
+	return s_on;
+}
+// Below the retail 2s blocked timer (AIFollowPathState), which repaths WITHOUT treating units as
+// obstacles and clears the counter — that one must not win the race.
+static const Int WAIT_CHAIN_FRAMES = (3 * LOGICFRAMES_PER_SECOND) / 2;
+
 //-------------------------------------------------------------------------------------------------
 /* Returns TRUE if the physics collide should apply the force.  Normally not.
 Also determines whether objects are blocked, and if so, if they are stuck.  jba.*/
@@ -1483,6 +1539,17 @@ Bool AIUpdateInterface::processCollision(PhysicsBehavior *physics, Object *other
 
 	if (m_canPathThroughUnits)
 		return FALSE;
+#ifdef SAGE_TEST_HOOKS
+	// GENERALS42_GHOST=1 (measurement only): units do not collide with each other. This is the
+	// empirical BEST CASE for a scene - same army, same terrain, same pathfinding, with mutual
+	// interference removed. A lone tank at top speed is not a reachable baseline for 160 units
+	// converging on one point; this is, and the gap between it and a real run is exactly what a
+	// movement design has to recover.
+	{
+		static const Bool s_ghost = (getenv("GENERALS42_GHOST") != nullptr && atoi(getenv("GENERALS42_GHOST")) != 0);
+		if (s_ghost) return FALSE;
+	}
+#endif
 
 	AIUpdateInterface* aiOther = other->getAI();
 	if (aiOther == nullptr)
@@ -1556,6 +1623,7 @@ Bool AIUpdateInterface::processCollision(PhysicsBehavior *physics, Object *other
 					// Intense logging jba
 					// DEBUG_LOG(("Blocked&Stuck !otherMoving"));
 					m_isBlockedAndStuck = TRUE;
+					blockLog(getObject(), other, "stuck(otherStill)", otherMoving, m_blockedFrames);
 					return FALSE;
 				}
 
@@ -1568,6 +1636,7 @@ Bool AIUpdateInterface::processCollision(PhysicsBehavior *physics, Object *other
 						if (!hasHigherPathPriority(aiOther))
 						{
 							// get out of his way.
+							blockLog(getObject(), other, "deadlock(giveWay)", otherMoving, m_blockedFrames);
 							aiMoveAwayFromUnit(aiOther->getObject(), CMD_FROM_AI);
 							//m_isBlockedAndStuck = TRUE;
 							// Intense logging jba.
@@ -1578,12 +1647,22 @@ Bool AIUpdateInterface::processCollision(PhysicsBehavior *physics, Object *other
 				else
 				{
 					// Just wait.
+					blockLog(getObject(), other, "wait(otherNotBlockedByMe)", otherMoving, m_blockedFrames);
+					// wait-chain breaking: waited long enough at rest behind a blocker that is itself
+					// waiting -> repath around the chain (see chainBreakOn).
+					if (chainBreakOn() && m_blockedFrames > WAIT_CHAIN_FRAMES
+							&& ((TheGameLogic->getFrame() + (UnsignedInt)getObject()->getID()) % 5) == 0)
+					{
+						m_isBlockedAndStuck = TRUE;
+						blockLog(getObject(), other, "chainBreak(stuck)", otherMoving, m_blockedFrames);
+					}
 				}
 			}
 			else
 			{
 				// We are rotating, so don't accumulate blocked frames.
 				m_blockedFrames = 1;
+				blockLog(getObject(), other, "rotating", otherMoving, m_blockedFrames);
 			}
 		}
 	}
@@ -1661,6 +1740,7 @@ Bool AIUpdateInterface::canComputeQuickPath()
  */
 Bool AIUpdateInterface::computeQuickPath( const Coord3D *destination )
 {
+	pathLog(getObject(), "computeQuickPath", m_blockedFrames, m_isBlockedAndStuck);
 	// for now, quick path objects don't pathfind, generally airborne units
 	// build a trivial one-node path containing destination
 
@@ -1714,6 +1794,7 @@ Bool AIUpdateInterface::computeQuickPath( const Coord3D *destination )
  */
 Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Coord3D *destination )
 {
+	pathLog(getObject(), "computePath", m_blockedFrames, m_isBlockedAndStuck);
 
 	if (!m_isBlockedAndStuck)	{
 		destroyPath();
@@ -1774,13 +1855,31 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 				destination);
 		}
 	}
+	Bool usedClosest = FALSE;
 	if (theNewPath==nullptr && m_path==nullptr) {
 		Real pathCostFactor = 0.0f;
 		theNewPath = pathServices->findClosestPath( getObject(), m_locomotorSet, getObject()->getPosition(),
 			destination, m_isBlockedAndStuck, pathCostFactor, FALSE );
 		m_retryPath = true;
+		usedClosest = TRUE;
 	}
 	TheAI->pathfinder()->setIgnoreObstacleID( INVALID_ID );
+#ifdef SAGE_TEST_HOOKS
+	{
+		char tag[160];
+		Real endDist = -1.0f;
+		if (theNewPath && theNewPath->getLastNode())
+			endDist = (Real)sqrt(sqr(theNewPath->getLastNode()->getPosition()->x - destination->x) + sqr(theNewPath->getLastNode()->getPosition()->y - destination->y));
+		Real startDist = (Real)sqrt(sqr(originalDestination.x - getObject()->getPosition()->x) + sqr(originalDestination.y - getObject()->getPosition()->y));
+		const PathfindCell* gc = TheAI->pathfinder()->getCell(destinationLayer, &originalDestination);
+		Coord2D lo, ln; Real loff = 0.0f;
+		const Bool lb = getLaneBias(lo, ln, loff);
+		snprintf(tag, sizeof(tag), "computePath:result path=%d closest=%d endDist=%.0f startDist=%.0f goal=(%.0f,%.0f) goalCell=%d posUnit=%d goalUnit=%d lane=%d off=%.0f",
+			theNewPath ? 1 : 0, (Int)usedClosest, endDist, startDist, originalDestination.x, originalDestination.y,
+			gc ? (Int)gc->getType() : -1, gc ? (Int)gc->getPosUnit() : -1, gc ? (Int)gc->getGoalUnit() : -1, (Int)lb, loff);
+		pathLog(getObject(), tag, m_blockedFrames, m_isBlockedAndStuck);
+	}
+#endif
 	if (theNewPath) {
 		// destroy previous path
 		destroyPath();
@@ -2180,6 +2279,7 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 
 	chooseGoodLocomotorFromCurrentSet();
 
+	pathLog(getObject(), m_isBlocked ? "doLocomotor(blockedIn)" : "doLocomotor(clearIn)", m_blockedFrames, m_isBlockedAndStuck);
 	if (m_isBlocked)
 	{
 		++m_blockedFrames;
@@ -2293,6 +2393,25 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 							}
 						}
 
+#ifdef SAGE_TEST_HOOKS
+						// GENERALS42_SPEEDLOG=<player>:<interval>: which cap bound this frame's speed.
+						// Three independent throttles live in different files (collision here, turning
+						// and braking in Locomotor); the time budget could not tell them apart.
+						{
+							static const char* s_sl = getenv("GENERALS42_SPEEDLOG");
+							if (s_sl) {
+								static const Int s_pl = atoi(s_sl);
+								static const Int s_iv = strchr(s_sl,':') ? atoi(strchr(s_sl,':')+1) : 30;
+								const Player* pp = getObject()->getControllingPlayer();
+								if (s_iv > 0 && pp && pp->getPlayerIndex() == s_pl
+										&& (TheGameLogic->getFrame() % s_iv) == 0)
+									fprintf(stderr, "[SPD] f%d id=%d want=%.2f afterColl=%.2f blocked=%d bump=%.2f cap=%.2f\n",
+										TheGameLogic->getFrame(), (Int)getObject()->getID(),
+										m_desiredSpeed == FAST_AS_POSSIBLE ? -1.0f : m_desiredSpeed,
+										speed, (Int)blocked, m_bumpSpeedLimit, m_curMaxBlockedSpeed);
+							}
+						}
+#endif
 						m_curLocomotor->locoUpdate_moveTowardsPosition(getObject(), goalPos,
 							onPathDistToGoal+getPathExtraDistance(), speed, &blocked);
 
@@ -2345,7 +2464,13 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 
 		if (!blocked && m_blockedFrames>1)
 		{
-			m_blockedFrames = 1;
+			// retail: the locomotor no longer reports blocked (it is not turning) -> restart the
+			// count. Wait-chain breaking keeps counting while the unit is physically at rest, so a
+			// unit parked straight behind a stopped column can reach the repath thresholds.
+			const PhysicsBehavior* ph = getObject()->getPhysics();
+			const Bool atRest = (ph != nullptr) && (ph->getVelocityMagnitude() < 0.5f);
+			if (!(chainBreakOn() && atRest))
+				m_blockedFrames = 1;
 		}
 
 		// After our movement for the frame, update our AirborneTarget flag.
@@ -2677,6 +2802,7 @@ Bool AIUpdateInterface::isAllowedToRespondToAiCommands(const AICommandParms* par
 //-------------------------------------------------------------------------------------------------
 void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 {
+	m_laneBiasOn = FALSE;   // a new command ends the lane preference (the group mover re-sets it after its own command)
 	// TheSuperHackers @info The AiCommandParms for m_obj, m_otherObj and m_team should be null tested before use.
 	// These variables could relate to a deleted object when a pending command is reconstituted.
 
@@ -3242,6 +3368,8 @@ void AIUpdateInterface::privateTightenToPosition( const Coord3D *pos, CommandSou
  */
 Bool AIUpdateInterface::isMovingAwayFrom(Object *obj)	 const
 {
+	if (isUpdateFrozenByDisable())
+		return FALSE; // a frozen state machine cannot execute the move-aside
 	ObjectID id = obj->getID();
 	if (m_stateMachine->getTemporaryState() == AI_MOVE_OUT_OF_THE_WAY) {
 		if (m_moveOutOfWay1 == id) return TRUE;
@@ -3253,8 +3381,29 @@ Bool AIUpdateInterface::isMovingAwayFrom(Object *obj)	 const
 /**
  * Is this moving out of the way of another unit.
  */
+//----------------------------------------------------------------------------------------
+/**
+ * The engine only runs this module's update while every set disable reason is in its
+ * tolerated mask. While that is not the case the state machine and locomotor are frozen:
+ * the unit cannot move, cannot clear its stale movement state, and cannot honor a
+ * move-aside request. Blockers use this to treat such a unit as standing still.
+ */
+Bool AIUpdateInterface::isUpdateFrozenByDisable() const
+{
+	DisabledMaskType dis = getObject()->getDisabledFlags();
+	if (!dis.any())
+		return FALSE;
+	return !getDisabledTypesToProcess().testForAll(dis);
+}
+
 Bool AIUpdateInterface::isMoving() const
 {
+	// A unit whose update is frozen by a disable (EMP, subdual, ...) keeps its stale
+	// locomotor goal because nothing runs to clear it. It is not moving, and claiming
+	// otherwise made blocked units behind it wait forever instead of pathing around.
+	if (isUpdateFrozenByDisable()) {
+		return FALSE;
+	}
 	if (isIdle()) {
 		return false;
 	}
@@ -3278,6 +3427,11 @@ void AIUpdateInterface::privateMoveAwayFromUnit( Object *unit, CommandSourceType
 	{
 		return;
 	}
+
+	// neither do the disabled: accepting the request would promise a move the frozen
+	// state machine can never execute, and the requester would wait on that promise
+	if (isUpdateFrozenByDisable())
+		return;
 
 	// Retro42 arrival: a SETTLED unit has arrived at its slot and is immovable to its group — it
 	// refuses ALL give-way / move-away requests (moveAllies AND the collision give-way), so it does
@@ -5353,7 +5507,7 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 	// Interoperability with retail was already gone: our default-ON behaviour changes (harvester and
 	// dozer flee, auto-crush, crush-dodge, arrival, guard settle-facing, idle-scan backoff) desync a
 	// retail client within seconds regardless. See the retail-compatible-macros review note.
-	const XferVersion currentVersion = 6;
+	const XferVersion currentVersion = 7;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
 
@@ -5588,7 +5742,18 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 		xfer->xferInt(&repulsorCountdown);
 	}
 
-
+	// v7: lane preference of a unit inside a big group move
+	if (version >= 7)
+	{
+		xfer->xferBool(&m_laneBiasOn);
+		xfer->xferReal(&m_laneOrigin.x);
+		xfer->xferReal(&m_laneOrigin.y);
+		xfer->xferReal(&m_laneNormal.x);
+		xfer->xferReal(&m_laneNormal.y);
+		xfer->xferReal(&m_laneOffset);
+	}
+	else if (xfer->getXferMode() == XFER_LOAD)
+		m_laneBiasOn = FALSE;
 }
 
 // ------------------------------------------------------------------------------------------------

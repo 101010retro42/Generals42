@@ -25,7 +25,8 @@
 // AIGroup.cpp
 // Encapsulation of a simple group of AI agents
 // Author: Michael S. Booth, January 2002
-#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "PreRTS.h"
+#include <memory>	// This must go first in EVERY cpp file in the GameEngine
 
 
 #include "Common/ActionManager.h"
@@ -72,6 +73,8 @@ AIGroup::AIGroup()
 {
 //	DEBUG_LOG(("***AIGROUP %x is being constructed.", this));
 	m_groundPath = nullptr;
+	m_anchorsOnly = false;
+	m_arrivalTotalHint = 0;
 	m_speed = 0.0f;
 	m_dirty = false;
 	m_id = TheAI->getNextGroupID();
@@ -552,6 +555,12 @@ void AIGroup::computeIndividualDestination( Coord3D *dest, const Coord3D *groupD
 
 static const Int PATH_DIAMETER_IN_CELLS = 6;
 
+/// Orders by the number alone. (Compared as a pair, equal numbers would go by the address of the object, which is not the same on two machines.)
+static Bool firstIsLess( const std::pair<Real, Object *> &a, const std::pair<Real, Object *> &b )
+{
+	return a.first < b.first;
+}
+
 // GENERALS42_GROUPDIA (clearance-centered corridor): the clearance diameter, in
 // pathfind cells, for the shared GROUP corridor traced by findGroundPath. findGroundPath
 // charges a soft cost (+0.6*(diameter-clearance) per cell) for stretches narrower than
@@ -600,6 +609,148 @@ static Bool getGroupArrival()
 	static const Bool s_on = !getenv("GENERALS42_ARRIVE") || atoi(getenv("GENERALS42_ARRIVE")) != 0;
 	return s_on;
 }
+
+
+// GENERALS42_GROUPLOG=1 (test hook, print-only): report every corridor group move — the group
+// path the pathfinder returned (raw/optimized node counts, length), the bail in the column
+// movers, and the fan geometry (lanes, band half-width, the group's own lateral half-spread).
+#ifdef SAGE_TEST_HOOKS
+static Bool groupLogOn()
+{
+	static const Bool s_on = (getenv("GENERALS42_GROUPLOG") != nullptr);
+	return s_on;
+}
+static void groupLogPath(const char* tag, Path* path, Int members, const Coord3D* center, const Coord3D* pos)
+{
+	if (!groupLogOn()) return;
+	Int raw = 0, opt = 0;
+	if (path) {
+		for (PathNode* n = path->getFirstNode(); n; n = n->getNext()) raw++;
+		for (PathNode* n = path->getFirstNode(); n; n = n->getNextOptimized()) opt++;
+	}
+	Real dist = (Real)sqrt(sqr(pos->x - center->x) + sqr(pos->y - center->y));
+	fprintf(stderr, "[GROUPLOG] f%d %s members=%d from=(%.0f,%.0f) to=(%.0f,%.0f) dist=%.0f path=%d rawNodes=%d optNodes=%d\n",
+		TheGameLogic->getFrame(), tag, members, center->x, center->y, pos->x, pos->y, dist, path ? 1 : 0, raw, opt);
+}
+#else
+static inline Bool groupLogOn() { return false; }
+static inline void groupLogPath(const char*, Path*, Int, const Coord3D*, const Coord3D*) {}
+#endif
+
+
+// Corridor clusters (default ON; GENERALS42_NOCLUSTER=1 = one corridor from the whole group's
+// centroid, the old behaviour). A group move computes ONE ground path from the group centroid and
+// hands every vehicle the corridor from its first node, so a selection made of clumps far apart
+// (an army gathered from three corners of the map) sends the far clumps to the corridor start
+// first, the wrong way, and then back through the jam. Members are grouped by position (greedy nearest centre, join distance
+// CLUSTER_JOIN_WU; clumps smaller than CLUSTER_MIN_UNITS merge into the nearest clump) and each
+// cluster gets its own corridor from its own centre.
+// Corridor size cap (GENERALS42_CORRIDORMAX=<n>, default 64): above this many units in the
+// order (all clusters together), each vehicle keeps its far-fill anchor and arrival zone (the blob still fills in
+// arrival order with the wide "good enough" zone) but gets no corridor waypoints — it paths to
+// its anchor on its own instead of following its lane through every corridor node. Following a
+// lane is faster up to about that size; above it the lanes stall at narrow places, and neither a
+// wider band nor two corridors for one order changes that.
+static Bool groupClusterOn()
+{
+	static const Bool s_on = (getenv("GENERALS42_NOCLUSTER") == nullptr);
+	return s_on;
+}
+static Int groupCorridorMaxUnits()
+{
+	static const Int s_max = getenv("GENERALS42_CORRIDORMAX") ? atoi(getenv("GENERALS42_CORRIDORMAX")) : 64;
+	return s_max;
+}
+static const Real CLUSTER_JOIN_WU = 400.0f;
+static const Int  CLUSTER_MIN_UNITS = 4;
+
+// Deterministic: walks m_memberList in order, positions only.
+static void buildMoveClusters(const std::list<Object *>& members, std::vector<std::vector<Object *> >& clusters)
+{
+	clusters.clear();
+	std::vector<Coord2D> centres;
+	std::vector<Coord2D> sums;
+	for (std::list<Object *>::const_iterator i = members.begin(); i != members.end(); ++i)
+	{
+		Object* obj = *i;
+		const Coord3D* pos = obj->getPosition();
+		Int best = -1;
+		Real bestD = CLUSTER_JOIN_WU * CLUSTER_JOIN_WU;
+		for (size_t c = 0; c < centres.size(); ++c)
+		{
+			Real dx = pos->x - centres[c].x, dy = pos->y - centres[c].y;
+			Real d = dx * dx + dy * dy;
+			if (d < bestD) { bestD = d; best = (Int)c; }
+		}
+		if (best < 0)
+		{
+			clusters.push_back(std::vector<Object *>());
+			Coord2D c0 = { pos->x, pos->y };
+			centres.push_back(c0);
+			sums.push_back(c0);
+			best = (Int)clusters.size() - 1;
+		}
+		else
+		{
+			sums[best].x += pos->x;
+			sums[best].y += pos->y;
+			centres[best].x = sums[best].x / (Real)(clusters[best].size() + 1);
+			centres[best].y = sums[best].y / (Real)(clusters[best].size() + 1);
+		}
+		clusters[best].push_back(obj);
+	}
+	// fold small clumps into the nearest large one
+	for (size_t c = 0; c < clusters.size(); )
+	{
+		if ((Int)clusters[c].size() >= CLUSTER_MIN_UNITS || clusters.size() == 1) { ++c; continue; }
+		Int best = -1; Real bestD = 0;
+		for (size_t o = 0; o < clusters.size(); ++o)
+		{
+			if (o == c || (Int)clusters[o].size() < CLUSTER_MIN_UNITS) continue;
+			Real dx = centres[o].x - centres[c].x, dy = centres[o].y - centres[c].y;
+			Real d = dx * dx + dy * dy;
+			if (best < 0 || d < bestD) { bestD = d; best = (Int)o; }
+		}
+		if (best < 0) { ++c; continue; }   // nothing large enough to join: keep it
+		clusters[best].insert(clusters[best].end(), clusters[c].begin(), clusters[c].end());
+		clusters.erase(clusters.begin() + c);
+		centres.erase(centres.begin() + c);
+		sums.erase(sums.begin() + c);
+	}
+}
+
+
+// Move waves (DEFAULT ON; GENERALS42_WAVES=0 turns them off, giving the whole order at once with
+// far-fill anchors and no lane following). A player group move above the corridor cap is sorted
+// nearest-to-goal and cut into waves of GENERALS42_WAVESIZE (40) units, released
+// GENERALS42_WAVEGAP (60) frames apart; the first wave moves now as an ordinary lane group, the
+// rest are queued on TheAI. A later order for any of the waiting units drops them from their wave.
+// Their cost: a queued wave stands idle at first, and the order is cut by POSITION, so an army
+// whose unit types stand apart gets waves sorted by type, and the fast half queues behind the
+// slow half.
+static Bool groupWavesOn()
+{
+	// default ON with lane-drop (AIStates.cpp): waves of lane groups, a jammed follower goes free
+	static const Bool s_on = !(getenv("GENERALS42_WAVES") != nullptr && atoi(getenv("GENERALS42_WAVES")) == 0);
+	return s_on;
+}
+static Int groupWaveSize()
+{
+	static const Int s_n = getenv("GENERALS42_WAVESIZE") ? atoi(getenv("GENERALS42_WAVESIZE")) : 40;
+	return s_n > 1 ? s_n : 40;
+}
+static Int groupWaveGap()
+{
+	static const Int s_f = getenv("GENERALS42_WAVEGAP") ? atoi(getenv("GENERALS42_WAVEGAP")) : 60;
+	return s_f > 0 ? s_f : 150;
+}
+// Narrow the member list for the rest of a call and put it back on every exit path.
+struct MemberListScope
+{
+	AIGroup* g; std::list<Object *> saved; UnsignedInt savedSize;
+	MemberListScope(AIGroup* group) : g(group), saved(group->m_memberList), savedSize(group->m_memberListSize) {}
+	~MemberListScope() { g->m_memberList = saved; g->m_memberListSize = savedSize; g->m_dirty = true; }
+};
 
 static Int getFanWideLanes(Int numUnits)
 {
@@ -732,6 +883,7 @@ Bool AIGroup::friend_computeGroundPath( const Coord3D *pos, CommandSourceType cm
 	if (!closeEnough) return false;
 
 	m_groundPath = TheAI->pathfinder()->findGroundPath(&center, pos, getGroupPathDiameter(), false);
+	groupLogPath("computeGroundPath", m_groundPath, (Int)m_memberList.size(), &center, pos);
 	return m_groundPath!=nullptr;
 
 }
@@ -810,6 +962,7 @@ Bool AIGroup::friend_moveInfantryToPos( const Coord3D *pos, CommandSourceType cm
 		}
 	}
 	if (startNode==nullptr || endNode==nullptr) {
+		groupLogPath(startNode == nullptr ? "infantryBail(noStartNode)" : "infantryBail(noEndNode)", m_groundPath, (Int)m_memberList.size(), &center, pos);
 		deleteInstance(m_groundPath);
 		m_groundPath = nullptr;
 		return false;
@@ -1284,6 +1437,7 @@ Bool AIGroup::friend_moveVehicleToPos( const Coord3D *pos, CommandSourceType cmd
 		endNode = nullptr;
 	}
 	if (startNode==nullptr || endNode==nullptr) {
+		groupLogPath(startNode == nullptr ? "vehicleBail(noStartNode)" : "vehicleBail(noEndNode)", m_groundPath, (Int)m_memberList.size(), &center, pos);
 		deleteInstance(m_groundPath);
 		m_groundPath = nullptr;
 		return false;
@@ -1535,6 +1689,23 @@ Bool AIGroup::friend_moveVehicleToPos( const Coord3D *pos, CommandSourceType cmd
 			       + (u->getPosition()->y - center.y)*startVectorNormal.y;
 			if ((Real)fabs(l) > fanPackHalf) fanPackHalf = (Real)fabs(l);
 		}
+		// GENERALS42_BANDMUL=<fraction of the pack's own half-width> (0 = off): the band is a FIXED
+		// (lanes-1)*10 wu, with lanes = clamp(round(N/5), 2, 12): 30 wu at N=20, 70 at N=40, 110 at
+		// N>=58. In practice it is nearly always 70, because the wave split caps a group at 40. An
+		// army arrives 300-480 wu wide and is funnelled into that, so it queues; measured on five
+		// maps, 40-95% of every order then drops its lane nodes and paths alone. This widens the
+		// band to a fraction of the pack's own width instead, capped by GENERALS42_BANDCAP (default
+		// 250 wu half). The per-node clearance clamp still applies.
+		{
+			static const Real s_bandMul = getenv("GENERALS42_BANDMUL") ? (Real)atof(getenv("GENERALS42_BANDMUL")) : 0.0f;
+			static const Real s_bandCap = getenv("GENERALS42_BANDCAP") ? (Real)atof(getenv("GENERALS42_BANDCAP")) : 250.0f;
+			if (s_bandMul > 0.0f) {
+				Real w = s_bandMul * fanPackHalf;
+				if (w > s_bandCap) w = s_bandCap;
+				if (w > fanHalfWidth) fanHalfWidth = w;
+			}
+		}
+
 		for (Object *u = iter->first(); u; u = iter->next()) {
 			Real l = (u->getPosition()->x - center.x)*startVectorNormal.x
 			       + (u->getPosition()->y - center.y)*startVectorNormal.y;
@@ -1552,14 +1723,22 @@ Bool AIGroup::friend_moveVehicleToPos( const Coord3D *pos, CommandSourceType cmd
 			// Push the far anchor forward by ~one blob RADIUS (slotSpacing*sqrt(N/pi)), so the blob —
 			// which grows BACKWARD from the far anchor — ends up CENTRED on the click rather than
 			// settling short of it. Self-centres for any group size / lane count.
-			arrivalDepth  = slotSpacing * (Real)sqrt((Real)unitsToPath / 3.14159f) * depthMul;
+			// a wave of a bigger order parks for the WHOLE order: same far edge and zone for every
+			// wave, so later waves settle by the zone rules against the earlier blob instead of
+			// retrying and shuffling (measured +50% post-arrival travel with per-wave zones)
+			const Int zoneUnits = (m_arrivalTotalHint > unitsToPath) ? m_arrivalTotalHint : unitsToPath;
+			arrivalDepth  = slotSpacing * (Real)sqrt((Real)zoneUnits / 3.14159f) * depthMul;
 			arrivalRadius = ((Real)sqrt(fanHalfWidth*fanHalfWidth + arrivalDepth*arrivalDepth) + 1.5f*slotSpacing) * zoneMul;
 		}
 	}
+	if (groupLogOn())
+		fprintf(stderr, "[GROUPLOG] f%d vehicleFan units=%d lanes=%d halfWidth=%.0f packHalf=%.0f arrivalDepth=%.0f arrivalRadius=%.0f\n",
+			TheGameLogic->getFrame(), unitsToPath, fanLanes, fanHalfWidth, fanPackHalf, arrivalDepth, arrivalRadius);
 
 	curIndex = 0;
 	Int columnFactor[5] = {0,0,0,0,0};
 	PathfindLayerEnum layer = TheTerrainLogic->getLayerForDestination(pos);
+	std::vector<Int> anchorRows(fanLanes > 0 ? fanLanes : 1, 0);   // no-lane big order: units already placed per lane
 	for (theUnit = iter2->first(); theUnit; theUnit = iter2->next())
 	{
 		AIUpdateInterface *ai = theUnit->getAIUpdateInterface();
@@ -1583,7 +1762,12 @@ Bool AIGroup::friend_moveVehicleToPos( const Coord3D *pos, CommandSourceType cmd
 		}
 
 		std::vector<Coord3D> path;
-		PathNode *node = startNode;
+		// big order: no corridor waypoints, the unit paths to its far-fill anchor by itself (with
+		// the lane preference, see setLaneBias). Keeping only the first fan node was tried to
+		// spread the departure (it does: 160 tanks over 187wu instead of 108 within 30wu) but the
+		// second leg is then a straight quick path with no lane preference and the crowd re-merges
+		// into one line further on, slower overall — so no node at all.
+		PathNode *node = m_anchorsOnly ? nullptr : startNode;
 		PathNode *previousNode = m_groundPath->getFirstNode();
 		Coord3D prevPos = *theUnit->getPosition();
 		while (node) {
@@ -1630,6 +1814,18 @@ Bool AIGroup::friend_moveVehicleToPos( const Coord3D *pos, CommandSourceType cmd
 				Int cd = TheAI->pathfinder()->clearCellForDiameter(false, nc.x, nc.y, layer, fanMaxDia);
 				Real m = (cd * PATHFIND_CELL_SIZE_F) * 0.5f - PATHFIND_CELL_SIZE_F;
 				if (m < 0.0f) m = 0.0f;
+#ifdef SAGE_TEST_HOOKS
+				// GENERALS42_GROUPLOG: what the per-node clamp does to the band. The probe is a SQUARE
+				// centred on a path node, and optimised path nodes sit ON obstacle corners, so it reads
+				// small exactly at turns - which is where the column is seen to converge to a point.
+				{
+					static const Bool s_clampLog = (getenv("GENERALS42_GROUPLOG") != nullptr);
+					if (s_clampLog && curIndex == 0)
+						fprintf(stderr, "[CLAMP] node=(%.0f,%.0f) probeDia=%d clearCells=%d clampHalf=%.0f bandHalf=%.0f -> %s\n",
+							node->getPosition()->x, node->getPosition()->y, fanMaxDia, cd, m, fanHalfWidth,
+							(m < fanHalfWidth ? "SQUEEZED" : "ok"));
+				}
+#endif
 				if (lat >  m) lat =  m;
 				if (lat < -m) lat = -m;
 				dest.x += lat * cornerVectorNormal.x;
@@ -1691,6 +1887,26 @@ Bool AIGroup::friend_moveVehicleToPos( const Coord3D *pos, CommandSourceType cmd
 			if (getGroupArrival()) {
 				dest.x += arrivalDepth * endVector.x;
 				dest.y += arrivalDepth * endVector.y;
+				// No-lane big order: every vehicle paths to its anchor by itself, so the anchor
+				// must be a goal cell of its own. Shared far-edge anchors overflow the destination
+				// adjustment (400 cells for 160 goals), later paths to a cell another unit reserved
+				// fail, and the closest-path fallback stops the tank wherever its 2000-cell search
+				// ended — measured: 32 of 160 tanks idle mid-map on a corner-to-corner order. Stack
+				// the anchors back from the far edge, one row per unit already assigned to the lane;
+				// where the tank actually parks is still decided by the arrival-zone rules.
+				if (m_anchorsOnly) {
+					Int lanes = fanLanes;
+					if (lanes > unitsToPath) lanes = unitsToPath;
+					if (lanes < 2) lanes = 2;
+					Int laneIdx = REAL_TO_INT_FLOOR(((fanLateralWU / fanPackHalf) + 1.0f) * 0.5f * (Real)lanes);
+					if (laneIdx < 0) laneIdx = 0;
+					if (laneIdx >= lanes) laneIdx = lanes - 1;
+					const Real slotSpacing = 24.0f;
+					Real back = (Real)anchorRows[laneIdx] * slotSpacing;
+					anchorRows[laneIdx]++;
+					dest.x -= back * endVector.x;
+					dest.y -= back * endVector.y;
+				}
 			}
 		} else {
 			if (threeColumnDelta<-3) threeColumnDelta=-3;
@@ -1729,10 +1945,25 @@ Bool AIGroup::friend_moveVehicleToPos( const Coord3D *pos, CommandSourceType cmd
 			}
 		}
 		clampToMap(&dest, controllingPlayerType);
-		TheAI->pathfinder()->adjustDestination(theUnit, ai->getLocomotorSet(), &dest, nullptr);
+		// arrival blob: the default 400-cell search (200x200wu) cannot hold a big group's goals
+		// (160 goals gave 115 distinct cells, the rest failed their paths); search a blob-sized area
+		Int adjustCells = (fanLanes > 0 && getGroupArrival()) ? unitsToPath * 16 : 0;
+		if (adjustCells > 0 && adjustCells < 400) adjustCells = 400;
+		TheAI->pathfinder()->adjustDestination(theUnit, ai->getLocomotorSet(), &dest, nullptr, adjustCells);
 		TheAI->pathfinder()->updateGoal(theUnit, &dest, LAYER_GROUND);
 		path.push_back(dest);
 		ai->aiFollowPath( &path, nullptr, cmdSource );
+		// no-lane big order: the unit paths by itself, so give it a lane PREFERENCE instead —
+		// its own lateral offset (kept in order, spread over twice the band) along the straight
+		// line from the cluster centre to the click; the pathfinder charges a little for leaving it.
+		if (fanLanes > 0 && getGroupArrival()) {   // lane followers too: it steers them if they drop their lanes
+			Coord2D origin = { center.x, center.y };
+			Coord2D dir = { pos->x - center.x, pos->y - center.y };
+			dir.normalize();
+			Coord2D normal = { -dir.y, dir.x };
+			Real off = (fanLateralWU / fanPackHalf) * (2.0f * fanHalfWidth);
+			ai->setLaneBias(origin, normal, off);
+		}
 	}
 	return true;
 }
@@ -1780,8 +2011,6 @@ void AIGroup::groupMoveToPosition( const Coord3D *p_posIn, Bool addWaypoint, Com
   Coord3D position = *p_posIn;
   Coord3D *pos = &position;
 
-	Bool didInfantry = false;
-	Bool didVehicles = false;
 	// compute current centroid of the team
 	Coord3D center;
 	Coord2D min;
@@ -1803,11 +2032,107 @@ void AIGroup::groupMoveToPosition( const Coord3D *p_posIn, Bool addWaypoint, Com
 			if ((*si)->getAIUpdateInterface()) (*si)->getAIUpdateInterface()->setGroupArrivalMember(false);
 	}
 
+	// a new order for these units cancels any wave still waiting for them
+	TheAI->cancelMoveWavesFor(m_memberList);
 
+	// Move waves: above the corridor cap, only the nearest wave moves now; the rest queue up.
+	MemberListScope* waveScope = nullptr;
+	std::list<Object *> waveMembers;
+	if (!addWaypoint && !isFormation && !groupNoCorridor() && groupWavesOn() && cmdSource == CMD_FROM_PLAYER
+			&& (Int)m_memberList.size() > groupCorridorMaxUnits())
+	{
+		std::vector<std::pair<Real, Object *> > byDist;
+		std::vector<Object *> others;   // aircraft, immobile, no AI: go with the first wave
+		for (std::list<Object *>::iterator si = m_memberList.begin(); si != m_memberList.end(); ++si)
+		{
+			Object* o = *si;
+			AIUpdateInterface* oai = o->getAIUpdateInterface();
+			if (oai == nullptr || o->isKindOf(KINDOF_AIRCRAFT) || o->isKindOf(KINDOF_IMMOBILE) || !oai->isDoingGroundMovement())
+			{
+				others.push_back(o);
+				continue;
+			}
+			Real dx = o->getPosition()->x - pos->x, dy = o->getPosition()->y - pos->y;
+			byDist.push_back(std::make_pair(dx*dx + dy*dy, o));
+		}
+		std::stable_sort( byDist.begin(), byDist.end(), firstIsLess );   // by distance, then list order
+		const Int waveSize = groupWaveSize();
+		for (size_t i = 0; i < byDist.size(); ++i)
+		{
+			Int wave = (Int)(i / waveSize);
+			if (wave == 0)
+				waveMembers.push_back(byDist[i].second);
+		}
+		for (size_t i = 0; i < others.size(); ++i)
+			waveMembers.push_back(others[i]);
+		// A waiting wave stops where it is (GENERALS42_WAVEHOLD=0 keeps the old behaviour: it carried
+		// on with whatever it was doing until its wave fired, so a re-ordered army answered group by
+		// group and felt out of control).
+		static const Bool s_waveHold = !(getenv("GENERALS42_WAVEHOLD") != nullptr && atoi(getenv("GENERALS42_WAVEHOLD")) == 0);
+		for (size_t start = waveSize; start < byDist.size(); start += waveSize)
+		{
+			std::vector<ObjectID> ids;
+			for (size_t i = start; i < byDist.size() && i < start + waveSize; ++i)
+			{
+				ids.push_back(byDist[i].second->getID());
+				AIUpdateInterface* wai = byDist[i].second->getAIUpdateInterface();
+				if (s_waveHold && wai && !wai->isIdle())
+					wai->aiIdle( cmdSource );
+			}
+			Coord3D g = *pos;
+			TheAI->queueMoveWave(TheGameLogic->getFrame() + (UnsignedInt)(groupWaveGap() * (Int)(start / waveSize)), ids, g, (Int)cmdSource, (Int)byDist.size());
+		}
+		if (waveMembers.size() < m_memberList.size())
+		{
+			m_arrivalTotalHint = (Int)byDist.size();   // the first wave parks for the whole order too
+			waveScope = new MemberListScope(this);
+			m_memberList = waveMembers;
+			m_memberListSize = (UnsignedInt)waveMembers.size();
+			m_dirty = true;
+			isFormation = getMinMaxAndCenter( &min, &max, &center );
+			if (addWaypoint)
+				isFormation = false;
+		}
+	}
+	std::unique_ptr<MemberListScope> waveScopeOwner(waveScope);
+
+
+	// units the corridor movers dispatched; the per-unit loop below skips them
+	std::set<Object *> corridorHandled;
 	if (!addWaypoint && !isFormation && !groupNoCorridor()) {
-		friend_computeGroundPath(pos, cmdSource);
-		didInfantry = friend_moveInfantryToPos(pos, cmdSource);
-		didVehicles = friend_moveVehicleToPos(pos, cmdSource);
+		std::vector<std::vector<Object *> > clusters;
+		if (groupClusterOn())
+			buildMoveClusters(m_memberList, clusters);
+		else
+			clusters.push_back(std::vector<Object *>(m_memberList.begin(), m_memberList.end()));
+		// the corridor functions read m_memberList: run them on each cluster in turn by narrowing
+		// the list (membership itself is untouched — removing members would delete an emptied
+		// group under RETAIL_COMPATIBLE_AIGROUP), then restore it.
+		const std::list<Object *> fullList = m_memberList;
+		const UnsignedInt fullSize = m_memberListSize;
+		// the cap counts the whole order: clusters of one big order share the same passes, and
+		// two lane-following bands crossing at a pass jam like one oversized band
+		m_anchorsOnly = ((Int)m_memberList.size() > groupCorridorMaxUnits());
+		for (size_t c = 0; c < clusters.size(); ++c)
+		{
+			m_memberList.assign(clusters[c].begin(), clusters[c].end());
+			m_memberListSize = (UnsignedInt)clusters[c].size();
+			m_dirty = true;
+			friend_computeGroundPath(pos, cmdSource);
+			Bool inf = friend_moveInfantryToPos(pos, cmdSource);
+			Bool veh = friend_moveVehicleToPos(pos, cmdSource);
+			for (size_t u = 0; u < clusters[c].size(); ++u)
+			{
+				Object* obj = clusters[c][u];
+				if ((inf && obj->isKindOf(KINDOF_INFANTRY)) || (veh && obj->isKindOf(KINDOF_VEHICLE)))
+					corridorHandled.insert(obj);
+			}
+		}
+		m_memberList = fullList;
+		m_memberListSize = fullSize;
+		m_anchorsOnly = false;
+		m_arrivalTotalHint = 0;
+		m_dirty = true;
 	}
 	if (m_dirty)
 		recompute();
@@ -1891,10 +2216,10 @@ void AIGroup::groupMoveToPosition( const Coord3D *p_posIn, Bool addWaypoint, Com
 		{
 			continue;
 		}
-		if ((*i)->isKindOf(KINDOF_INFANTRY) && didInfantry) {
+		if ((*i)->isKindOf(KINDOF_INFANTRY) && corridorHandled.count(*i)) {
 			continue;
 		}
-		if ((*i)->isKindOf(KINDOF_VEHICLE) && didVehicles)
+		if ((*i)->isKindOf(KINDOF_VEHICLE) && corridorHandled.count(*i))
 		{
 			if( (*i)->getAI()->isDoingGroundMovement() )
 			{

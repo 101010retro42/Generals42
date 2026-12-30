@@ -1200,6 +1200,11 @@ void Locomotor::moveTowardsPositionTreads(Object* obj, PhysicsBehavior *physics,
 
 
 	Real goalSpeed = (1.0f - angleCoeff) * desiredSpeed;
+#ifdef SAGE_TEST_HOOKS
+	// GENERALS42_SPEEDLOG: the TURN throttle. goalSpeed reaches zero at 45 degrees off heading, and
+	// no collision measurement can see it, because it is not a collision.
+	const Real dbgAfterAngle = goalSpeed;
+#endif
 
 
 //	if (speed < m_minTurnSpeed)
@@ -1274,6 +1279,21 @@ void Locomotor::moveTowardsPositionTreads(Object* obj, PhysicsBehavior *physics,
 		// apply forces to object
 		physics->applyMotiveForce( &force );
 	}
+
+#ifdef SAGE_TEST_HOOKS
+	{
+		static const char* s_sl = getenv("GENERALS42_SPEEDLOG");
+		if (s_sl) {
+			static const Int s_pl = atoi(s_sl);
+			static const Int s_iv = strchr(s_sl,':') ? atoi(strchr(s_sl,':')+1) : 30;
+			(void)s_pl;   // Player is an incomplete type here; filter by id offline instead
+			if (s_iv > 0 && (TheGameLogic->getFrame() % s_iv) == 0)
+				fprintf(stderr, "[LOCO] f%d id=%d in=%.2f afterAngle=%.2f afterBrake=%.2f angleDeg=%.0f braking=%d actual=%.2f\n",
+					(Int)TheGameLogic->getFrame(), (Int)obj->getID(), desiredSpeed, dbgAfterAngle, goalSpeed,
+					(Real)(fabs(relAngle) * 180.0f / PI), (Int)getFlag(IS_BRAKING), physics->getForwardSpeed2D());
+		}
+	}
+#endif
 }
 
 //-------------------------------------------------------------------------------------------------

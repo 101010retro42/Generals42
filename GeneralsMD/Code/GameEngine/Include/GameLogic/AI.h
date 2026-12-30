@@ -311,7 +311,24 @@ public:
 
 	UnsignedInt getNextGroupID() { return ++m_nextGroupID; }
 
+	// Move waves: a player group move above the corridor cap is cut into lane-sized waves; the
+	// first moves at once, the rest are queued here and released on a timer (AIGroup.cpp).
+	struct MoveWave
+	{
+		UnsignedInt frame;               ///< logic frame the wave is issued
+		std::vector<ObjectID> ids;
+		Coord3D goal;
+		Int cmdSource;
+		Int orderTotal;                  ///< units in the whole order: sizes the wave's arrival zone
+	};
+	void queueMoveWave( UnsignedInt frame, const std::vector<ObjectID>& ids, const Coord3D& goal, Int cmdSource, Int orderTotal );
+	void cancelMoveWavesFor( const std::list<Object *>& members );   ///< a new order for these units drops their pending wave
+	Bool hasPendingMoveWaves() const { return !m_moveWaves.empty(); }
+
 protected:
+	void issueDueMoveWaves();
+	std::vector<MoveWave> m_moveWaves;
+
 	Pathfinder *m_pathfinder;							///< the pathfinding system
 	std::list<AIGroup *> m_groupList;			///< the list of AIGroups
 	TAiData *m_aiData;
@@ -909,6 +926,8 @@ public:
  */
 class AIGroup : public MemoryPoolObject, public Snapshot
 {
+	friend struct MemberListScope;   ///< AIGroup.cpp: narrows the member list for one call
+	void friend_setArrivalTotalHint( Int n ) { m_arrivalTotalHint = n; }   ///< AI.cpp wave issuer: the whole order's unit count
 private:
 	void groupAttackObjectPrivate( Bool forced, Object *victim, Int maxShotsToFire, CommandSourceType cmdSource );					///< attack given object
 
@@ -1074,6 +1093,8 @@ private:
 
 	UnsignedInt m_id;												///< the unique ID of this group
 	Path *m_groundPath;											///< Group ground path.
+	Int m_arrivalTotalHint;										///< wave of a bigger order: size the arrival zone from this many units (transient, set by the wave issuer)
+	Bool m_anchorsOnly;											///< big order: vehicles get far-fill anchors but no corridor waypoints (set only inside groupMoveToPosition)
 
 	mutable VecObjectID	m_lastRequestedIDList;			///< this is used so we can return by reference, saving a copy
 };

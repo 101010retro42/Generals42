@@ -487,6 +487,7 @@ public:
 	Bool canComputeQuickPath(); ///< Returns true if we can quickly comput a path.  Usually missiles & the like that just move straight to the destination.
 	Bool computeQuickPath(const Coord3D *destination); ///< Computes a quick path to the destination.
 
+	Bool isUpdateFrozenByDisable() const;	///< disable reasons outside the tolerated mask freeze this module
 	Bool isMoving() const;
 	Bool isMovingAwayFrom(Object *obj) const;
 
@@ -589,6 +590,7 @@ public:
 #endif
 
 	Bool canPathThroughUnits() const { return m_canPathThroughUnits; }
+	Bool getLaneBias( Coord2D&, Coord2D&, Real& ) const { return FALSE; }   ///< base Generals has no group-move lane preference (Core pathfinder reads it)
 	void setCanPathThroughUnits( Bool canPath ) { m_canPathThroughUnits = canPath; if (canPath) m_isBlockedAndStuck=false;}
 
 	// Notify the ai that it has caused a crate to be created (usually by killing something.)

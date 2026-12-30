@@ -492,6 +492,7 @@ public:
 	Bool canComputeQuickPath(); ///< Returns true if we can quickly comput a path.  Usually missiles & the like that just move straight to the destination.
 	Bool computeQuickPath(const Coord3D *destination); ///< Computes a quick path to the destination.
 
+	Bool isUpdateFrozenByDisable() const;	///< disable reasons outside the tolerated mask freeze this module
 	Bool isMoving() const;
 	Bool isMovingAwayFrom(Object *obj) const;
 
@@ -700,7 +701,13 @@ public:
 	// Retro42 arrival: a group-move arrival member that has come to rest at its slot is SETTLED
 	// (moveAllies must not shove it — that is the destination scrum). Set at fan dispatch, cleared
 	// on any fresh individual order.
-	void setGroupArrivalMember( Bool b ) { m_groupArrival = b; }
+	void setGroupArrivalMember( Bool b ) { m_groupArrival = b; if (!b) m_laneBiasOn = FALSE; }
+	// Lane preference for a unit pathing on its own inside a big group move: the pathfinder
+	// charges a small, capped cost per cell for being off this unit's lateral lane, so a crowd
+	// spreads into a band on open ground and still converges at a pinch (AIPathfind.cpp).
+	void setLaneBias( const Coord2D& origin, const Coord2D& normal, Real offset ) { m_laneOrigin = origin; m_laneNormal = normal; m_laneOffset = offset; m_laneBiasOn = TRUE; }
+	void clearLaneBias() { m_laneBiasOn = FALSE; }
+	Bool getLaneBias( Coord2D& origin, Coord2D& normal, Real& offset ) const { if (!m_laneBiasOn) return FALSE; origin = m_laneOrigin; normal = m_laneNormal; offset = m_laneOffset; return TRUE; }
 	Bool isGroupArrivalMember() const { return m_groupArrival; }
 	Bool isSettled() const { return m_groupArrival && isIdle(); }
 	// Retro42 arrival zone: the group destination centre + a generous acceptance radius. A member
@@ -858,6 +865,10 @@ private:
 	// un-settled and settles again on its own within a few seconds -- accepted, because the
 	// alternative is versioning six fields to save state that is stale the moment anything is ordered.
 	Bool				m_groupArrival;							///< Retro42 arrival: this unit is a group-move arrival member; once idle at its slot it is SETTLED and moveAllies won't shove it.
+	Bool				m_laneBiasOn;								///< lane preference active (see setLaneBias)
+	Coord2D			m_laneOrigin;
+	Coord2D			m_laneNormal;
+	Real				m_laneOffset;
 	Coord3D			m_arrivalCenter;						///< Retro42 arrival: group destination centre (zone centre for the "stalled-in-zone => settle" test).
 	Real				m_arrivalRadius;						///< Retro42 arrival: generous acceptance radius; a stalled member inside it settles good-enough.
 	Coord2D			m_arrivalFwd;								///< Retro42 arrival: approach heading; the blob fills from the far edge back toward this.

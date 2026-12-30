@@ -114,6 +114,23 @@ static Int frameToShowObstacles;
 
 constexpr const UnsignedInt ZONE_UPDATE_FREQUENCY = 300;
 constexpr const UnsignedInt MAX_CELL_COUNT = 500;
+#ifdef SAGE_TEST_HOOKS
+// GENERALS42_PFLOG=<interval>: is the pathfinder starved? The limits are small (512 queue slots,
+// 500 cells per search, a shared 30000-cell info pool) and a refused request just waits, so delay
+// we have been attributing to steering could be queueing. Counters, dumped every <interval> frames.
+struct PfStat { UnsignedInt queued, refused, budgetHit, poolOut, moveAllies, served; };
+static PfStat s_pf = {0,0,0,0,0,0};
+static void pfDump()
+{
+	static const char* s_e = getenv("GENERALS42_PFLOG");
+	if (!s_e) return;
+	static const Int s_iv = atoi(s_e) > 0 ? atoi(s_e) : 300;
+	if ((TheGameLogic->getFrame() % s_iv) != 0) return;
+	fprintf(stderr, "[PF] f%d queued=%u refused=%u budgetHit=%u poolOut=%u moveAllies=%u served=%u\n",
+		(Int)TheGameLogic->getFrame(), s_pf.queued, s_pf.refused, s_pf.budgetHit, s_pf.poolOut,
+		s_pf.moveAllies, s_pf.served);
+}
+#endif
 constexpr const UnsignedInt MAX_ADJUSTMENT_CELL_COUNT = 400;
 constexpr const UnsignedInt MAX_SAFE_PATH_CELL_COUNT = 2000;
 
@@ -5202,12 +5219,20 @@ Bool Pathfinder::checkForMovement(const Object *obj, TCheckMovementInfo &info)
 			Object *unit = nullptr;
 			if (flags == PathfindCell::UNIT_PRESENT_MOVING || flags == PathfindCell::UNIT_GOAL_OTHER_MOVING) {
 				unit = TheGameLogic->findObjectByID(posUnit);
-				// order matters: we want to know if I consider it to be an ally, not vice versa
-				if (unit && obj->getRelationship(unit) == ALLIES) {
-					info.allyMoving = true;
-				}
-				if (info.considerTransient) {
+				// A unit whose AI is frozen by a disable (EMP, subdual...) keeps the MOVING cell flag it
+				// had when it froze, because nothing runs to re-mark it. It is an obstacle now: paths
+				// through it end in a shove that looks like driving through the wreck. Treat it as a
+				// fixed occupant so the search goes round it when there is a way round.
+				if (unit && unit->getAIUpdateInterface() && unit->getAIUpdateInterface()->isUpdateFrozenByDisable()) {
 					check = true;
+				} else {
+					// order matters: we want to know if I consider it to be an ally, not vice versa
+					if (unit && obj->getRelationship(unit) == ALLIES) {
+						info.allyMoving = true;
+					}
+					if (info.considerTransient) {
+						check = true;
+					}
 				}
 			}
 			if (flags == PathfindCell::UNIT_PRESENT_FIXED) {
@@ -5516,7 +5541,7 @@ Bool Pathfinder::adjustToLandingDestination(Object *obj, Coord3D *dest)
  * Find an unoccupied spot for a unit to move to.
  * Returns false if there are no spots available within a reasonable radius.
  */
-Bool Pathfinder::adjustDestination(Object *obj, const LocomotorSet& locomotorSet, Coord3D *dest, const Coord3D *groupDest)
+Bool Pathfinder::adjustDestination(Object *obj, const LocomotorSet& locomotorSet, Coord3D *dest, const Coord3D *groupDest, Int cellLimit)
 {
 	if( obj->isKindOf(KINDOF_PROJECTILE) )
 	{
@@ -5572,7 +5597,7 @@ Bool Pathfinder::adjustDestination(Object *obj, const LocomotorSet& locomotorSet
 	//    5  C  1  10
 	//    6  7  8  9
 	//
-	Int limit = MAX_ADJUSTMENT_CELL_COUNT;
+	Int limit = (cellLimit > 0) ? cellLimit : (Int)MAX_ADJUSTMENT_CELL_COUNT;
 	Int segmentLength = 1;
 	const ICoord2D directions[4] = { {1, 0}, {0, 1}, {-1, 0}, {0, -1} };
 	while (limit>0) {
@@ -5849,8 +5874,14 @@ Bool Pathfinder::queueForPath(ObjectID id)
 	}
 	if (nextSlot==m_queuePRHead) {
 		DEBUG_CRASH(("Ran out of pathfind queue slots."));
+#ifdef SAGE_TEST_HOOKS
+		s_pf.refused++;
+#endif
 		return false;
 	}
+#ifdef SAGE_TEST_HOOKS
+	s_pf.queued++;
+#endif
 	m_queuedPathfindRequests[m_queuePRTail] = id;
 	m_queuePRTail = nextSlot;
 	return true;
@@ -6045,6 +6076,9 @@ Path *Pathfinder::getAircraftPath( const Object *obj, const Coord3D *to )
 //DECLARE_PERF_TIMER(processPathfindQueue)
 void Pathfinder::processPathfindQueue()
 {
+#ifdef SAGE_TEST_HOOKS
+	pfDump();
+#endif
 	//USE_PERF_TIMER(processPathfindQueue)
 	if (!m_isMapReady) {
 		return;
@@ -6400,6 +6434,9 @@ Int Pathfinder::examineNeighboringCells(PathfindCell *parentCell, PathfindCell *
 			if (!newCell->hasInfo()) {
 				if (!newCell->allocateInfo(newCellCoord)) {
 					// Out of cells for pathing...
+#ifdef SAGE_TEST_HOOKS
+					s_pf.poolOut++;
+#endif
  					return cellCount;
 				}
 				cellCount++;
@@ -6445,6 +6482,27 @@ Int Pathfinder::examineNeighboringCells(PathfindCell *parentCell, PathfindCell *
 					if (clearDia < s_pathClear) {
 						newCostSoFar += ((s_pathClear - clearDia) * COST_ORTHOGONAL * s_pathClearK) / 100;
 					}
+				}
+			}
+
+			// Lane preference (group moves above the corridor cap, GeneralsMD): a small cost per
+			// cell for being off this unit's own lateral lane, 1 per 2 cells of deviation and
+			// capped at LANE_BIAS_MAX (a fraction of one step), so a crowd of individually pathing
+			// units spreads into a band on open ground instead of sharing the one cheapest line,
+			// while at a pinch or round an obstacle the cheapest route still wins.
+			// GENERALS42_LANEBIAS=<max per cell> (default 4; 0 = off).
+			{
+				static const Int s_laneBiasMax = getenv("GENERALS42_LANEBIAS") ? atoi(getenv("GENERALS42_LANEBIAS")) : 4;
+				const AIUpdateInterface* lai = (s_laneBiasMax > 0 && obj) ? obj->getAIUpdateInterface() : nullptr;
+				Coord2D laneOrigin, laneNormal;
+				Real laneOffset;
+				if (lai && lai->getLaneBias(laneOrigin, laneNormal, laneOffset)) {
+					Real cxw = (newCellCoord.x + 0.5f) * PATHFIND_CELL_SIZE_F;
+					Real cyw = (newCellCoord.y + 0.5f) * PATHFIND_CELL_SIZE_F;
+					Real lat = (cxw - laneOrigin.x) * laneNormal.x + (cyw - laneOrigin.y) * laneNormal.y;
+					Int extra = REAL_TO_INT_FLOOR(fabs(lat - laneOffset) / (2.0f * PATHFIND_CELL_SIZE_F));
+					if (extra > s_laneBiasMax) extra = s_laneBiasMax;
+					newCostSoFar += extra;
 				}
 			}
 
@@ -7065,6 +7123,9 @@ struct MADStruct
 
 void Pathfinder::moveAlliesAwayFromDestination(Object *obj,const Coord3D& destination)
 {
+#ifdef SAGE_TEST_HOOKS
+	s_pf.moveAllies++;
+#endif
 	MADStruct info;
 	info.obj = obj;
 	info.ignoreID = obj->getAI()->getIgnoredObstacleID();
@@ -8576,6 +8637,9 @@ Int Pathfinder::checkPathCost(Object *obj, const LocomotorSet& locomotorSet, con
 			parentCell->putOnClosedList( m_closedList );
 		}
 
+#ifdef SAGE_TEST_HOOKS
+		if (cellCount > MAX_CELL_COUNT) s_pf.budgetHit++;
+#endif
 		if (cellCount > MAX_CELL_COUNT) {
 			continue;
 		}

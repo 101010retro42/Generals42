@@ -754,7 +754,7 @@ public:
 
 	// Adjusts the destination to a spot near dest that is not occupied by other units.
 	Bool adjustDestination(Object *obj, const LocomotorSet& locomotorSet,
-		Coord3D *dest, const Coord3D *groupDest=nullptr);
+		Coord3D *dest, const Coord3D *groupDest=nullptr, Int cellLimit=0);   ///< cellLimit: cells to search (0 = MAX_ADJUSTMENT_CELL_COUNT)
 
 	// Adjusts the destination to a spot near dest for landing that is not occupied by other units.
 	Bool adjustToLandingDestination(Object *obj, Coord3D *dest);

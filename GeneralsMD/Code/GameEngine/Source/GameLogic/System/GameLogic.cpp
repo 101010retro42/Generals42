@@ -4216,6 +4216,10 @@ void GameLogic::update()
 			static std::vector<ObjectID> s_powerUnits;
 			static std::vector<Int> s_powerUnitGroup;
 			// timed re-orders (then=<frameOffset>,<x>,<y>) — replays player redirect storms
+			// order=<grp>@<delay>,x,y: the order is issued <delay> frames after the scenario frame
+			// (wave dispatch by hand). The units are tracked from the start like any ordered unit.
+			struct PendingOrder { UnsignedInt frame; std::vector<ObjectID> ids; Coord3D goal; Bool amove; };
+			static std::vector<PendingOrder> s_pendingOrders;
 			static std::vector<UnsignedInt> s_thenFrames;
 			static std::vector<Coord3D> s_thenGoals;
 			static size_t s_thenNext = 0;
@@ -4259,9 +4263,10 @@ void GameLogic::update()
 				Int groupCounter = 0;
 				std::vector<Int> spawnGroupOf;      // aligned with s_orderedUnits pre-filter
 				std::vector<Int> orderGroup;
-				std::vector<Int> orderGroupB; // optional second merged group per order (-1 = none)
+				std::vector<std::vector<Int> > orderGroupB; // further merged groups per order ("order=0+1+2,x,y")
 				std::vector<Coord3D> orderGoals;
 				std::vector<Bool> orderIsAmove; // amove= issues groupAttackMoveToPosition (the player's A-click)
+				std::vector<Int> orderDelay;    // order=<grp>@<frames>: issue that many frames later
 				std::vector<Int> enterGroup;    // enter=<passengerGrp>,<containerGrp> loads a transport
 				std::vector<Int> enterTarget;
 				std::vector<Int> stanceGroup;   // stance=<grp>,<rung> sets a UnitStance on a spawn group
@@ -4344,11 +4349,12 @@ void GameLogic::update()
 							orderIsAmove.push_back(strcmp(buf, "amove") == 0);
 							char* tok = strtok(val, ",");
 							Int grp = tok ? atoi(tok) : -1;
-							Int grp2 = -1;
-							if (tok)
+							std::vector<Int> more;   // every "+<idx>" after the first group
+							for (char* plus = tok ? strchr(tok, '+') : nullptr; plus; plus = strchr(plus + 1, '+'))
+								more.push_back(atoi(plus + 1));
 							{
-								char* plus = strchr(tok, '+');
-								if (plus) grp2 = atoi(plus + 1);
+								char* at = tok ? strchr(tok, '@') : nullptr;
+								orderDelay.push_back(at ? atoi(at + 1) : 0);
 							}
 							Coord3D g = { 0, 0, 0 };
 							tok = strtok(nullptr, ",");
@@ -4357,7 +4363,7 @@ void GameLogic::update()
 							g.y = tok ? (Real)atof(tok) : 0;
 							g.z = TheTerrainLogic->getGroundHeight(g.x, g.y);
 							orderGroup.push_back(grp);
-							orderGroupB.push_back(grp2);
+							orderGroupB.push_back(more);
 							orderGoals.push_back(g);
 							if (orderGroup.size() == 1)
 								s_goal = g; // elongation axis reference
@@ -4575,7 +4581,8 @@ void GameLogic::update()
 					Int members = 0;
 					for (size_t i = 0; i < s_orderedUnits.size(); ++i)
 					{
-						if (spawnGroupOf[i] != orderGroup[o] && spawnGroupOf[i] != orderGroupB[o])
+						if (spawnGroupOf[i] != orderGroup[o]
+								&& std::find(orderGroupB[o].begin(), orderGroupB[o].end(), spawnGroupOf[i]) == orderGroupB[o].end())
 							continue;
 						Object* obj = findObjectByID(s_orderedUnits[i]);
 						AIUpdateInterface* ai = obj ? obj->getAI() : nullptr;
@@ -4594,7 +4601,20 @@ void GameLogic::update()
 						s_gateSide.push_back(0);
 						s_gateCrossed.push_back(FALSE);
 					}
-					if (members > 0)
+					if (members > 0 && orderDelay[o] > 0)
+					{
+						PendingOrder po;
+						po.frame = m_frame + (UnsignedInt)orderDelay[o];
+						po.goal = orderGoals[o];
+						po.amove = orderIsAmove[o];
+						for (size_t i = 0; i < s_orderedUnits.size(); ++i)
+							if (spawnGroupOf[i] == orderGroup[o]
+									|| std::find(orderGroupB[o].begin(), orderGroupB[o].end(), spawnGroupOf[i]) != orderGroupB[o].end())
+								po.ids.push_back(s_orderedUnits[i]);
+						s_pendingOrders.push_back(po);
+						moveGroup->removeAll();
+					}
+					else if (members > 0)
 					{
 						if (orderIsAmove[o])
 							moveGroup->groupAttackMoveToPosition(&orderGoals[o], NO_MAX_SHOTS_LIMIT, CMD_FROM_PLAYER);
@@ -4787,8 +4807,8 @@ void GameLogic::update()
 					{
 						Int cx1 = REAL_TO_INT_FLOOR(px1 / PATHFIND_CELL_SIZE_F), cx2 = REAL_TO_INT_FLOOR(px2 / PATHFIND_CELL_SIZE_F);
 						Int cy1 = REAL_TO_INT_FLOOR(py1 / PATHFIND_CELL_SIZE_F), cy2 = REAL_TO_INT_FLOOR(py2 / PATHFIND_CELL_SIZE_F);
-						if (cx2 - cx1 > 180) cx2 = cx1 + 180;
-						if (cy2 - cy1 > 180) cy2 = cy1 + 180;
+						if (cx2 - cx1 > 400) cx2 = cx1 + 400;
+						if (cy2 - cy1 > 400) cy2 = cy1 + 400;
 						const LocomotorSet& pdLoco = pdProbe->getAI()->getLocomotorSet();
 						Bool pdCrush = pdProbe->getCrusherLevel() > 0;
 						fprintf(stderr, "[SCENARIO-PASSDUMP] probe=%s cells x=%d..%d y=%d..%d (world %.0f,%.0f..%.0f,%.0f) cell=%dwu\n",
@@ -4797,7 +4817,7 @@ void GameLogic::update()
 							(cx2 + 1) * PATHFIND_CELL_SIZE_F, (cy2 + 1) * PATHFIND_CELL_SIZE_F, PATHFIND_CELL_SIZE);
 						for (Int gy = cy2; gy >= cy1; --gy)
 						{
-							char row[200];
+							char row[1024];
 							Int n = 0;
 							for (Int gx = cx1; gx <= cx2 && n < (Int)sizeof(row) - 1; ++gx)
 							{
@@ -4861,6 +4881,28 @@ void GameLogic::update()
 					s_pendingPowerGroup.clear();
 					s_pendingPowerVictim.clear();
 					s_pendingPowerName.clear();
+				}
+				// issue delayed orders (order=<grp>@<delay>)
+				for (size_t po = 0; po < s_pendingOrders.size(); )
+				{
+					if (m_frame < s_pendingOrders[po].frame) { ++po; continue; }
+					AIGroupPtr moveGroup = TheAI->createGroup();
+					Int members = 0;
+					for (size_t k = 0; k < s_pendingOrders[po].ids.size(); ++k)
+					{
+						Object* obj = findObjectByID(s_pendingOrders[po].ids[k]);
+						if (obj && obj->getAI() && !obj->isEffectivelyDead()) { moveGroup->add(obj); ++members; }
+					}
+					if (members > 0)
+					{
+						if (s_pendingOrders[po].amove)
+							moveGroup->groupAttackMoveToPosition(&s_pendingOrders[po].goal, NO_MAX_SHOTS_LIMIT, CMD_FROM_PLAYER);
+						else
+							moveGroup->groupMoveToPosition(&s_pendingOrders[po].goal, false, CMD_FROM_PLAYER);
+					}
+					fprintf(stderr, "[SCENARIO] f%d delayed order: %d members -> (%.0f,%.0f)\n",
+						m_frame, members, s_pendingOrders[po].goal.x, s_pendingOrders[po].goal.y);
+					s_pendingOrders.erase(s_pendingOrders.begin() + po);
 				}
 				// fire pending timed re-orders (redirect-storm replay)
 				while (s_thenNext < s_thenGoals.size()
@@ -5028,7 +5070,7 @@ void GameLogic::update()
 				// A fixed arrival radius penalizes large groups whose sane parking ring exceeds it.
 				// Never end while timed re-orders are still pending (a hairpin's intermediate stop
 				// inside the arrival radius would otherwise end the run before the return leg).
-				Bool thenPending = s_thenNext < s_thenGoals.size();
+				Bool thenPending = s_thenNext < s_thenGoals.size() || !s_pendingOrders.empty();
 				// nor while a deferred power= is still pending (it fires two frames in)
 				if (s_pendingPowerGroup.empty() && ((!thenPending && (allArrived || allIdle || stalled)) || alive == 0))
 				{
@@ -5262,7 +5304,9 @@ void GameLogic::update()
 			// my units' movement and the enemy's losses from a single run.
 			static const Int s_trackPlayer = (strncmp(s_trackSpec, "all", 3) == 0) ? -1 : atoi(s_trackSpec);
 			static const Int s_trackInterval = strchr(s_trackSpec, ':') ? atoi(strchr(s_trackSpec, ':') + 1) : 30;
-			if (s_trackInterval > 0 && m_frame > 0 && (m_frame % s_trackInterval) == 0)
+			// optional third field: first frame to trace (<idx>:<interval>:<fromFrame>)
+			static const Int s_trackFrom = (strchr(s_trackSpec, ':') && strchr(strchr(s_trackSpec, ':') + 1, ':')) ? atoi(strchr(strchr(s_trackSpec, ':') + 1, ':') + 1) : 0;
+			if (s_trackInterval > 0 && m_frame > 0 && m_frame >= (UnsignedInt)s_trackFrom && (m_frame % s_trackInterval) == 0)
 			{
 				for (Object* trackObj = m_objList; trackObj; trackObj = trackObj->getNextObject())
 				{

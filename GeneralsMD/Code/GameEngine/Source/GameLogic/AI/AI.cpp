@@ -25,7 +25,8 @@
 // AI.cpp
 // The Artificial Intelligence system
 // Author: Michael S. Booth, November 2000
-#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "PreRTS.h"
+#include <algorithm>	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/CRCDebug.h"
 #include "Common/GameState.h"
@@ -322,6 +323,7 @@ void AI::init()
  */
 void AI::reset()
 {
+	m_moveWaves.clear();
 	m_pathfinder->reset();
 	while (m_aiData && m_aiData->m_next) {
 		TAiData *cur = m_aiData;
@@ -358,6 +360,8 @@ void AI::reset()
  */
 void AI::update()
 {
+	issueDueMoveWaves();
+
 	// Do pathfinding.
 	m_pathfinder->processPathfindQueue();
 
@@ -1239,10 +1243,93 @@ void AI::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
+	// v2: pending move waves
+	if (version >= 2)
+	{
+		UnsignedShort count = (UnsignedShort)m_moveWaves.size();
+		xfer->xferUnsignedShort( &count );
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_moveWaves.resize( count );
+		for (UnsignedShort w = 0; w < count; ++w)
+		{
+			MoveWave& mw = m_moveWaves[w];
+			xfer->xferUnsignedInt( &mw.frame );
+			xfer->xferCoord3D( &mw.goal );
+			xfer->xferInt( &mw.cmdSource );
+			xfer->xferInt( &mw.orderTotal );
+			UnsignedShort n = (UnsignedShort)mw.ids.size();
+			xfer->xferUnsignedShort( &n );
+			if (xfer->getXferMode() == XFER_LOAD)
+				mw.ids.resize( n );
+			for (UnsignedShort i = 0; i < n; ++i)
+				xfer->xferObjectID( &mw.ids[i] );
+		}
+	}
+}
+
+//-----------------------------------------------------------------------------
+void AI::queueMoveWave( UnsignedInt frame, const std::vector<ObjectID>& ids, const Coord3D& goal, Int cmdSource, Int orderTotal )
+{
+	MoveWave mw;
+	mw.frame = frame;
+	mw.ids = ids;
+	mw.goal = goal;
+	mw.cmdSource = cmdSource;
+	mw.orderTotal = orderTotal;
+	m_moveWaves.push_back( mw );
+}
+
+//-----------------------------------------------------------------------------
+void AI::cancelMoveWavesFor( const std::list<Object *>& members )
+{
+	if (m_moveWaves.empty())
+		return;
+	for (size_t w = 0; w < m_moveWaves.size(); )
+	{
+		std::vector<ObjectID>& ids = m_moveWaves[w].ids;
+		for (std::list<Object *>::const_iterator it = members.begin(); it != members.end(); ++it)
+		{
+			std::vector<ObjectID>::iterator f = std::find( ids.begin(), ids.end(), (*it)->getID() );
+			if (f != ids.end())
+				ids.erase( f );
+		}
+		if (ids.empty())
+			m_moveWaves.erase( m_moveWaves.begin() + w );
+		else
+			++w;
+	}
+}
+
+//-----------------------------------------------------------------------------
+void AI::issueDueMoveWaves()
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for (size_t w = 0; w < m_moveWaves.size(); )
+	{
+		if (now < m_moveWaves[w].frame) { ++w; continue; }
+		// take the wave out first: groupMoveToPosition cancels pending waves for its members
+		MoveWave mw = m_moveWaves[w];
+		m_moveWaves.erase( m_moveWaves.begin() + w );
+		AIGroupPtr group = createGroup();
+		Int members = 0;
+		for (size_t i = 0; i < mw.ids.size(); ++i)
+		{
+			Object* obj = TheGameLogic->findObjectByID( mw.ids[i] );
+			if (obj == nullptr || obj->isEffectivelyDead() || obj->getAI() == nullptr)
+				continue;
+			group->add( obj );
+			++members;
+		}
+		if (members > 0)
+		{
+			group->friend_setArrivalTotalHint( mw.orderTotal );
+			group->groupMoveToPosition( &mw.goal, false, (CommandSourceType)mw.cmdSource );
+		}
+	}
 }
 
 //-----------------------------------------------------------------------------

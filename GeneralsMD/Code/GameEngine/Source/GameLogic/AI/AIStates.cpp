@@ -1582,7 +1582,7 @@ void AIInternalMoveToState::crc( Xfer *xfer )
 void AIInternalMoveToState::xfer( Xfer *xfer )
 {
   // version
-  XferVersion currentVersion = 1;
+  XferVersion currentVersion = 2;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
 
@@ -1594,6 +1594,10 @@ void AIInternalMoveToState::xfer( Xfer *xfer )
 	xfer->xferUnsignedInt(&m_pathTimestamp);
 	xfer->xferUnsignedInt(&m_blockedRepathTimestamp);
 	xfer->xferBool(&m_adjustDestinations);
+	if (version >= 2)
+		xfer->xferUnsignedByte(&m_stubRepaths);
+	else if (xfer->getXferMode() == XFER_LOAD)
+		m_stubRepaths = 0;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1656,6 +1660,7 @@ StateReturnType AIInternalMoveToState::onEnter()
 		}
 	}
 	m_tryOneMoreRepath = true;  // We may try one more repath after the first one is finished.
+	m_stubRepaths = 0;
 	ai->friend_startingMove();
 
 	// get object physics state
@@ -1946,6 +1951,40 @@ StateReturnType AIInternalMoveToState::update()
 			if (delta.length() > 4*PATHFIND_CELL_SIZE_F) {
 				//DEBUG_LOG(("AIInternalMoveToState Trying to finish early.  Continuing..."));
 				onPathDistToGoal = ai->getLocomotorDistanceToGoal();
+				return STATE_CONTINUE;
+			}
+		}
+		// Arrival member whose path ended short: when the goal cannot be reached (its cell is
+		// reserved by another unit, or the search gave out) the pathfinder returns a path to the
+		// closest cell it found, capped at 2000 cells — from far away that is a stub in the middle
+		// of the map, and finishing here leaves the tank idle there (measured: 32 of 160 on a
+		// corner-to-corner order). While the unit is still outside its arrival zone, path again
+		// from here instead; each request gets closer, and the zone rules park it once inside.
+		if (ai->isDoingGroundMovement() && ai->isGroupArrivalMember() && m_stubRepaths < 6)
+		{
+			const Coord3D& zc = ai->getArrivalCenter();
+			Real zr = ai->getArrivalRadius();
+			Real zdx = obj->getPosition()->x - zc.x, zdy = obj->getPosition()->y - zc.y;
+			Real gdx = m_goalPosition.x - obj->getPosition()->x, gdy = m_goalPosition.y - obj->getPosition()->y;
+			if (zr > 0.0f && zdx*zdx + zdy*zdy > zr*zr && gdx*gdx + gdy*gdy > sqr(4*PATHFIND_CELL_SIZE_F))
+			{
+				++m_stubRepaths;
+				// A second stub from the same spot means the goal itself cannot be reached (its cell
+				// is taken by an earlier arrival — the blob of a previous order at the same click).
+				// Aim at a free cell around the zone centre instead, searching a blob-sized area.
+				if (m_stubRepaths >= 2)
+				{
+					Coord3D g = zc;
+					// search well past the zone: the crowd of an earlier order fills it (63x63 cells)
+					Int lim = 4000;
+					if (TheAI->pathfinder()->adjustDestination(obj, ai->getLocomotorSet(), &g, nullptr, lim))
+					{
+						TheAI->pathfinder()->updateGoal(obj, &g, TheTerrainLogic->getLayerForDestination(&g));
+						m_goalPosition = g;
+					}
+				}
+				m_pathTimestamp = TheGameLogic->getFrame();
+				computePath();
 				return STATE_CONTINUE;
 			}
 		}
@@ -3562,10 +3601,14 @@ StateReturnType AIFollowPathState::update()
 				Bool inZone = (zr > 0.0f) && (sqr(mypos->x - c.x) + sqr(mypos->y - c.y) < zr*zr);
 				Real sx = slot->x - mypos->x, sy = slot->y - mypos->y, sl = (Real)sqrt(sx*sx + sy*sy);
 				Real spd = ph ? ph->getVelocityMagnitude() : 0.0f;
-				if (inZone && sl > 0.01f && spd < 1.2f) {   // creeping, not driving (avoids locking mid-shove -> overlaps)
+				// GENERALS42_PACKTOUCH=1: settle on CONTACT with the settled mass even while still
+				// driving, so an arriving tank parks at the edge it reaches instead of driving past the
+				// parked ones to its far anchor.
+				static const Bool s_packTouch = (getenv("GENERALS42_PACKTOUCH") != nullptr && atoi(getenv("GENERALS42_PACKTOUCH")) != 0);
+				if (inZone && sl > 0.01f && (s_packTouch || spd < 1.2f)) {   // creeping, not driving (avoids locking mid-shove -> overlaps)
 					Real fx = sx/sl, fy = sy/sl;
 					Real fwdVel = ph ? (ph->getVelocity()->x*fx + ph->getVelocity()->y*fy) : 0.0f;
-					if (fwdVel < 0.5f) {   // and not advancing toward the far anchor
+					if (s_packTouch || fwdVel < 0.5f) {   // and not advancing toward the far anchor
 						Real reach = 2.2f * radius;
 						const Real cs = 0.766f, sn = 0.643f;   // +/-40 deg arc
 						Real arc[3][2] = { {fx, fy}, {fx*cs - fy*sn, fx*sn + fy*cs}, {fx*cs + fy*sn, -fx*sn + fy*cs} };
@@ -3585,8 +3628,24 @@ StateReturnType AIFollowPathState::update()
 			}
 			if (atSlot || stuckInZone || packed)
 				status = STATE_SUCCESS;
+#ifdef SAGE_TEST_HOOKS
+			if (atSlot || stuckInZone || packed)
+				fprintf(stderr, "[ARRIVE] f%d id=%d settle atSlot=%d stuckInZone=%d packed=%d pos=(%.0f,%.0f)\n",
+					TheGameLogic->getFrame(), (Int)ao->getID(), (Int)atSlot, (Int)stuckInZone, (Int)packed, mypos->x, mypos->y);
+#endif
 		}
 	}
+#ifdef SAGE_TEST_HOOKS
+	if (status != STATE_CONTINUE && getMachineOwner()->getAI()->isGroupArrivalMember())
+	{
+		const Object* o = getMachineOwner();
+		const Coord3D* g = o->getAI()->friend_getGoalPathPosition(m_index);
+		const Bool finalNode = (o->getAI()->friend_getGoalPathPosition(m_index+1) == nullptr);
+		fprintf(stderr, "[ARRIVE] f%d id=%d %s idx=%d status=%d pos=(%.0f,%.0f) node=(%.0f,%.0f) dist=%.0f\n",
+			TheGameLogic->getFrame(), (Int)o->getID(), finalNode ? "finalNode" : "node", m_index, (Int)status, o->getPosition()->x, o->getPosition()->y,
+			g ? g->x : 0.0f, g ? g->y : 0.0f, g ? (Real)sqrt(sqr(g->x - o->getPosition()->x) + sqr(g->y - o->getPosition()->y)) : -1.0f);
+	}
+#endif
 
 	// GENERALS42_CORRIDORFIX: forward-progress for corridor lane-followers. Retail treats each
 	// lane node as a hard in-order gate, so a tank bumped PAST an intermediate node drives
@@ -3615,7 +3674,37 @@ StateReturnType AIFollowPathState::update()
 			Real dCurNext  = curPos ? (sqr(nextPos->x - curPos->x) + sqr(nextPos->y - curPos->y)) : 0.0f;
 			Bool passed = (dUnitNext <= dCurNext);
 			Bool jammed = (aiu->getNumFramesBlocked() > 2*LOGICFRAMES_PER_SECOND);
-			if (passed || jammed)
+			// Lane follower jammed in traffic: give up the remaining lane nodes and path straight
+			// to the final node (the far-fill anchor) on its own, with its lane preference. A lane
+			// group flows well alone and queues behind other groups at a pass; the free path is
+			// what wins there. Only for arrival members (a corridor group), only when a later
+			// node exists. GENERALS42_NOLANEDROP=1 keeps retail's skip-to-next-node.
+			static const Bool s_laneDrop = (getenv("GENERALS42_NOLANEDROP") == nullptr);
+			// below the wait-chain escalation (1.5s), which repaths and clears the counter first
+			const Bool jammedDrop = (aiu->getNumFramesBlocked() > LOGICFRAMES_PER_SECOND);
+			if (jammedDrop && s_laneDrop && aiu->isGroupArrivalMember())
+			{
+				Int last = m_index;
+				while (aiu->friend_getGoalPathPosition(last + 1) != nullptr) ++last;
+				if (last > m_index)
+				{
+#ifdef SAGE_TEST_HOOKS
+					// GENERALS42_GROUPLOG: a unit LEAVING THE CORRIDOR. It drops its remaining lane
+					// nodes and paths to the far anchor alone, so from here it no longer travels with
+					// the group. Counting these is the direct measure of a column turning into a file.
+					{
+						static const Bool s_ldLog = (getenv("GENERALS42_GROUPLOG") != nullptr);
+						if (s_ldLog)
+							fprintf(stderr, "[LANEDROP] f%d id=%d nodesDropped=%d blockedF=%d pos=(%.0f,%.0f)\n",
+								(Int)TheGameLogic->getFrame(), (Int)o->getID(), (Int)(last - m_index),
+								(Int)aiu->getNumFramesBlocked(), o->getPosition()->x, o->getPosition()->y);
+					}
+#endif
+					m_index = last - 1;   // the advance below steps onto the final node
+					status = STATE_SUCCESS;
+				}
+			}
+			else if (passed || jammed)
 				status = STATE_SUCCESS;   // fall into the advance-to-next-node logic below
 		}
 	}
@@ -3694,7 +3783,15 @@ StateReturnType AIFollowPathState::update()
 			setAdjustsDestination(m_adjustFinal && (m_adjustFinalOverride || ai->isDoingGroundMovement()));
 			if (getAdjustsDestination())
 			{
-				if (!TheAI->pathfinder()->adjustDestination(getMachineOwner(), ai->getLocomotorSet(), &m_goalPosition)) {
+				// Arrival member: the default 400-cell search is smaller than a big group's blob, and
+				// a click already covered by an earlier order's blob has no free cell near the anchor
+				// at all. Failing here dropped the order at the last corridor node (the tank stood
+				// idle 1100wu short). Search a blob-sized area; if it is still full, go anyway — the
+				// arrival-zone rules park the unit at the edge of the crowd.
+				Bool adjusted = TheAI->pathfinder()->adjustDestination(getMachineOwner(), ai->getLocomotorSet(), &m_goalPosition);
+				if (!adjusted && ai->isGroupArrivalMember())
+					adjusted = TheAI->pathfinder()->adjustDestination(getMachineOwner(), ai->getLocomotorSet(), &m_goalPosition, nullptr, 4000);
+				if (!adjusted && !ai->isGroupArrivalMember()) {
 					return STATE_FAILURE;
 				}
 				TheAI->pathfinder()->updateGoal(getMachineOwner(), &m_goalPosition, TheTerrainLogic->getLayerForDestination(&m_goalPosition));

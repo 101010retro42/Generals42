@@ -496,7 +496,8 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 				 msgType == GameMessage::MSG_DO_STOP || msgType == GameMessage::MSG_CREATE_SELECTED_GROUP ||
 				 msgType == GameMessage::MSG_CREATE_SELECTED_GROUP_NO_SOUND ||
 				 msgType == GameMessage::MSG_DO_ATTACK_FOLLOW_PATH ||
-				 msgType == GameMessage::MSG_SET_UNIT_STANCE))
+				 msgType == GameMessage::MSG_SET_UNIT_STANCE ||
+				 msgType == GameMessage::MSG_REMOVE_FROM_SELECTED_GROUP))
 		{
 			fprintf(stderr, "[CMDLOG] f%d player=%d %s args=%d",
 				TheGameLogic->getFrame(), msg->getPlayerIndex(), msg->getCommandAsString(), msg->getArgumentCount());

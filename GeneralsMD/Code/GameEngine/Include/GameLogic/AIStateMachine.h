@@ -303,6 +303,7 @@ private:
 protected:
 	Bool					m_waitingForPath;										///< If we are waiting for a path.
 	Bool					m_tryOneMoreRepath;									///< If true, after we complete movement do another compute path.
+	UnsignedByte	m_stubRepaths;											///< arrival member: paths re-requested after a path ended short of the goal and outside the zone
 };
 EMPTY_DTOR(AIInternalMoveToState)
 
