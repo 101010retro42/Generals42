@@ -1058,11 +1058,11 @@ Bool AIGroup::friend_computeGroundPath( const Coord3D *pos, CommandSourceType cm
 
 }
 
-// Retro42 group movement: channel move (work in progress, opt-in with GENERALS42_CHANNEL=1;
-// the default is the corridor, waves and per-unit paths). One channel per order; every ground
-// vehicle steers along it by the headway rule (AIChannelMove.cpp). Infantry and units the
-// channel cannot take stay on the per-unit path below. Orders given in the menu's background
-// battle or in a scripted cinematic keep the per-unit paths their scenes were made with.
+// Retro42 group movement: channel move (GENERALS42_CHANNEL=0: the corridor, waves and per-unit
+// paths instead). One channel per order; every ground vehicle steers along it by the headway
+// rule (AIChannelMove.cpp). Infantry and units the channel cannot take stay on the per-unit path
+// below. Orders given in the menu's background battle or in a scripted cinematic keep the per-unit
+// paths their scenes were made with.
 Bool AIGroup::friend_drivesInChannel( Object *obj )
 {
 	AIUpdateInterface *ai = obj->getAIUpdateInterface();

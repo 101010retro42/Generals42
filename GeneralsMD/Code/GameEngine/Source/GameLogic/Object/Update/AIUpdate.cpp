@@ -2571,7 +2571,7 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 	// ends when the two bodies are moved apart (layer 0): judged by the contact alone the unit set
 	// off again on the next frame, was moved back and stopped, several times a second. So the
 	// body is answered as touched for as long as the unit would reach it within the frame.
-	// Group movement only (GENERALS42_CHANNEL=1); GENERALS42_CHANOFF=nearblock: by the contact alone.
+	// Group movement only; GENERALS42_CHANOFF=nearblock: by the contact alone.
 	if (!m_isBlocked && m_blockedFrames > 0 && m_blockedBy != INVALID_ID)
 	{
 		static const Bool s_off = channelRuleOff( "nearblock" );

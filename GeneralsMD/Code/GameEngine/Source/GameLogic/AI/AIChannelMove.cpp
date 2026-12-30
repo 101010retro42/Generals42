@@ -109,18 +109,18 @@ namespace
 	inline Real worldToFrac( Real t, Real, Real ) { return t; }
 }
 
-// GENERALS42_CHANNEL=1 (opt-in): group orders move on a channel.
+// Group orders move on a channel. GENERALS42_CHANNEL=0: every unit on a path of its own.
 Bool groupMovementOn()
 {
-	static const Bool s_on = channelSwitch( "GENERALS42_CHANNEL", 0.0f ) != 0.0f;
+	static const Bool s_on = channelSwitch( "GENERALS42_CHANNEL", 1.0f ) != 0.0f;
 	return s_on && Stance::behaviourChangesApply();
 }
 
-// GENERALS42_CLAIM=1 (opt-in, under measurement): orders that want the same ground settle it by
-// AI::groundOfOrders, and the rules for an order coming the other way are off.
+// Orders that want the same ground settle it by AI::groundOfOrders. GENERALS42_CLAIM=0: the older rules
+// for an order coming the other way act instead.
 Bool orderClaimOn()
 {
-	static const Bool s_on = channelSwitch( "GENERALS42_CLAIM", 0.0f ) != 0.0f;
+	static const Bool s_on = channelSwitch( "GENERALS42_CLAIM", 1.0f ) != 0.0f;
 	return s_on;
 }
 

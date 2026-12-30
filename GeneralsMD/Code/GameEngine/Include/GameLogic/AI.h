@@ -248,7 +248,8 @@ public:
 // off so its share of a defect can be measured (an ablation). Names: push, giveup, outsider,
 // escalate, around, cutoff, reclaim. Always FALSE without SAGE_TEST_HOOKS. (AIChannelMove.cpp)
 Bool channelRuleOff( const char *rule );
-// The two switches of the group movement. Nothing else reads GENERALS42_CHANNEL or GENERALS42_CLAIM.
+// The two switches of the group movement, both on by default. Nothing else reads
+// GENERALS42_CHANNEL or GENERALS42_CLAIM.
 // groupMovementOn: group orders move on a channel, here and now: the switch is on and unit
 //   behaviour may change at this moment (Stance::behaviourChangesApply: a real game, not the menu's
 //   background battle, not a scripted cinematic). Asked where an order or a unit would START to
