@@ -111,6 +111,10 @@ public:
 	void applyShock( const Coord3D *force );					///< apply a shockwave force against the object's CG
 	void applyRandomRotation();											  ///< apply a random rotation at the object's CG
 	void addVelocityTo(const Coord3D* vel) ;
+	// Retro42 @bugfix 08/12/2026 addVelocityTo() leaves the cached magnitude as it was. A caller that
+	// needs getVelocityMagnitude() to answer for the new velocity uses this form instead; the old
+	// form is kept as it is for its one other caller, whose results the retail game depends on.
+	void addVelocityAndRefresh(const Coord3D* vel) ;
 
 	/**
 		identical to applyForce, except that no forward friction will be applied to the physics

@@ -104,6 +104,7 @@ enum AIStateType CPP_11(: Int)
 	AI_EXIT_INSTANTLY,												///< exit this obj, without waiting -- do it in the onEnter! This frame!
 	AI_GUARD_RETALIATE,												///< attacks attacker but with restrictions (hybrid of attack and guard).
 	AI_ATTACK_FOLLOW_PATH,										///< Retro42 patrol: attack-move along a (looping) list of points, engaging within the guard radius. Appended at END to preserve retail save/replay ordinals.
+	AI_CHANNEL_MOVE,													///< Retro42 group movement: steer along a group channel by the headway rule (AIChannelMove.cpp). Appended at END.
 };
 
 //-----------------------------------------------------------------------------------------------------------
@@ -306,6 +307,30 @@ protected:
 	UnsignedByte	m_stubRepaths;											///< arrival member: paths re-requested after a path ended short of the goal and outside the zone
 };
 EMPTY_DTOR(AIInternalMoveToState)
+
+//-----------------------------------------------------------------------------------------------------------
+/**
+ * Retro42 group movement: move along a group channel. No path of its own; every frame the
+ * headway rule picks a speed and a goal point on the channel (see AIChannelMove.cpp).
+ */
+class AIChannelMoveState : public State
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(AIChannelMoveState, "AIChannelMoveState")
+public:
+	AIChannelMoveState( StateMachine *machine );
+	virtual StateReturnType onEnter() override;
+	virtual void onExit( StateExitType status ) override;
+	virtual StateReturnType update() override;
+protected:
+	// snapshot interface
+	virtual void crc( Xfer *xfer ) override;
+	virtual void xfer( Xfer *xfer ) override;
+	virtual void loadPostProcess() override;
+private:
+	AudioHandle m_ambientPlayingHandle;   ///< looping move sound
+	Bool m_firstUpdate;                   ///< the update after onEnter: the partition has not yet placed a body ordered this frame
+};
+EMPTY_DTOR(AIChannelMoveState)
 
 //-----------------------------------------------------------------------------------------------------------
 /**

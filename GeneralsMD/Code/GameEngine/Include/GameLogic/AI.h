@@ -34,6 +34,8 @@
 #include "Common/GameType.h"
 #include "GameLogic/Damage.h"
 #include "Common/STLTypedefs.h"
+#include "GameLogic/GroupChannel.h"
+#include <set>
 
 class AIGroup;
 class AttackPriorityInfo;
@@ -242,6 +244,17 @@ public:
  * the Artificial Intelligence of the game.  This includes
  * the behaviors or all game entities, pathfinding, etc.
  */
+// Retro42 channel move, test hooks: GENERALS42_CHANOFF=<rule,rule,...> switches one channel rule
+// off so its share of a defect can be measured (an ablation). Names: push, giveup, outsider,
+// escalate, around, cutoff, reclaim. Always FALSE without SAGE_TEST_HOOKS. (AIChannelMove.cpp)
+Bool channelRuleOff( const char *rule );
+// Retro42 channel move: a movement switch that has a default. GENERALS42_<NAME> not set gives the
+// default; set, it gives its numeric value, so "=0" switches a rule off and a number sets its
+// size. The defaults are the working rule set of the channel move. (AIChannelMove.cpp)
+Real channelSwitch( const char *name, Real dflt );
+class GroupChannel;
+Bool channelShiftLineClear( const GroupChannel& ch, const Coord3D& a, const Coord3D& b, PathfindLayerEnum layer, Real unitDiameter );
+
 class AI : public SubsystemInterface, public Snapshot
 {
 public:
@@ -323,6 +336,28 @@ public:
 	};
 	void queueMoveWave( UnsignedInt frame, const std::vector<ObjectID>& ids, const Coord3D& goal, Int cmdSource, Int orderTotal );
 	void cancelMoveWavesFor( const std::list<Object *>& members );   ///< a new order for these units drops their pending wave
+
+	// Retro42 group movement: channels. A group order builds one GroupChannel (see GroupChannel.h)
+	// and every member steers along it by id; the AIGroup that issued the order does not outlive
+	// the command, so the channel lives here until the last member has left it.
+	struct MoveChannel
+	{
+		UnsignedInt  id;
+		GroupChannel channel;
+		Coord3D      goal;      ///< the clicked destination
+		Int          members;   ///< units dispatched on it
+		Int          refs;      ///< members still moving on it; freed at zero
+		std::vector<ChannelStopPoint> points;   ///< where the members come to rest (see GroupChannel::buildStopPoints)
+		std::vector<Int> pointVia;   ///< per stop point, the point a unit passes to reach it (-1: reached from open ground); derived from the layout on first use, not saved
+		std::vector<Int> pointDepth; ///< per stop point, how many points lie on the way in to it
+		Bool         shift;      ///< the order is a shift: the whole group stood within reach of its layout at dispatch and every member got its stop point then (not saved)
+		Real         parkedEdge; ///< farthest distance from the click at which a member has parked: the army's real edge
+		Real         paceVmax;   ///< the slowest member's top speed at dispatch (GENERALS42_GROUPPACE=1 caps everyone to it)
+	};
+	Bool sameMoveOrder( UnsignedInt a, UnsignedInt b );   ///< two channel ids of one order
+	UnsignedInt registerMoveChannel( const GroupChannel& channel, const Coord3D& goal, Int members );
+	MoveChannel* findMoveChannel( UnsignedInt id );
+	void releaseMoveChannel( UnsignedInt id );
 	Bool hasPendingMoveWaves() const { return !m_moveWaves.empty(); }
 
 protected:
@@ -337,6 +372,8 @@ protected:
 
 	UnsignedInt m_nextGroupID;
 	FormationID m_nextFormationID;
+	std::vector<MoveChannel *> m_moveChannels;
+	UnsignedInt m_nextMoveChannelID;
 };
 
 extern AI *TheAI;												///< the Artificial Intelligence singleton
@@ -442,6 +479,7 @@ enum AICommandType CPP_11(: Int)	// Stored in save file, do not reorder/renumber
 	AICMD_EXIT_INSTANTLY,
 	AICMD_GUARD_RETALIATE,
 	AICMD_ATTACK_FOLLOW_PATH,		///< Retro42 patrol: attack-follow a (looping) point path. Appended at END — enum is stored in save files.
+	AICMD_MOVE_ALONG_CHANNEL,		///< Retro42 group movement: drive to m_pos as a member of the group order m_intValue.
 };
 
 struct AICommandParms
@@ -1066,6 +1104,7 @@ protected:
 	Bool friend_moveVehicleToPos( const Coord3D *pos, CommandSourceType cmdSource );
 	void friend_moveFormationToPos( const Coord3D *pos, CommandSourceType cmdSource );
 	Bool friend_computeGroundPath( const Coord3D *pos, CommandSourceType cmdSource );
+	Bool friend_moveAlongChannel( const Coord3D *pos, CommandSourceType cmdSource, std::set<Object *>& handled );   ///< Retro42 channel move
 
 private:
 	// AIGroups must be created through TheAI->createGroup()
@@ -1093,7 +1132,10 @@ private:
 
 	UnsignedInt m_id;												///< the unique ID of this group
 	Path *m_groundPath;											///< Group ground path.
+	GroupChannel m_channel;									///< the channel built from m_groundPath (see GroupChannel.h)
 	Int m_arrivalTotalHint;										///< wave of a bigger order: size the arrival zone from this many units (transient, set by the wave issuer)
+	std::vector<ObjectID> m_shiftWalled;		///< in a shift: the members with no straight line over the ground to the destination (set with m_shiftOrder)
+	Bool m_shiftOrder;											///< the order being dispatched is a shift: its destination is nearer than the group is wide (set by friend_computeGroundPath)
 	Bool m_anchorsOnly;											///< big order: vehicles get far-fill anchors but no corridor waypoints (set only inside groupMoveToPosition)
 
 	mutable VecObjectID	m_lastRequestedIDList;			///< this is used so we can return by reference, saving a copy

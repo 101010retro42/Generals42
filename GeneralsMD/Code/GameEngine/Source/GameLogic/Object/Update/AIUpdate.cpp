@@ -238,6 +238,32 @@ AIUpdateInterface::AIUpdateInterface( Thing *thing, const ModuleData* moduleData
 	m_pathfindCurCell.x = m_pathfindCurCell.y = -1;
 	m_blockedFrames = 0;
 	m_curMaxBlockedSpeed = 0;
+	m_locomotorGoalDist = 0.0f;
+	m_locomotorGoalLayer = LAYER_GROUND;
+	m_channelID = 0;
+	m_channelIndex = -1;
+	m_channelTarget = 0.0f;
+	m_channelStopped = 0;
+	m_channelRejoin = FALSE;
+	m_channelPoint = -1;
+	m_channelContact = FALSE;
+	m_channelContactOutsider = FALSE;
+	m_channelVcmd = 0.0f;
+	m_channelAim = 0.0f;
+	m_channelVcmdDir = 0;
+	m_channelContactSpeed = 0.0f;
+	m_channelFrac = 0.0f;
+	m_channelRow = -1;
+	m_channelStartS = 0.0f;
+	m_channelLaneFrame = 0;
+	m_channelPreset = FALSE;
+	m_channelBypass = FALSE;
+	m_channelBypassX = m_channelBypassY = 0.0f;
+	m_channelSideMove = FALSE;
+	m_channelHeldDepth = 0;
+	m_channelSteerT = CHANNEL_NO_STEER;
+	m_channelS = 0.0f;
+	m_channelT = 0.0f;
 	m_bumpSpeedLimit = FAST_AS_POSSIBLE;
 	m_ignoreCollisionsUntil = 0;
 	m_queueForPathFrame = 0;
@@ -1048,6 +1074,48 @@ UpdateSleepTime AIUpdateInterface::update()
 			aiAttackObject( better, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI );
 	}
 
+#ifdef SAGE_TEST_HOOKS
+	// GENERALS42_VLOG=1: forward speed and desired speed of every moving ground vehicle, every
+	// frame, in BOTH movement paths — the control for "is our motion jitterier than retail's".
+	{
+		static const Bool s_vl = getenv("GENERALS42_VLOG") != nullptr;
+		if (s_vl && getObject() && getObject()->getPhysics() && isDoingGroundMovement())
+			{
+				const Coord3D *vv = getObject()->getPhysics()->getVelocity();
+				const Coord3D *dd = getObject()->getUnitDirectionVector2D();
+				const Real trueFwd = vv->x * dd->x + vv->y * dd->y;
+				fprintf(stderr, "[VLOG] f%d id=%d fwd=%.4f true=%.4f vmax=%.3f des=%.3f st=%d\n", TheGameLogic->getFrame(),
+					(Int)getObject()->getID(), getObject()->getPhysics()->getForwardSpeed2D(), trueFwd,
+					m_curLocomotor ? m_curLocomotor->getMaxSpeedForCondition(getObject()->getBodyModule()->getDamageState()) : -1.0f,
+					m_desiredSpeed, (Int)getStateMachine()->getCurrentStateID());
+			}
+	}
+	// GENERALS42_BODYLOG=1: position and body radius of every ground unit, every frame, in BOTH
+	// movement paths — the instrument for "do two bodies ever occupy the same ground". Not gated
+	// on movement: a unit standing still that another drives through is the case that matters, and
+	// the speed probe above cannot see it. Radii are logged per unit because a mixed order has
+	// mixed geometry and the touching distance is the sum of the two.
+	{
+		static const Bool s_bl = getenv("GENERALS42_BODYLOG") != nullptr;
+		Object *bo = getObject();
+		if (s_bl && bo && bo->getPhysics()
+			&& (bo->isKindOf( KINDOF_VEHICLE ) || bo->isKindOf( KINDOF_INFANTRY ))
+			&& !bo->isKindOf( KINDOF_AIRCRAFT ) && !bo->isSignificantlyAboveTerrain())
+		{
+			const Coord3D *bp = bo->getPosition();
+			const Coord3D *bd = bo->getUnitDirectionVector2D();
+			const Coord3D *bv = bo->getPhysics()->getVelocity();
+			fprintf(stderr, "[BODY] f%d id=%d p=%d px=%.3f py=%.3f r=%.2f maj=%.2f min=%.2f v=%.4f mv=%d hx=%.4f hy=%.4f vx=%.4f vy=%.4f\n",
+				TheGameLogic->getFrame(), (Int)bo->getID(),
+				bo->getControllingPlayer() ? (Int)bo->getControllingPlayer()->getPlayerIndex() : -1,
+				bp->x, bp->y,
+				bo->getGeometryInfo().getBoundingCircleRadius(),
+				bo->getGeometryInfo().getMajorRadius(), bo->getGeometryInfo().getMinorRadius(),
+				bo->getPhysics()->getVelocityMagnitude(), (Int)isDoingGroundMovement(),
+				bd->x, bd->y, bv->x, bv->y);
+		}
+	}
+#endif
 	m_completedWaypoint = nullptr; // Reset so state machine update can set it if we just completed the path.
 
 	// assume we can sleep forever, unless the state machine (or turret, etc) demand otherwise
@@ -1073,6 +1141,56 @@ UpdateSleepTime AIUpdateInterface::update()
 	// which we just called. thus we should
 	// never have worry about waking ourselves up when this changes, since
 	// if it changes the code will always flow thru here anyway. (srj)
+	// Retro42 channel move: a member that took a short path back to its channel resumes the
+	// channel move when that path ends (the channel is still held for it).
+	if (m_movementComplete && m_channelRejoin && m_channelID != 0 && TheAI->findMoveChannel( m_channelID ) != nullptr)
+	{
+		m_movementComplete = FALSE;
+		m_channelRejoin = FALSE;
+		m_channelIndex = -1;
+		// (a place in a waiting row was abreast of where the unit left the channel: it is not kept)
+		if (m_channelSideMove)
+		{
+			m_channelBypass = FALSE;
+			m_channelSideMove = FALSE;
+		}
+		getStateMachine()->clear();
+		getStateMachine()->setState( AI_CHANNEL_MOVE );
+	}
+	// Retro42 channel move: a member that left the channel for an ordinary path to its slot
+	// (the escalation) and cannot move on that path either parks where it stands — in a street
+	// the parked army does not give way, and a mover standing still for good is the worst
+	// outcome; parked, it is the army's tail and the chain behind it can park too. The clock
+	// starts at the escalation (reset there) and the threshold is the time the members still
+	// moving would need to pass in SINGLE file — conservative, from bodies and braking alone.
+	if (m_channelID != 0 && !m_channelRejoin
+		&& getStateMachine()->getCurrentStateID() == AI_MOVE_TO
+		&& getStateMachine()->getTemporaryState() == INVALID_STATE_ID)
+	{
+		const PhysicsBehavior *ph = getObject()->getPhysics();
+		const Bool atRest = ph != nullptr && ph->getVelocityMagnitude() < 0.05f;
+		m_channelStopped = atRest ? m_channelStopped + 1 : 0;
+		const AI::MoveChannel *mc = TheAI->findMoveChannel( m_channelID );
+		if (mc != nullptr && m_curLocomotor != nullptr && m_channelStopped > 0)
+		{
+			const Real vmax = m_curLocomotor->getMaxSpeedForCondition( getObject()->getBodyModule()->getDamageState() );
+			const Real d = 2.0f * getObject()->getGeometryInfo().getMajorRadius();
+			// (in a shift the members on ordinary paths have left the count of those still on the
+			// channel, and they are the queue: every member counts)
+			const Int queued = mc->shift ? mc->members : mc->refs;
+			const Real tPass = (Real)(queued > 0 ? queued : 1) * (d + 0.5f * d) / (vmax > 0.01f ? vmax : 0.01f);
+			static const Bool s_noGiveup = channelRuleOff( "giveup" );
+			if ((Real)m_channelStopped > tPass && !s_noGiveup)
+			{
+#ifdef SAGE_TEST_HOOKS
+				if (getenv("GENERALS42_CHANLOG"))
+					fprintf(stderr, "[CHANFALLBACK] f%d id=%d reason=giveup stopped=%u\n", TheGameLogic->getFrame(), (Int)getObject()->getID(), m_channelStopped);
+#endif
+				m_channelStopped = 0;
+				aiIdle( CMD_FROM_AI );
+			}
+		}
+	}
 	if (m_movementComplete)
 	{
 		setQueueForPathTime(0);
@@ -1555,10 +1673,108 @@ Bool AIUpdateInterface::processCollision(PhysicsBehavior *physics, Object *other
 	if (aiOther == nullptr)
 		return FALSE;
 
+	// Retro42 channel move: a parked member of an order is the army standing; a mover of the
+	// same order stops for it (the contact rule) and never shoves it. Without this the arriving
+	// tail bounced the parked front row along, and parked units kept moving after arrival.
+	if (isIdle() && m_channelID != 0 && TheAI->sameMoveOrder( aiOther->getChannelID(), m_channelID ))
+		return FALSE;
+
 	Bool selfMoving = isMoving();
 	Bool otherMoving = ( aiOther && aiOther->isMoving() );
 	if (!isDoingGroundMovement()) return FALSE;
 	if (!aiOther->isDoingGroundMovement()) return FALSE;
+	// Channel move: spacing from other vehicles is the headway rule's job (AIChannelMove.cpp);
+	// the wait/blocked branches below would put their own speed caps on top of it, and the
+	// physics push-apart force (never applied to AI units in retail) reads as bumper cars. Bodies
+	// that touch separate by STOPPING: the one behind in the channel — or the one touching
+	// anything that is not a member — takes speed zero this frame and follows. Infantry are
+	// still moved aside the retail way.
+	// The channel rule applies only while the channel state is driving the unit. A detour
+	// (way-around, cutoff rejoin) is a temporary MoveTo state on top of it: the machine still
+	// reports AI_CHANNEL_MOVE, but the detouring unit follows an ordinary path and must be
+	// blocked the ordinary way, or it drives through every body it meets.
+	if (getStateMachine()->getCurrentStateID() == AI_CHANNEL_MOVE && !other->isKindOf(KINDOF_INFANTRY)
+		&& getStateMachine()->getTemporaryState() == INVALID_STATE_ID)
+	{
+		// only a body DIRECTLY ahead blocks me — ahead along my heading, and within our combined
+		// half-widths across it. A diagonal neighbour in a packed block does not: in a spawn block
+		// every unit touches a diagonal neighbour, and stopping for those held the whole block
+		// until its front row had driven away. Lanes are the headway rule's job.
+		const Coord3D *myDir = getObject()->getUnitDirectionVector2D();
+		const Real ddx = other->getPosition()->x - getObject()->getPosition()->x;
+		const Real ddy = other->getPosition()->y - getObject()->getPosition()->y;
+		const Real along  = myDir->x * ddx + myDir->y * ddy;
+		const Real across = (Real)fabs( -myDir->y * ddx + myDir->x * ddy );
+		const Real widths = getObject()->getGeometryInfo().getMinorRadius() + other->getGeometryInfo().getMinorRadius();
+		const PhysicsBehavior *myPhys = getObject()->getPhysics();
+		Bool yield = along > 0.0f && across < widths;
+		const Bool sameOrder = aiOther->getChannelID() == m_channelID && aiOther->getAIStateType() == AI_CHANNEL_MOVE;
+		if (yield && sameOrder)
+		{
+			// both moving on the same channel: the one behind yields; abreast, the higher id
+			const Real ds = aiOther->getChannelS() - m_channelS;
+			yield = ds > 0.0f || (ds == 0.0f && other->getID() < getObject()->getID());
+		}
+		if (yield)
+		{
+			// the touched body's speed along my heading: the contact stop is a follow, not a halt
+			const PhysicsBehavior *otherPhysV = other->getPhysics();
+			Real otherAlong = 0.0f;
+			if (otherPhysV != nullptr)
+			{
+				otherAlong = otherPhysV->getVelocity()->x * myDir->x + otherPhysV->getVelocity()->y * myDir->y;
+				if (otherAlong < 0.0f) otherAlong = 0.0f;
+			}
+			if (!m_channelContact || otherAlong < m_channelContactSpeed)
+				m_channelContactSpeed = otherAlong;
+			m_channelContact = TRUE;
+			// a STOPPED body that is no member of my order at all (another order's unit, a
+			// civilian vehicle) will not move for my queue: it is an obstacle. A parked member
+			// is the end of the queue, not an obstacle.
+			const PhysicsBehavior *otherPhys = other->getPhysics();
+			if (!TheAI->sameMoveOrder( aiOther->getChannelID(), m_channelID ) && (otherPhys == nullptr || otherPhys->getVelocityMagnitude() < 0.05f))
+				m_channelContactOutsider = TRUE;
+		}
+#ifdef SAGE_TEST_HOOKS
+		{
+			// GENERALS42_CHANLOG: every body contact seen by a channel mover
+			static const Bool s_cl = getenv("GENERALS42_CHANLOG") != nullptr;
+			if (s_cl)
+				fprintf(stderr, "[CONTACT] f%d id=%d ot=%d tmpl=%s along=%.0f across=%.0f w=%.0f closing=%d yield=%d v=%.2f ov=%.2f ost=%d\n", TheGameLogic->getFrame(), (Int)getObject()->getID(), (Int)other->getID(), other->getTemplate()->getName().str(), along, across, widths, (Int)(myPhys && along > 0.0f && (myPhys->getVelocity()->x * ddx + myPhys->getVelocity()->y * ddy) > 0.0f), (Int)yield, myPhys ? myPhys->getVelocityMagnitude() : -1.0f, other->getPhysics() ? other->getPhysics()->getVelocityMagnitude() : -1.0f, (Int)aiOther->getAIStateType());
+		}
+#endif
+		// Two bodies that overlap while both are slow (under half their top speed) are a static
+		// interpenetration — a spawn block, a merge that closed — and only the physics force can
+		// resolve it; at that speed it reads as settling. At speed there is no force: bodies
+		// separate by stopping and steering, never by a shove.
+		{
+			const PhysicsBehavior *myPh = getObject()->getPhysics();
+			const PhysicsBehavior *otPh = other->getPhysics();
+			const Real myMax = m_curLocomotor ? m_curLocomotor->getMaxSpeedForCondition( getObject()->getBodyModule()->getDamageState() ) : 1.0f;
+			const Real otMax = aiOther->getCurLocomotor() ? aiOther->getCurLocomotor()->getMaxSpeedForCondition( other->getBodyModule()->getDamageState() ) : 1.0f;
+			const Bool bothSlow = myPh && otPh && myPh->getVelocityMagnitude() < 0.5f * myMax && otPh->getVelocityMagnitude() < 0.5f * otMax;
+			// ... and both still moving members: a parked unit neither pushes nor is pushed
+			const Bool bothMoving = aiOther->getAIStateType() == AI_CHANNEL_MOVE;
+			// ... and not on the final approach (a unit holding a slot): there stopping and the
+			// headway rule separate bodies, and a push reads as bumping in the settling army
+			const Bool onApproach = m_channelPoint >= 0 || aiOther->getChannelPoint() >= 0;
+			// ... and one of them actually moving: a pair at rest with nothing commanded has nothing
+			// to settle, and a force between them only shakes both in place
+			const Bool oneMoving = myPh && otPh && (myPh->getVelocityMagnitude() > 0.05f || otPh->getVelocityMagnitude() > 0.05f);
+			static const Bool s_noPush = channelRuleOff( "push" );
+			if (bothSlow && bothMoving && oneMoving && !onApproach && !s_noPush)
+			{
+#ifdef SAGE_TEST_HOOKS
+				// GENERALS42_CHANLOG: every settling push, with where it happened
+				static const Bool s_pl = getenv("GENERALS42_CHANLOG") != nullptr;
+				if (s_pl)
+					fprintf(stderr, "[PUSH] f%d id=%d by=%d s=%.0f\n", TheGameLogic->getFrame(), (Int)getObject()->getID(), (Int)other->getID(), m_channelS);
+#endif
+				return TRUE;
+			}
+		}
+		return FALSE;
+	}
 	if (selfMoving)
 	{
 		Bool blocked = blockedBy(other);
@@ -2419,6 +2635,21 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 					}
 					break;
 
+				case POSITION_CRUISE:
+					{
+						// Channel move: the headway rule already chose the speed, and member spacing
+						// is its job, so the collision caps above do not apply here.
+						Real speed = m_desiredSpeed;
+						Real myMaxSpeed = m_curLocomotor->getMaxSpeedForCondition(getObject()->getBodyModule()->getDamageState());
+						if( speed == FAST_AS_POSSIBLE || speed > myMaxSpeed )
+							speed = myMaxSpeed;
+						TheAI->pathfinder()->updateLayer(getObject(), m_locomotorGoalLayer);
+						m_curLocomotor->locoUpdate_moveTowardsPosition(getObject(), m_locomotorGoalData,
+							m_locomotorGoalDist, speed, &blocked);
+						m_doFinalPosition = FALSE;
+					}
+					break;
+
 				case ANGLE:
 					{
 						m_curLocomotor->locoUpdate_moveTowardsAngle(getObject(), m_locomotorGoalData.x);
@@ -2515,6 +2746,15 @@ if (_isnan(m_locomotorGoalData.x) || _isnan(m_locomotorGoalData.y) || _isnan(m_l
 	DEBUG_CRASH(("NAN in setLocomotorGoalPositionExplicit"));
 }
 #endif
+}
+
+//-------------------------------------------------------------------------------------------------
+void AIUpdateInterface::setLocomotorGoalPositionCruise(const Coord3D& newPos, Real distRemaining, PathfindLayerEnum layer)
+{
+	m_locomotorGoalType = POSITION_CRUISE;
+	m_locomotorGoalData = newPos;
+	m_locomotorGoalDist = distRemaining;
+	m_locomotorGoalLayer = layer;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -3060,6 +3300,9 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 		case AICMD_MOVE_AWAY_FROM_UNIT:
 			privateMoveAwayFromUnit( parms->m_obj, parms->m_cmdSource );
 			break;
+		case AICMD_MOVE_ALONG_CHANNEL:
+			privateMoveAlongChannel( (UnsignedInt)parms->m_intValue, &parms->m_pos, parms->m_cmdSource );
+			break;
 		default:
 			DEBUG_CRASH(("unhandled AI command!"));
 			break;
@@ -3072,8 +3315,54 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 //
 
 /**
- * Move to given position(s)
+ * Drive to a position as a member of a group order. Given as a command, so that a unit with work
+ * of its own (a dozer, a troop crawler) ends that work as for any other order. A unit that does
+ * not take the command is no member: its share of the channel is given back.
  */
+void AIUpdateInterface::aiMoveAlongChannel( UnsignedInt channelID, const Coord3D *goal, CommandSourceType cmdSource, Real initialT, Bool hasInitialT )
+{
+	m_channelFrac = hasInitialT ? initialT : 0.0f;
+	m_channelPreset = hasInitialT;
+	AICommandParms parms( AICMD_MOVE_ALONG_CHANNEL, cmdSource );
+	parms.m_pos = *goal;
+	parms.m_intValue = (Int)channelID;
+	aiDoCommand( &parms );
+	if (m_channelID != channelID)
+	{
+		m_channelPreset = FALSE;
+		TheAI->releaseMoveChannel( channelID );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void AIUpdateInterface::privateMoveAlongChannel( UnsignedInt channelID, const Coord3D *goal, CommandSourceType cmdSource )
+{
+	if (getObject()->isMobile() == FALSE)
+		return;
+	getStateMachine()->clear();
+	setGoalPositionClipped( goal, cmdSource );
+	m_blockedFrames = 0;
+	m_isBlocked = FALSE;
+	m_isBlockedAndStuck = FALSE;
+	m_channelID = channelID;
+	m_channelBypass = FALSE;   // a decision of the previous order
+	m_channelSideMove = FALSE;
+	m_channelIndex = -1;
+	m_channelTarget = 0.0f;
+	m_channelLaneFrame = 0;
+	m_channelRow = -1;
+	m_channelStopped = 0;
+	m_channelVcmd = 0.0f;
+	m_channelAim = 0.0f;
+	m_channelRejoin = FALSE;
+	m_channelPoint = -1;
+	m_channelContact = FALSE;          // a touch under the previous order
+	m_channelContactOutsider = FALSE;
+	setLastCommandSource( cmdSource );
+	getStateMachine()->setState( AI_CHANNEL_MOVE );
+}
+
+//-------------------------------------------------------------------------------------------------
 void AIUpdateInterface::privateMoveToPosition( const Coord3D *pos, CommandSourceType cmdSource )
 {
 	if (getObject()->isMobile() == FALSE)
@@ -3431,6 +3720,13 @@ void AIUpdateInterface::privateMoveAwayFromUnit( Object *unit, CommandSourceType
 	// neither do the disabled: accepting the request would promise a move the frozen
 	// state machine can never execute, and the requester would wait on that promise
 	if (isUpdateFrozenByDisable())
+		return;
+
+	// Retro42 channel move: a parked member of an order is the army standing; it does not step
+	// aside for a straggler of its own order (the straggler stops for it, or parks in the tail).
+	// Otherwise every late unit's path through the parked army set the front rows walking.
+	if (isIdle() && m_channelID != 0 && unit != nullptr && unit->getAI() != nullptr
+		&& TheAI->sameMoveOrder( unit->getAI()->getChannelID(), m_channelID ))
 		return;
 
 	// Retro42 arrival: a SETTLED unit has arrived at its slot and is immovable to its group — it
@@ -5507,7 +5803,7 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 	// Interoperability with retail was already gone: our default-ON behaviour changes (harvester and
 	// dozer flee, auto-crush, crush-dodge, arrival, guard settle-facing, idle-scan backoff) desync a
 	// retail client within seconds regardless. See the retail-compatible-macros review note.
-	const XferVersion currentVersion = 7;
+	const XferVersion currentVersion = 11;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
 
@@ -5754,6 +6050,49 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 	}
 	else if (xfer->getXferMode() == XFER_LOAD)
 		m_laneBiasOn = FALSE;
+	// v8: channel move
+	if (version >= 8)
+	{
+		xfer->xferReal(&m_locomotorGoalDist);
+		xfer->xferUser(&m_locomotorGoalLayer, sizeof(m_locomotorGoalLayer));
+		xfer->xferUnsignedInt(&m_channelID);
+		xfer->xferInt(&m_channelIndex);
+		xfer->xferReal(&m_channelTarget);
+		xfer->xferUnsignedInt(&m_channelStopped);
+		xfer->xferBool(&m_channelRejoin);
+		xfer->xferInt(&m_channelPoint);
+	}
+	// v9: the preferred file
+	if (version >= 9)
+	{
+		xfer->xferReal(&m_channelFrac);
+		xfer->xferReal(&m_channelVcmd);
+		xfer->xferInt(&m_channelVcmdDir);
+		xfer->xferInt(&m_channelRow);
+		xfer->xferReal(&m_channelStartS);
+	}
+	else if (xfer->getXferMode() == XFER_LOAD)
+	{
+		m_channelFrac = 0.0f;
+		m_channelRow = -1;
+		m_channelStartS = 0.0f;
+	}
+	// v10: the lane law's decision clock
+	if (version >= 10)
+		xfer->xferUnsignedInt(&m_channelLaneFrame);
+	else if (xfer->getXferMode() == XFER_LOAD)
+		m_channelLaneFrame = 0;
+	// v11: the channel move's aim distance
+	if (version >= 11)
+		xfer->xferReal(&m_channelAim);
+	else if (xfer->getXferMode() == XFER_LOAD)
+		m_channelAim = 0.0f;
+	if (version < 8 && xfer->getXferMode() == XFER_LOAD)
+	{
+		m_channelID = 0;
+		m_channelIndex = -1;
+		m_channelTarget = 0.0f;
+	}
 }
 
 // ------------------------------------------------------------------------------------------------

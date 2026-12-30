@@ -728,6 +728,7 @@ AIStateMachine::AIStateMachine( Object *obj, AsciiString name ) : StateMachine( 
 	defineState( AI_RAPPEL_INTO,								newInstance(AIRappelState)( this ), AI_IDLE, AI_IDLE );
 	defineState( AI_BUSY,												newInstance(AIBusyState)( this ), AI_IDLE, AI_IDLE );
 	defineState( AI_ATTACK_FOLLOW_PATH,					newInstance(AIAttackFollowPathState)( this ), AI_IDLE, AI_IDLE );
+	defineState( AI_CHANNEL_MOVE,								newInstance(AIChannelMoveState)( this ), AI_IDLE, AI_IDLE );
 }
 
 //----------------------------------------------------------------------------------------------------------

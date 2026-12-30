@@ -73,6 +73,7 @@ AIGroup::AIGroup()
 {
 //	DEBUG_LOG(("***AIGROUP %x is being constructed.", this));
 	m_groundPath = nullptr;
+	m_shiftOrder = false;
 	m_anchorsOnly = false;
 	m_arrivalTotalHint = 0;
 	m_speed = 0.0f;
@@ -116,6 +117,7 @@ AIGroup::~AIGroup()
 
 	deleteInstance(m_groundPath);
 	m_groundPath = nullptr;
+	m_channel.clear();
 
 	//DEBUG_LOG(( "AIGroup #%d destroyed", m_id ));
 }
@@ -449,6 +451,7 @@ void AIGroup::recompute()
 
 	deleteInstance(m_groundPath);
 	m_groundPath = nullptr;
+	m_channel.clear();
 
 	m_speed = 9999999999.9f;
 
@@ -604,7 +607,7 @@ static Bool groupNoCorridor()
 // settle, 1.3-1.8x wander). =0 falls back to the 1D fan spread + retail arrival.
 static Bool getGroupArrival()
 {
-	// Default ON (play-test approved): the far-fill blob arrival. GENERALS42_ARRIVE=0 reverts to the
+	// Default ON: the far-fill blob arrival. GENERALS42_ARRIVE=0 reverts to the
 	// 1D fan spread + retail arrival.
 	static const Bool s_on = !getenv("GENERALS42_ARRIVE") || atoi(getenv("GENERALS42_ARRIVE")) != 0;
 	return s_on;
@@ -772,6 +775,8 @@ static Int getFanWideLanes(Int numUnits)
 /**
  * Move to given position(s)
  */
+static Bool channelMoveOn();
+
 Bool AIGroup::friend_computeGroundPath( const Coord3D *pos, CommandSourceType cmdSource )
 
 {
@@ -838,6 +843,72 @@ Bool AIGroup::friend_computeGroundPath( const Coord3D *pos, CommandSourceType cm
 	}
 
 	if(centerVehicle==nullptr) return false;
+	// Retro42 channel move: a shift — the destination is nearer than the group is wide (see
+	// friend_moveAlongChannel). Its members drive straight to their places wherever the ground
+	// lets them; the route is the way of those it does not let, the members with no straight
+	// line to the destination. So the route is laid for them: from the one of them nearest
+	// their own middle, and carried back over them only. (Laid from the middle of the whole
+	// group, which may stand on both sides of an obstacle, the route starts wherever that
+	// middle happens to fall, and the members who need it stand beside it or behind it.)
+	std::set<Object *> walled;
+	m_shiftOrder = false;
+	m_shiftWalled.clear();
+	{
+		static const Bool s_shift = !channelRuleOff( "shift" );
+		static const Bool s_shiftRoute = !channelRuleOff( "shiftroute" );
+		if (channelMoveOn() && s_shift)
+		{
+			Real extent2 = 0.0f;
+			Int ground = 0;
+			for( i = m_memberList.begin(); i != m_memberList.end(); ++i )
+			{
+				Object *obj = (*i);
+				if (obj->isDisabledByType( DISABLED_HELD ) || obj->getAI() == nullptr)
+					continue;
+				if (!obj->isKindOf( KINDOF_VEHICLE ) || obj->isKindOf( KINDOF_AIRCRAFT ))
+					continue;
+				++ground;
+				const Real e2 = sqr( obj->getPosition()->x - center.x ) + sqr( obj->getPosition()->y - center.y );
+				if (e2 > extent2) extent2 = e2;
+			}
+			if (ground > 1 && sqr( pos->x - center.x ) + sqr( pos->y - center.y ) < 4.0f * extent2)
+			{
+				m_shiftOrder = true;
+				Coord3D wc;
+				wc.x = wc.y = wc.z = 0.0f;
+				for( i = m_memberList.begin(); i != m_memberList.end(); ++i )
+				{
+					Object *obj = (*i);
+					if (obj->isDisabledByType( DISABLED_HELD ) || obj->getAI() == nullptr)
+						continue;
+					if (!obj->isKindOf( KINDOF_VEHICLE ) || obj->isKindOf( KINDOF_AIRCRAFT ))
+						continue;
+					if (TheAI->pathfinder()->isLinePassable( obj, obj->getAI()->getLocomotorSet().getValidSurfaces(), obj->getLayer(),
+							*obj->getPosition(), *pos, false, true ))
+						continue;
+					walled.insert( obj );
+					m_shiftWalled.push_back( obj->getID() );
+					wc.x += obj->getPosition()->x;
+					wc.y += obj->getPosition()->y;
+				}
+				// (GENERALS42_CHANOFF=shiftroute: the route of any order, from the middle of the whole group)
+				if (!s_shiftRoute)
+					walled.clear();
+				if (!walled.empty())
+				{
+					wc.x /= (Real)walled.size();
+					wc.y /= (Real)walled.size();
+					Real best2 = 1.0e30f;
+					for (std::set<Object *>::iterator w = walled.begin(); w != walled.end(); ++w)
+					{
+						const Real d2 = sqr( (*w)->getPosition()->x - wc.x ) + sqr( (*w)->getPosition()->y - wc.y );
+						// (equal distances go to the lower id: the set is ordered by address, which is not the same on every machine)
+						if (d2 < best2 || (d2 == best2 && (*w)->getID() < centerVehicle->getID())) { best2 = d2; centerVehicle = *w; }
+					}
+				}
+			}
+		}
+	}
 	center = *centerVehicle->getPosition();
 
 	dx = max.x - min.x;
@@ -882,10 +953,294 @@ Bool AIGroup::friend_computeGroundPath( const Coord3D *pos, CommandSourceType cm
 	}
 	if (!closeEnough) return false;
 
+	// (Beginning the route at the member farthest from the destination instead of the centre vehicle
+	// was measured: where the army stands round a building it halves the members cut off behind the
+	// route's first point and the driving against the column that follows, but the route then runs
+	// along one edge of the army instead of through its middle, and on three other maps units were
+	// lost by the dozen and the march took a fifth to a half longer. Not kept. The members behind
+	// the first point need the channel carried back over them, not the route moved to them.)
 	m_groundPath = TheAI->pathfinder()->findGroundPath(&center, pos, getGroupPathDiameter(), false);
 	groupLogPath("computeGroundPath", m_groundPath, (Int)m_memberList.size(), &center, pos);
+	// The channel: the route resampled with its clear width measured perpendicular to travel.
+	// Built for the centre vehicle's locomotor and sized to this order's footprint.
+	m_channel.clear();
+	if (m_groundPath != nullptr && centerVehicle->getAI() != nullptr)
+	{
+		m_channel.build( m_groundPath, centerVehicle->getAI()->getLocomotorSet().getValidSurfaces(),
+						 centerVehicle->getCrusherLevel() > 0,
+						 2.0f * centerVehicle->getGeometryInfo().getBoundingCircleRadius(),
+						 numVehicles + numInfantry );
+		// GENERALS42_LEADBACK=1 (opt-in): a member standing BEHIND the route's first node has no
+		// channel under it. The channel is carried back along the first segment's direction, but
+		// where that segment is a short jog round an obstacle the direction does not point at the
+		// army's rear and the extension stops at the obstacle. When a ground vehicle of the order
+		// still projects behind the channel's start by more than its own length, the way from the
+		// rearmost such member to the centre vehicle is found and the channel is rebuilt with it in
+		// front: the route itself is where it was, and it now begins behind every member. Where no
+		// member is behind the start nothing changes.
+		static const Bool s_leadBack = channelSwitch( "GENERALS42_LEADBACK", 1.0f ) != 0.0f;
+		if (s_leadBack && m_channel.isValid())
+		{
+			const Real unitDia = 2.0f * centerVehicle->getGeometryInfo().getBoundingCircleRadius();
+			Object *rear = nullptr;
+			Real rearS = -unitDia;
+			Real frontS = -1.0e30f;
+			for( i = m_memberList.begin(); i != m_memberList.end(); ++i )
+			{
+				Object *obj = (*i);
+				if (obj->isDisabledByType( DISABLED_HELD ) || obj->getAI() == nullptr)
+					continue;
+				if (!obj->isKindOf( KINDOF_VEHICLE ) || obj->isKindOf( KINDOF_AIRCRAFT ))
+					continue;
+				// (a shift: the route is the way of the members with no straight line only)
+				if (!walled.empty() && walled.count( obj ) == 0)
+					continue;
+				const ChannelCoord cc = m_channel.project( *obj->getPosition(), -1 );
+				if (cc.s < rearS)
+				{
+					rearS = cc.s;
+					rear = obj;
+				}
+				if (cc.s > frontS)
+					frontS = cc.s;
+			}
+			if (rear != nullptr)
+			{
+				// The lead ends on the route abreast of the army's foremost member: within the ground
+				// the army covers the channel is the way from its rear to its front, and the route
+				// takes over where the army ends. Ending it at the centre vehicle, the way from the
+				// rear can reach that vehicle from the far side and the channel turns back on itself
+				// there. (GENERALS42_CHANOFF=leadfront ends it at the centre vehicle.)
+				static const Bool s_leadFront = !channelRuleOff( "leadfront" );
+				Coord3D join = center;
+				Bool joinAhead = false;
+				const ChannelCoord c0 = m_channel.project( center, -1 );
+				if (s_leadFront && frontS > c0.s + unitDia && frontS < m_channel.length() - unitDia)
+				{
+					PathfindLayerEnum joinLayer = LAYER_GROUND;
+					m_channel.pointAt( frontS, 0.0f, &join, &joinLayer );
+					join.z = TheTerrainLogic->getLayerHeight( join.x, join.y, joinLayer );
+					joinAhead = true;
+				}
+				Path *lead = TheAI->pathfinder()->findGroundPath( rear->getPosition(), &join, getGroupPathDiameter(), false );
+				if (lead != nullptr)
+				{
+					m_channel.clear();
+					m_channel.build( m_groundPath, centerVehicle->getAI()->getLocomotorSet().getValidSurfaces(),
+									 centerVehicle->getCrusherLevel() > 0, unitDia, numVehicles + numInfantry, lead, joinAhead ? &join : nullptr );
+					deleteInstance( lead );
+				}
+			}
+		}
+#ifdef SAGE_TEST_HOOKS
+		m_channel.log("computeGroundPath", (Int)m_memberList.size());
+#endif
+	}
 	return m_groundPath!=nullptr;
 
+}
+
+// Retro42 group movement: channel move (work in progress, opt-in with GENERALS42_CHANNEL=1;
+// the default is the corridor, waves and per-unit paths). One channel per order; every ground
+// vehicle steers along it by the headway rule (AIChannelMove.cpp). Infantry and units the
+// channel cannot take stay on the per-unit path below.
+static Bool channelMoveOn()
+{
+	static const Bool s_on = (getenv("GENERALS42_CHANNEL") != nullptr && atoi(getenv("GENERALS42_CHANNEL")) != 0);
+	return s_on;
+}
+
+Bool AIGroup::friend_moveAlongChannel( const Coord3D *pos, CommandSourceType cmdSource, std::set<Object *>& handled )
+{
+	if (!friend_computeGroundPath( pos, cmdSource ))
+		return false;
+	if (!m_channel.isValid())
+		return false;
+	std::vector<Object *> movers;
+	for (std::list<Object *>::iterator i = m_memberList.begin(); i != m_memberList.end(); ++i)
+	{
+		Object *obj = *i;
+		AIUpdateInterface *ai = obj->getAIUpdateInterface();
+		if (ai == nullptr || !obj->isKindOf( KINDOF_VEHICLE ) || obj->isKindOf( KINDOF_AIRCRAFT )
+				|| obj->isKindOf( KINDOF_IMMOBILE ) || obj->isDisabledByType( DISABLED_HELD )
+				|| !obj->isMobile() || !ai->isDoingGroundMovement())
+			continue;
+		movers.push_back( obj );
+	}
+	if (movers.size() < 2)
+		return false;
+	const UnsignedInt id = TheAI->registerMoveChannel( m_channel, *pos, (Int)movers.size() );
+	{
+		// stop points: one per mover, spaced by the largest mover's visible size
+		Real pitch = 0.0f;
+		for (size_t m = 0; m < movers.size(); ++m)
+		{
+			const Real dia = 2.0f * movers[m]->getGeometryInfo().getBoundingCircleRadius();
+			if (dia > pitch) pitch = dia;
+		}
+		AI::MoveChannel *mc = TheAI->findMoveChannel( id );
+		if (mc != nullptr)
+		{
+			m_channel.buildStopPoints( (Int)movers.size(), pitch, mc->points );
+#ifdef SAGE_TEST_HOOKS
+			if (groupLogOn())
+				for (size_t k = 0; k < mc->points.size(); ++k)
+					fprintf(stderr, "[STOPPT] ch=%u k=%d s=%.0f t=%.0f\n", id, (Int)k, mc->points[k].s, mc->points[k].t);
+#endif
+		}
+	}
+	// Each member's PREFERRED file for the move: a fraction of the usable width on its side of
+	// the route (-1..1) from its lateral rank in the order. A unit moves to that file whenever
+	// it is empty ahead, so the order spreads over whatever width the channel has instead of
+	// platooning in the files the start squeezed it into; a blocked file is still left by the
+	// ordinary file scan.
+	std::vector<std::pair<Real, Object *> > byT;
+	Real widest = 0.0f;
+	for (size_t m = 0; m < movers.size(); ++m)
+	{
+		const ChannelCoord cc = m_channel.project( *movers[m]->getPosition(), -1 );
+		byT.push_back( std::make_pair( cc.t, movers[m] ) );
+		const Real wm = 2.0f * movers[m]->getGeometryInfo().getMinorRadius();
+		if (wm > widest) widest = wm;
+	}
+	std::stable_sort( byT.begin(), byT.end(), firstIsLess );   // by lateral position, then list order
+	// the slowest member's top speed, for the group-pace option
+	{
+		AI::MoveChannel *mcp = TheAI->findMoveChannel( id );
+		if (mcp != nullptr)
+		{
+			Real slowest = 1.0e30f;
+			for (size_t m = 0; m < movers.size(); ++m)
+			{
+				AIUpdateInterface *mai = movers[m]->getAIUpdateInterface();
+				if (mai && mai->getCurLocomotor())
+				{
+					const Real vm = mai->getCurLocomotor()->getMaxSpeedForCondition( movers[m]->getBodyModule()->getDamageState() );
+					if (vm < slowest) slowest = vm;
+				}
+			}
+			mcp->paceVmax = slowest < 1.0e29f ? slowest : 0.0f;
+		}
+	}
+	(void)widest;
+	for (size_t m = 0; m < byT.size(); ++m)
+	{
+		Object *obj = byT[m].second;
+		const Real frac = -1.0f + (2.0f * (Real)m + 1.0f) / (Real)byT.size();
+		TheAI->pathfinder()->removeGoal( obj );
+		obj->setFormationID( NO_FORMATION_ID );
+		obj->getAIUpdateInterface()->aiMoveAlongChannel( id, pos, cmdSource, frac, TRUE );
+		// where it starts: the exit rule holds a tank that has not yet moved a length from here
+		obj->getAIUpdateInterface()->setChannelStartS( m_channel.project( *obj->getPosition(), -1 ).s );
+	}
+	// A shift: the destination is nearer than the group is wide. No member has a road to drive
+	// before the layout — the layout is beside or among them — so the order is not a column
+	// arriving at a destination but a body changing its place. Every member gets its stop point
+	// now, by the one assignment that is nearest to moving the whole group by one vector (the
+	// least total squared difference between where a member stands in the group and where its
+	// point lies in the layout), and drives straight to it (AIChannelMove.cpp). Neighbours stay
+	// neighbours and the ways run side by side. (Claimed one by one as on a road, the points go
+	// to whoever updates first, the ways cross, and members beside or beyond the short route
+	// have no place on it at all.)
+	// (GENERALS42_CHANOFF=shift: every order is a road.)
+	{
+		static const Bool s_shift = !channelRuleOff( "shift" );
+		AI::MoveChannel *mc = TheAI->findMoveChannel( id );
+		const Int n = (Int)byT.size();
+		if (s_shift && mc != nullptr && n > 1 && (Int)mc->points.size() == n)
+		{
+			std::vector<Coord3D> up( n ), pp( n );
+			Coord3D uc, pc;
+			uc.x = uc.y = uc.z = pc.x = pc.y = pc.z = 0.0f;
+			for (Int k = 0; k < n; ++k)
+			{
+				up[k] = *byT[k].second->getPosition();
+				m_channel.pointAt( mc->points[k].s, mc->points[k].t, &pp[k] );
+				uc.x += up[k].x; uc.y += up[k].y; pc.x += pp[k].x; pc.y += pp[k].y;
+			}
+			uc.x /= (Real)n; uc.y /= (Real)n; pc.x /= (Real)n; pc.y /= (Real)n;
+			Real extent2 = 0.0f;
+			for (Int k = 0; k < n; ++k)
+			{
+				const Real e2 = sqr( up[k].x - uc.x ) + sqr( up[k].y - uc.y );
+				if (e2 > extent2) extent2 = e2;
+			}
+			if (m_shiftOrder)
+			{
+				// the assignment problem, by the Hungarian method with potentials (1-based arrays)
+				std::vector<Real> pu( n + 1, 0.0f ), pv( n + 1, 0.0f ), minv( n + 1 );
+				std::vector<Int> match( n + 1, 0 ), way( n + 1, 0 );
+				std::vector<char> used( n + 1 );
+				for (Int i = 1; i <= n; ++i)
+				{
+					match[0] = i;
+					Int j0 = 0;
+					std::fill( minv.begin(), minv.end(), 1.0e30f );
+					std::fill( used.begin(), used.end(), 0 );
+					do
+					{
+						used[j0] = 1;
+						const Int i0 = match[j0];
+						Real delta = 1.0e30f;
+						Int j1 = 0;
+						for (Int j = 1; j <= n; ++j)
+						{
+							if (used[j]) continue;
+							const Real cost = sqr( (up[i0 - 1].x - uc.x) - (pp[j - 1].x - pc.x) ) + sqr( (up[i0 - 1].y - uc.y) - (pp[j - 1].y - pc.y) );
+							const Real cur = cost - pu[i0] - pv[j];
+							if (cur < minv[j]) { minv[j] = cur; way[j] = j0; }
+							if (minv[j] < delta) { delta = minv[j]; j1 = j; }
+						}
+						for (Int j = 0; j <= n; ++j)
+						{
+							if (used[j]) { pu[match[j]] += delta; pv[j] -= delta; }
+							else minv[j] -= delta;
+						}
+						j0 = j1;
+					} while (match[j0] != 0);
+					do
+					{
+						const Int j1 = way[j0];
+						match[j0] = match[j1];
+						j0 = j1;
+					} while (j0 != 0);
+				}
+				// ... and the point is the member's from now only where the member has a straight
+				// line over the ground to the destination. A member without one takes the road, and
+				// arrives at the layout in the order of the road, not in the order it stood in:
+				// given its point now, it would find the way to it closed by members that came off
+				// the road before it and parked. Its point stays free, and it claims one when it
+				// arrives, the farthest first, as on any road.
+				// (GENERALS42_CHANOFF=shiftclaim: every member keeps the point given here.)
+				static const Bool s_shiftClaim = !channelRuleOff( "shiftclaim" );
+				Int kept = 0;
+				for (Int j = 1; j <= n; ++j)
+				{
+					Object *obj = byT[match[j] - 1].second;
+					if (s_shiftClaim && std::find( m_shiftWalled.begin(), m_shiftWalled.end(), obj->getID() ) != m_shiftWalled.end())
+						continue;
+					++kept;
+					mc->points[j - 1].owner = obj->getID();
+					obj->getAIUpdateInterface()->setChannelPoint( j - 1 );
+					obj->getAIUpdateInterface()->setChannelTarget( mc->points[j - 1].t );
+				}
+				mc->shift = true;
+#ifdef SAGE_TEST_HOOKS
+				if (groupLogOn())
+					fprintf(stderr, "[SHIFT] f%d ch=%u members=%d straight=%d trip=%.0f extent=%.0f\n", (Int)TheGameLogic->getFrame(), id, n, kept,
+						(Real)sqrt( sqr( pc.x - uc.x ) + sqr( pc.y - uc.y ) ), (Real)sqrt( extent2 ));
+#endif
+			}
+		}
+	}
+	for (size_t m = 0; m < byT.size(); ++m)
+		handled.insert( byT[m].second );
+#ifdef SAGE_TEST_HOOKS
+	if (groupLogOn())
+		fprintf(stderr, "[GROUPLOG] f%d channelMove id=%u members=%d of %d to=(%.0f,%.0f) len=%.0f\n",
+			TheGameLogic->getFrame(), id, (Int)movers.size(), (Int)m_memberList.size(), pos->x, pos->y, m_channel.length());
+#endif
+	return true;
 }
 
 static void clampToMap(Coord3D *dest, PlayerType pt)
@@ -2019,6 +2374,15 @@ void AIGroup::groupMoveToPosition( const Coord3D *p_posIn, Bool addWaypoint, Com
 	Bool tightenGroup = FALSE;
 
 	Bool isFormation = getMinMaxAndCenter( &min, &max, &center );
+#ifdef SAGE_TEST_HOOKS
+	// GENERALS42_ORDERLOG=1: one line per group move order (who, where from, where to)
+	{
+		static const Bool s_orderLog = getenv("GENERALS42_ORDERLOG") != nullptr;
+		if (s_orderLog && cmdSource == CMD_FROM_PLAYER)
+			fprintf(stderr, "[GROUPORDER] f%d members=%d box=(%.0f,%.0f)-(%.0f,%.0f) center=(%.0f,%.0f) to=(%.0f,%.0f) waypoint=%d\n",
+				(Int)TheGameLogic->getFrame(), (Int)m_memberList.size(), min.x, min.y, max.x, max.y, center.x, center.y, pos->x, pos->y, (Int)addWaypoint);
+	}
+#endif
 	if (addWaypoint)
   {
     isFormation = false;
@@ -2034,11 +2398,20 @@ void AIGroup::groupMoveToPosition( const Coord3D *p_posIn, Bool addWaypoint, Com
 
 	// a new order for these units cancels any wave still waiting for them
 	TheAI->cancelMoveWavesFor(m_memberList);
+	// Channel move: one channel for the whole order, no waves and no corridor.
+	std::set<Object *> channelHandled;
+	Bool channelDispatched = false;
+	if (channelMoveOn() && !addWaypoint && !isFormation)
+	{
+		if (m_dirty)
+			recompute();
+		channelDispatched = friend_moveAlongChannel( pos, cmdSource, channelHandled );
+	}
 
 	// Move waves: above the corridor cap, only the nearest wave moves now; the rest queue up.
 	MemberListScope* waveScope = nullptr;
 	std::list<Object *> waveMembers;
-	if (!addWaypoint && !isFormation && !groupNoCorridor() && groupWavesOn() && cmdSource == CMD_FROM_PLAYER
+	if (!channelDispatched && !addWaypoint && !isFormation && !groupNoCorridor() && groupWavesOn() && cmdSource == CMD_FROM_PLAYER
 			&& (Int)m_memberList.size() > groupCorridorMaxUnits())
 	{
 		std::vector<std::pair<Real, Object *> > byDist;
@@ -2099,7 +2472,7 @@ void AIGroup::groupMoveToPosition( const Coord3D *p_posIn, Bool addWaypoint, Com
 
 	// units the corridor movers dispatched; the per-unit loop below skips them
 	std::set<Object *> corridorHandled;
-	if (!addWaypoint && !isFormation && !groupNoCorridor()) {
+	if (!channelDispatched && !addWaypoint && !isFormation && !groupNoCorridor()) {
 		std::vector<std::vector<Object *> > clusters;
 		if (groupClusterOn())
 			buildMoveClusters(m_memberList, clusters);
@@ -2214,6 +2587,9 @@ void AIGroup::groupMoveToPosition( const Coord3D *p_posIn, Bool addWaypoint, Com
 		}
 		if( (*i)->getAI()==nullptr )
 		{
+			continue;
+		}
+		if (channelHandled.count(*i)) {
 			continue;
 		}
 		if ((*i)->isKindOf(KINDOF_INFANTRY) && corridorHandled.count(*i)) {

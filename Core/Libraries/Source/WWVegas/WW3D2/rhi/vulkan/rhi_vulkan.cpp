@@ -90,6 +90,11 @@
 #endif
 #ifdef SAGE_HAS_LIBPNG
 #include <png.h>
+
+// GENERALS42_CAPTURE_EVERY takes its pictures only while this is non-zero. A test hook in the game
+// logic closes it outside a window of simulation frames (GENERALS42_CAPTURE_WINDOW), so a long run
+// can be photographed for a few seconds of interest instead of from its first frame.
+int g_generals42CaptureOpen = 1;
 #endif
 
 // Retro42 diagnostic: set to 1 (SDL3GameEngine F9 handler) to dump the NEXT frame to
@@ -652,9 +657,12 @@ public:
 		m_inRenderPass = false;
 
 		// Periodic sampling (GENERALS42_CAPTURE_EVERY): synthesize a live capture on the cadence frames.
-		if (m_captureEvery > 0 && !m_capEveryOut.empty() && m_frameCounter > 0
+		if (m_captureEvery > 0 && !m_capEveryOut.empty() && m_frameCounter > 0 && g_generals42CaptureOpen != 0
 		    && (m_frameCounter % (uint64_t)m_captureEvery) == 0 && m_captureFrame < 0) {
 			char nm[512]; snprintf(nm, sizeof nm, "%s_f%07lld.bmp", m_capEveryOut.c_str(), (long long)m_frameCounter);
+			// one line per periodic capture, so a reader of the log can tell which simulation frame
+			// each picture belongs to from the lines around it
+			fprintf(stderr, "[CAPTURE] %s\n", nm);
 			m_captureOut = nm; m_captureFrame = (int64_t)m_frameCounter; m_liveCapture = true;
 		}
 		const bool doCapture = (m_captureFrame >= 0 && (int64_t)m_frameCounter == m_captureFrame && !m_captureOut.empty());

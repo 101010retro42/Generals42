@@ -49,6 +49,8 @@
 #include "GameLogic/Armor.h"
 #include "GameLogic/AISmartBehavior.h"
 
+extern void channelMoveReset();   // AIChannelMove.cpp
+
 extern void addIcon(const Coord3D *pos, Real width, Int numFramesDuration, RGBColor color);
 
 
@@ -307,6 +309,7 @@ AI::AI()
 {
 	m_aiData = NEW TAiData;
 	m_pathfinder = NEW Pathfinder;
+	m_nextMoveChannelID = 1;
 	m_nextFormationID = NO_FORMATION_ID;
 }
 
@@ -353,6 +356,11 @@ void AI::reset()
 	m_nextGroupID = 0;
 	m_nextFormationID = NO_FORMATION_ID;
 	getNextFormationID(); // increment once past NO_FORMATION_ID.  jba.
+	for (size_t c = 0; c < m_moveChannels.size(); ++c)
+		delete m_moveChannels[c];
+	m_moveChannels.clear();
+	channelMoveReset();
+	m_nextMoveChannelID = 1;
 }
 
 /**
@@ -1243,7 +1251,7 @@ void AI::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 2;
+	XferVersion currentVersion = 4;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1268,6 +1276,119 @@ void AI::xfer( Xfer *xfer )
 			for (UnsignedShort i = 0; i < n; ++i)
 				xfer->xferObjectID( &mw.ids[i] );
 		}
+	}
+	// v3: move channels
+	if (version >= 3)
+	{
+		xfer->xferUnsignedInt( &m_nextMoveChannelID );
+		UnsignedShort count = (UnsignedShort)m_moveChannels.size();
+		xfer->xferUnsignedShort( &count );
+		if (xfer->getXferMode() == XFER_LOAD)
+		{
+			for (size_t c = 0; c < m_moveChannels.size(); ++c)
+				delete m_moveChannels[c];
+			m_moveChannels.clear();
+			for (UnsignedShort c = 0; c < count; ++c)
+				m_moveChannels.push_back( new MoveChannel() );
+		}
+		for (UnsignedShort c = 0; c < count; ++c)
+		{
+			MoveChannel *mc = m_moveChannels[c];
+			xfer->xferUnsignedInt( &mc->id );
+			xfer->xferCoord3D( &mc->goal );
+			xfer->xferInt( &mc->members );
+			xfer->xferInt( &mc->refs );
+			xfer->xferReal( &mc->parkedEdge );
+			xfer->xferReal( &mc->paceVmax );
+			if (version >= 4)
+			{
+				Int rowsReleased = 0;   // v4 saved the dispatch rows' release; the rows are gone
+				xfer->xferInt( &rowsReleased );
+			}
+			mc->channel.xfer( xfer );
+			UnsignedShort np = (UnsignedShort)mc->points.size();
+			xfer->xferUnsignedShort( &np );
+			if (xfer->getXferMode() == XFER_LOAD)
+				mc->points.resize( np );
+			for (UnsignedShort k = 0; k < np; ++k)
+			{
+				xfer->xferReal( &mc->points[k].s );
+				xfer->xferReal( &mc->points[k].t );
+				xfer->xferObjectID( &mc->points[k].owner );
+			}
+		}
+	}
+}
+
+//-----------------------------------------------------------------------------
+UnsignedInt AI::registerMoveChannel( const GroupChannel& channel, const Coord3D& goal, Int members )
+{
+	MoveChannel *mc = new MoveChannel();
+	mc->id = m_nextMoveChannelID++;
+	if (m_nextMoveChannelID == 0) m_nextMoveChannelID = 1;
+	mc->channel = channel;
+	mc->goal = goal;
+	mc->members = members;
+	mc->refs = members;
+	mc->parkedEdge = 0.0f;
+	mc->shift = false;
+	mc->paceVmax = 0.0f;
+	m_moveChannels.push_back( mc );
+	return mc->id;
+}
+
+//-----------------------------------------------------------------------------
+Bool AI::sameMoveOrder( UnsignedInt a, UnsignedInt b )
+{
+	if (a == 0 || b == 0) return FALSE;
+	return a == b;
+}
+
+//-----------------------------------------------------------------------------
+AI::MoveChannel* AI::findMoveChannel( UnsignedInt id )
+{
+	if (id == 0) return nullptr;
+	for (size_t c = 0; c < m_moveChannels.size(); ++c)
+		if (m_moveChannels[c]->id == id)
+			return m_moveChannels[c];
+	return nullptr;
+}
+
+//-----------------------------------------------------------------------------
+void AI::releaseMoveChannel( UnsignedInt id )
+{
+	if (id == 0) return;
+	for (size_t c = 0; c < m_moveChannels.size(); ++c)
+	{
+		MoveChannel *mc = m_moveChannels[c];
+		if (mc->id != id) continue;
+		--mc->refs;
+#ifdef SAGE_TEST_HOOKS
+		if (getenv("GENERALS42_CHANLOG"))
+			fprintf(stderr, "[CHANREF] f%d ch=%u refs=%d\n", TheGameLogic->getFrame(), id, mc->refs);
+#endif
+		if (mc->refs <= 0)
+		{
+			// The count is bookkeeping; the truth is the objects. A channel is destroyed only when
+			// no unit is still moving or rejoining on it (a unit whose channel vanishes under it
+			// fails its move and goes idle in the open). Once per order, over the object list.
+			Int still = 0;
+			for (Object *o = TheGameLogic->getFirstObject(); o != nullptr; o = o->getNextObject())
+			{
+				AIUpdateInterface *oai = o->getAI();
+				if (oai == nullptr || oai->getChannelID() != id) continue;
+				if (oai->getAIStateType() == AI_CHANNEL_MOVE || oai->getChannelRejoin())
+					++still;
+			}
+			if (still > 0)
+			{
+				mc->refs = still;
+				return;
+			}
+			delete mc;
+			m_moveChannels.erase( m_moveChannels.begin() + c );
+		}
+		return;
 	}
 }
 

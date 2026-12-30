@@ -294,6 +294,7 @@ protected:
 	virtual void privateWanderInPlace( CommandSourceType cmdSource );	///< Wander around the current position.
 	virtual void privatePanic( const Waypoint *way, CommandSourceType cmdSource );	///< Run screaming down the waypoint path.
 	virtual void privateBusy( CommandSourceType cmdSource );	///< Transition to the busy state
+	void privateMoveAlongChannel( UnsignedInt channelID, const Coord3D *goal, CommandSourceType cmdSource );	///< Drive as a member of a group order.
 	virtual void privateMoveAwayFromUnit( Object *unit, CommandSourceType cmdSource );	///< Move out of the way of a unit.
 
 
@@ -410,6 +411,54 @@ public:
 
 	AIGroup *getGroup();
 
+	// Retro42 group movement: this unit moves along TheAI's move channel channelID (0 = none).
+	void aiMoveAlongChannel( UnsignedInt channelID, const Coord3D *goal, CommandSourceType cmdSource, Real initialT = 0.0f, Bool hasInitialT = FALSE );
+	Bool getChannelPreset() const { return m_channelPreset; }
+	void setChannelPreset( Bool b ) { m_channelPreset = b; }
+	UnsignedInt getChannelID() const { return m_channelID; }
+	void setChannelID( UnsignedInt id ) { m_channelID = id; }
+	Int getChannelIndex() const { return m_channelIndex; }
+	void setChannelIndex( Int i ) { m_channelIndex = i; }
+	Real getChannelTarget() const { return m_channelTarget; }
+	Real getChannelFrac() const { return m_channelFrac; }
+	Int  getChannelRow() const { return m_channelRow; }
+	void setChannelRow( Int r ) { m_channelRow = r; }
+	Real getChannelStartS() const { return m_channelStartS; }
+	void setChannelStartS( Real s ) { m_channelStartS = s; }
+	void setChannelFrac( Real f ) { m_channelFrac = f; }
+	void setChannelTarget( Real t ) { m_channelTarget = t; }
+	Bool getChannelContact() const { return m_channelContact; }
+	void setChannelContact( Bool b ) { m_channelContact = b; }
+	Bool getChannelContactOutsider() const { return m_channelContactOutsider; }
+	Real getChannelContactSpeed() const { return m_channelContactSpeed; }
+	Real getChannelVcmd() const { return m_channelVcmd; }
+	Int  getChannelVcmdDir() const { return m_channelVcmdDir; }
+	void setChannelVcmdDir( Int d ) { m_channelVcmdDir = d; }
+	void setChannelVcmd( Real v ) { m_channelVcmd = v; }
+	Real getChannelAim() const { return m_channelAim; }
+	void setChannelAim( Real a ) { m_channelAim = a; }
+	void setChannelContactOutsider( Bool b ) { m_channelContactOutsider = b; }
+	Int  getChannelPoint() const { return m_channelPoint; }
+	void setChannelPoint( Int i ) { m_channelPoint = i; }
+	Bool getChannelRejoin() const { return m_channelRejoin; }
+	void setChannelRejoin( Bool b ) { m_channelRejoin = b; }
+	UnsignedInt getChannelStopped() const { return m_channelStopped; }
+	void setChannelStopped( UnsignedInt f ) { m_channelStopped = f; }
+	UnsignedInt getChannelLaneFrame() const { return m_channelLaneFrame; }
+	void setChannelLaneFrame( UnsignedInt f ) { m_channelLaneFrame = f; }
+	Real getChannelS() const { return m_channelS; }       ///< this unit's own projection, published for its neighbours
+	Real getChannelT() const { return m_channelT; }
+	void setChannelCoord( Real s, Real t ) { m_channelS = s; m_channelT = t; }
+	Real getChannelSteerT() const { return m_channelSteerT; }   ///< the offset across the route this unit is steering to this frame, published for its neighbours
+	void setChannelSteerT( Real t ) { m_channelSteerT = t; }
+	Int  getChannelHeldDepth() const { return m_channelHeldDepth; }   ///< this unit's place in a live line: 1 when it is driven, more = links behind the driven head; 0 when it stands behind nothing that will move on
+	void setChannelHeldDepth( Int n ) { m_channelHeldDepth = n; }
+	static constexpr Real CHANNEL_NO_STEER = 1.0e9f;   ///< getChannelSteerT: no offset published
+	Bool getChannelBypass( Coord3D *spot ) const { if (m_channelBypass) { spot->x = m_channelBypassX; spot->y = m_channelBypassY; } return m_channelBypass; }   ///< the place beyond an obstacle this unit is driving to on its own side of it
+	void setChannelBypass( Bool on, Real x = 0.0f, Real y = 0.0f ) { m_channelBypass = on; m_channelBypassX = x; m_channelBypassY = y; m_channelSideMove = FALSE; }
+	Bool getChannelSideMove() const { return m_channelBypass && m_channelSideMove; }   ///< the place it is driving to is one abreast of it (a waiting row closing up)
+	void setChannelSideMove( Bool on ) { m_channelSideMove = on; }
+
 	// it's VERY RARE you want to call this function; you should normally use Object::isEffectivelyDead()
 	// instead. the exception would be for things that need to know whether to call markIsDead or not.
 	Bool isAiInDeadState() const { return m_isAiDead; }				///< return true if we are dead
@@ -424,6 +473,7 @@ public:
 	// these are virtual because subclasses might need to override them. (srj)
 	virtual void setLocomotorGoalPositionOnPath();
 	virtual void setLocomotorGoalPositionExplicit(const Coord3D& newPos);
+	void setLocomotorGoalPositionCruise(const Coord3D& newPos, Real distRemaining, PathfindLayerEnum layer);   ///< Retro42 channel move
 	virtual void setLocomotorGoalOrientation(Real angle);
 	virtual void setLocomotorGoalNone();
 	// Retro42: lets guardSettleFacing clear ONLY a leftover facing goal (isMoving() reports TRUE for
@@ -810,12 +860,39 @@ private:
 		NONE = 0,
 		POSITION_ON_PATH = 1,
 		POSITION_EXPLICIT = 2,
-		ANGLE = 3
+		ANGLE = 3,
+		POSITION_CRUISE = 4      ///< Retro42 channel move: a goal point plus the true distance remaining, so braking only starts near the end
 	};
 	LocomotorSet			m_locomotorSet;
 	Locomotor*				m_curLocomotor;
 	LocomotorSetType	m_curLocomotorSet;
 	LocoGoalType			m_locomotorGoalType;
+	Real				m_locomotorGoalDist;					///< POSITION_CRUISE: distance remaining to the stop point
+	PathfindLayerEnum	m_locomotorGoalLayer;				///< POSITION_CRUISE: layer of the goal point
+	UnsignedInt			m_channelID;							///< Retro42 channel move: the channel this unit steers along (0 = none)
+	Int					m_channelIndex;							///< Retro42 channel move: last projection sample, the search hint
+	Real				m_channelTarget;						///< Retro42 channel move: lateral offset this unit is steering toward
+	Real				m_channelSteerT;							///< Retro42 channel move: the offset across the route steered to this frame (recomputed every update; not saved)
+	Int					m_channelHeldDepth;						///< Retro42 channel move: place in a live line, 1 = driven (recomputed every update; not saved)
+	Bool				m_channelBypass;						///< Retro42 channel move: driving past an obstacle on the far side of it from the band (not saved)
+	Real				m_channelBypassX, m_channelBypassY;		///< ... to this place, where the band takes it in again
+	Bool				m_channelSideMove;						///< Retro42 channel move: that place is abreast of the unit, in a waiting row closing up (not saved)
+	Bool				m_channelPreset;						///< Retro42 channel move: the lateral target was assigned at dispatch; onEnter keeps it (not saved)
+	Int					m_channelRow;								///< Retro42 channel move: dispatch row (0 = front), -1 once released; a row leaves when the row ahead has moved one length
+	Real				m_channelStartS;							///< Retro42 channel move: arc length at dispatch, for the row release
+	UnsignedInt			m_channelLaneFrame;							///< Retro42 channel move: frame of the last voluntary lane-change decision (one per diagonal of travel)
+	Real				m_channelFrac;								///< Retro42 channel move: the file this unit prefers, as a fraction of the usable width on its side (-1..1), from its lateral rank in the order at dispatch
+	Int					m_channelVcmdDir;							///< Retro42 channel move: sign of the last command change, for the reversal deadband
+	Real				m_channelVcmd;								///< Retro42 channel move: last commanded speed, for the rate limit (saved with the unit)
+	Real				m_channelAim;								///< Retro42 channel move: last frame's aim distance along the route, for its rate limit (0: none yet)
+	Real				m_channelContactSpeed;						///< Retro42 channel move: the touched body's speed along my heading (derived each frame, not saved)
+	Bool				m_channelContactOutsider;		///< Retro42 channel move: the body I stop for is a STOPPED non-member — an obstacle to path round, not a queue to wait in (derived each frame, not saved)
+	Bool				m_channelContact;						///< Retro42 channel move: this frame my body touches a body ahead of me; I stop for it (derived each frame, not saved)
+	Int					m_channelPoint;							///< Retro42 channel move: index of the claimed stop point, -1 while none
+	Bool				m_channelRejoin;						///< Retro42 channel move: on a short path back to the channel; re-enter the channel move when it ends
+	UnsignedInt			m_channelStopped;						///< Retro42 channel move: frames stopped behind something that is not a moving member
+	Real				m_channelS;								///< Retro42 channel move: own arc length this frame (derived, not saved)
+	Real				m_channelT;								///< Retro42 channel move: own lateral offset this frame (derived, not saved)
 	Coord3D						m_locomotorGoalData;
 
 	// Turrets -------------------------------------------------------------------------------------------------

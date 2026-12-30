@@ -456,6 +456,7 @@ static PoolSizeRec PoolSizes[] =
 	{ "JetPauseBeforeTakeoffState", 64, 32 },
 	{ "AIAttackMoveToState", 600, 32 },
 	{ "AIAttackFollowPathState", 600, 32 },		// Retro42 patrol (defend-move-loop)
+	{ "AIChannelMoveState", 600, 32 },			// Retro42 group movement (channel move)
 	{ "AIAttackFollowWaypointPathState", 1200, 32 },
 	{ "AIWanderState", 600, 32 },
 	{ "AIPanicState", 600, 32 },

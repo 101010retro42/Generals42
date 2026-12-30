@@ -1824,11 +1824,27 @@ void Drawable::calcPhysicsXformTreads( const Locomotor *locomotor, PhysicsXformI
 	if (physics->isMotive())
 	{
 		// cause the chassis to pitch & roll in reaction to acceleration/deceleration
+		// Retro42 @tweak 01/12/2026 GENERALS42_CHASSISCALM=1 (opt-in, client only): the reaction is
+		// scaled by the vehicle's speed over half its top speed, at most one. A tracked vehicle
+		// creeping in a queue changes speed by a large share of what it has several times a second,
+		// and at full reaction every one of those changes rocks the chassis as hard as braking
+		// from top speed does; scaled, a crawl rocks little and a stop from speed rocks as before.
+		static const Bool s_chassisCalm = getenv("GENERALS42_CHASSISCALM") != nullptr;
+		Real reaction = 1.0f;
+		if (s_chassisCalm)
+		{
+			const Real top = locomotor->getMaxSpeedForCondition( BODY_PRISTINE );
+			if (top > 0.01f)
+			{
+				reaction = WWMath::Sqrt( vel->x * vel->x + vel->y * vel->y ) / (0.5f * top);
+				if (reaction > 1.0f) reaction = 1.0f;
+			}
+		}
 		Real forwardAccel = dir->x * accel->x + dir->y * accel->y;
-		m_locoInfo->m_accelerationPitchRate += -(FORWARD_ACCEL_COEFF * forwardAccel);
+		m_locoInfo->m_accelerationPitchRate += -(FORWARD_ACCEL_COEFF * forwardAccel) * reaction;
 
 		Real lateralAccel = -dir->y * accel->x + dir->x * accel->y;
-		m_locoInfo->m_accelerationRollRate += -(LATERAL_ACCEL_COEFF * lateralAccel);
+		m_locoInfo->m_accelerationRollRate += -(LATERAL_ACCEL_COEFF * lateralAccel) * reaction;
 	}
 
 #ifdef RECOIL_FROM_BEING_DAMAGED
@@ -2058,6 +2074,17 @@ void Drawable::calcPhysicsXformWheels( const Locomotor *locomotor, PhysicsXformI
 		m_locoInfo->m_accelerationRollRate += -(LATERAL_ACCEL_COEFF * lateralAccel);
 	}
 
+#ifdef SAGE_TEST_HOOKS
+	// GENERALS42_PITCHLOG=1: the drawn chassis angles, per frame — what a screenshot series shows.
+	{
+		static const Bool s_pl = getenv("GENERALS42_PITCHLOG") != nullptr;
+		if (s_pl && getObject() != nullptr && getObject()->isKindOf( KINDOF_VEHICLE ))
+			fprintf(stderr, "[PITCH] f%d id=%d pitch=%.5f accelPitch=%.5f roll=%.5f stiff=%.3f damp=%.3f accCoef=%.3f\n",
+				TheGameLogic->getFrame(), (Int)getObject()->getID(),
+				m_locoInfo->m_pitch, m_locoInfo->m_accelerationPitch, m_locoInfo->m_roll,
+				PITCH_STIFFNESS, PITCH_DAMPING, FORWARD_ACCEL_COEFF);
+	}
+#endif
 	// limit acceleration pitch and roll
 
 	if (m_locoInfo->m_accelerationPitch > DECEL_PITCH_LIMIT)

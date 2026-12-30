@@ -104,6 +104,7 @@
 #include "GameLogic/CrateSystem.h"
 #include "GameLogic/FPUControl.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/BodySeparation.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -4101,6 +4102,13 @@ void GameLogic::update()
 
 	validateSleepyUpdate();
 
+	// Retro42 group movement, layer 0: every module has now moved its object, so this is where two
+	// bodies that ended up inside each other are moved apart. Nothing else in the engine does it:
+	// the physics separation force is skipped for anything with an AI, and a collision otherwise
+	// only caps speed, which cannot undo an overlap. Before the AI and the partition update, so
+	// both see the corrected positions.
+	separateGroundBodies();
+
 	// update the Artificial Intelligence system
 	{
 		TheAI->UPDATE();
@@ -4198,6 +4206,21 @@ void GameLogic::update()
 	{
 		static const char* s_scenarioSpec = getenv("GENERALS42_AISCENARIO");
 		static Int s_scenarioPhase = s_scenarioSpec ? 0 : -1; // -1 off, 0 waiting, 1 polling, 2 done
+		// GENERALS42_SCENARIO_KEEPRUNNING=<n>: 1 keeps the match running without end after the result
+		// line; n > 1 ends it n frames after the result line (a watched run: the settled army stays
+		// on screen for a moment, and the end of the run still tells that every unit came to rest).
+		if (s_scenarioPhase == 2)
+		{
+			static const Int s_linger = getenv("GENERALS42_SCENARIO_KEEPRUNNING") ? atoi( getenv("GENERALS42_SCENARIO_KEEPRUNNING") ) : 0;
+			static Int s_doneFrame = -1;
+			if (s_doneFrame < 0) s_doneFrame = (Int)m_frame;
+			if (s_linger > 1 && (Int)m_frame - s_doneFrame >= s_linger)
+			{
+				fflush(stderr);
+				fflush(stdout);
+				_exit(0);
+			}
+		}
 		if (s_scenarioPhase == 0 || s_scenarioPhase == 1)
 		{
 			static Int s_atFrame = 90;
@@ -4262,6 +4285,7 @@ void GameLogic::update()
 				// spawned but not tracked.
 				Int groupCounter = 0;
 				std::vector<Int> spawnGroupOf;      // aligned with s_orderedUnits pre-filter
+				Bool spawnClear = false;             // "clear=1": leave grid places on ground the unit cannot enter empty
 				std::vector<Int> orderGroup;
 				std::vector<std::vector<Int> > orderGroupB; // further merged groups per order ("order=0+1+2,x,y")
 				std::vector<Coord3D> orderGoals;
@@ -4297,6 +4321,7 @@ void GameLogic::update()
 						char* val = eq + 1;
 						if (strcmp(buf, "atframe") == 0) s_atFrame = atoi(val);
 						else if (strcmp(buf, "radius") == 0) s_radius = (Real)atof(val);
+						else if (strcmp(buf, "clear") == 0) spawnClear = atoi(val) != 0;
 						else if (strcmp(buf, "spawn") == 0)
 						{
 							char* tok = strtok(val, ",");
@@ -4322,13 +4347,63 @@ void GameLogic::update()
 							else
 							{
 								Int side = REAL_TO_INT_CEIL(sqrtf((Real)count));
+								// "clear=1" (given before the spawns): a place of the grid where the unit could not
+								// stand — its centre or any of eight points on its bounding circle on a cell its
+								// locomotor cannot enter, or within two radii of a unit already placed by this spec —
+								// is left empty, and the unit takes the nearest free place of the same grid carried on
+								// round the block. Without it the grid is filled as given, whatever is under it.
+								std::vector< std::pair<Real, Int> > places;   // (distance from the block's centre, place); the given grid first, in its order
+								const Int ring = spawnClear ? side : 0;
+								for (Int gy = -ring; gy < side + ring; ++gy)
+									for (Int gx = -ring; gx < side + ring; ++gx)
+									{
+										const Bool given = gx >= 0 && gx < side && gy >= 0 && gy * side + gx < count;
+										const Real ox = ((Real)gx - (side - 1) * 0.5f) * spacing, oy = ((Real)gy - (side - 1) * 0.5f) * spacing;
+										places.push_back( std::make_pair( given ? (Real)(gy * side + gx) - 1.0e6f : ox * ox + oy * oy, (gy + ring) * (side + 2 * ring) + (gx + ring) ) );
+									}
+								std::sort( places.begin(), places.end() );
+								size_t slot = 0;
+								Int skipped = 0;
 								for (Int u = 0; u < count; ++u)
 								{
-									Coord3D pos;
-									pos.x = cx + (u % side) * spacing - (side - 1) * spacing * 0.5f;
-									pos.y = cy + (u / side) * spacing - (side - 1) * spacing * 0.5f;
-									pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 									Object* obj = TheThingFactory->newObject(tmpl, owner->getDefaultTeam());
+									Coord3D pos;
+									pos.x = cx; pos.y = cy;
+									for (; slot < places.size(); ++slot)
+									{
+										const Int gx = places[slot].second % (side + 2 * ring) - ring, gy = places[slot].second / (side + 2 * ring) - ring;
+										pos.x = cx + gx * spacing - (side - 1) * spacing * 0.5f;
+										pos.y = cy + gy * spacing - (side - 1) * spacing * 0.5f;
+										if (!spawnClear || obj == nullptr || obj->getAIUpdateInterface() == nullptr)
+											break;
+										const Real r = obj->getGeometryInfo().getBoundingCircleRadius();
+										Bool good = true;
+										for (Int q = 0; q < 9 && good; ++q)
+										{
+											Coord3D pp = pos;
+											if (q < 8)
+											{
+												pp.x += r * cosf( 0.7853982f * (Real)q );
+												pp.y += r * sinf( 0.7853982f * (Real)q );
+											}
+											PathfindCell* cell = TheAI->pathfinder()->getCell( LAYER_GROUND, &pp );
+											good = cell != nullptr && TheAI->pathfinder()->validMovementPosition( obj->getCrusherLevel() > 0,
+												obj->getAIUpdateInterface()->getLocomotorSet().getValidSurfaces(), cell );
+										}
+										for (size_t k = 0; k < s_orderedUnits.size() && good; ++k)
+										{
+											const Object* other = findObjectByID( s_orderedUnits[k] );
+											if (other == nullptr) continue;
+											const Real dx = other->getPosition()->x - pos.x, dy = other->getPosition()->y - pos.y;
+											const Real rr = 0.8f * (r + other->getGeometryInfo().getBoundingCircleRadius());   // bodies, not bounding circles: the grid's own pitch must pass
+											good = dx * dx + dy * dy >= rr * rr;
+										}
+										if (good)
+											break;
+										++skipped;
+									}
+									++slot;
+									pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 									if (obj)
 									{
 										obj->setPosition(&pos);
@@ -4337,8 +4412,8 @@ void GameLogic::update()
 										spawnGroupOf.push_back(groupCounter);
 									}
 								}
-								fprintf(stderr, "[SCENARIO] f%d group %d: spawned %d x %s for player %d (%s) at (%.0f,%.0f)\n",
-									m_frame, groupCounter, count, templateName.str(), playerIdx, owner->getSide().str(), cx, cy);
+								fprintf(stderr, "[SCENARIO] f%d group %d: spawned %d x %s for player %d (%s) at (%.0f,%.0f), %d places left empty\n",
+									m_frame, groupCounter, count, templateName.str(), playerIdx, owner->getSide().str(), cx, cy, skipped);
 							}
 							++groupCounter;
 						}
@@ -4790,7 +4865,20 @@ void GameLogic::update()
 				}
 				// Retro42: aim the camera at the spawned army so an OFFSCREEN render benchmark actually
 				// SEES the units (the skinning scale sweep). Opt-in so it never perturbs sim-only benches.
-				if (getenv("GENERALS42_SCN_CAM") && TheTacticalView) TheTacticalView->lookAt(&s_spawnCenter);
+				// GENERALS42_SCN_CAM=1 looks at the spawn's centre; GENERALS42_SCN_CAM=<x>,<y> at that point
+				if (getenv("GENERALS42_SCN_CAM") && TheTacticalView)
+				{
+					Coord3D camAt = s_spawnCenter;
+					const char *camSpec = getenv("GENERALS42_SCN_CAM");
+					const char *camComma = strchr( camSpec, ',' );
+					if (camComma != nullptr)
+					{
+						camAt.x = (Real)atof( camSpec );
+						camAt.y = (Real)atof( camComma + 1 );
+						camAt.z = TheTerrainLogic->getGroundHeight( camAt.x, camAt.y );
+					}
+					TheTacticalView->lookAt( &camAt );
+				}
 				fprintf(stderr, "[SCENARIO] spec=%s\n", s_scenarioSpec);
 				fprintf(stderr, "[SCENARIO] f%d ordered %d units (%d orders) radius=%.0f\n",
 					m_frame, ordered, (Int)orderGroup.size(), s_radius);
@@ -5336,6 +5424,59 @@ void GameLogic::update()
 						fprintf(stderr, " path=%d pathIdx=%d locoSpd=%.1f",
 							ai->getPath() ? 1 : 0, ai->friend_getCurrentGoalPathIndex(), ai->getCurLocomotorSpeed());
 					fprintf(stderr, "\n");
+				}
+			}
+		}
+	}
+
+	// Retro42 diag (GENERALS42_CAPTURE_WINDOW=<from>:<to>): the periodic frame capture
+	// (GENERALS42_CAPTURE_EVERY) takes pictures only while the match's frame is inside this window.
+	{
+		static const char* s_capWin = getenv("GENERALS42_CAPTURE_WINDOW");
+		if (s_capWin != nullptr)
+		{
+			static const Int s_capFrom = atoi(s_capWin);
+			static const Int s_capTo = strchr(s_capWin, ':') ? atoi(strchr(s_capWin, ':') + 1) : 0x7fffffff;
+			extern int g_generals42CaptureOpen;
+			g_generals42CaptureOpen = (isInGame() && !isInShellGame() && (Int)m_frame >= s_capFrom && (Int)m_frame <= s_capTo) ? 1 : 0;
+		}
+	}
+
+	// Retro42 diag (GENERALS42_TRAJ=<playerIdx>[:interval]): the trajectory of one player's mobile
+	// units — position, facing and velocity at two or three decimals, every <interval> frames
+	// (default 2). It prints only what a viewer of the game could see, so a tool that reads it
+	// judges every movement system by the same record. "[TJ0]" introduces a unit the first time it
+	// is printed (template, bounding radius). Zero cost when unset.
+	{
+		static const char* s_trajSpec = getenv("GENERALS42_TRAJ");
+		if (s_trajSpec != nullptr)
+		{
+			static const Int s_trajPlayer = atoi(s_trajSpec);
+			static const Int s_trajInterval = strchr(s_trajSpec, ':') ? atoi(strchr(s_trajSpec, ':') + 1) : 2;
+			static std::set<ObjectID> s_trajSeen;
+			// A new game restarts the frame counter and the object ids (the shell map's game runs
+			// before the match), so the introductions start over with it.
+			static UnsignedInt s_trajLastFrame = 0;
+			if (m_frame < s_trajLastFrame)
+				s_trajSeen.clear();
+			s_trajLastFrame = m_frame;
+			if (s_trajInterval > 0 && m_frame > 0 && (m_frame % s_trajInterval) == 0)
+			{
+				for (Object* trajObj = m_objList; trajObj; trajObj = trajObj->getNextObject())
+				{
+					if (trajObj->isEffectivelyDead() || trajObj->isKindOf(KINDOF_STRUCTURE) || trajObj->getAI() == nullptr)
+						continue;
+					Player* owner = trajObj->getControllingPlayer();
+					if (owner == nullptr || owner->getPlayerIndex() != s_trajPlayer)
+						continue;
+					if (s_trajSeen.insert(trajObj->getID()).second)
+						fprintf(stderr, "[TJ0] f%d id=%d %s r=%.1f\n", m_frame, (Int)trajObj->getID(),
+							trajObj->getTemplate()->getName().str(), trajObj->getGeometryInfo().getBoundingCircleRadius());
+					const Coord3D* pos = trajObj->getPosition();
+					const PhysicsBehavior* phys = trajObj->getPhysics();
+					const Coord3D* vel = phys ? phys->getVelocity() : nullptr;
+					fprintf(stderr, "[TJ] f%d id=%d %.2f %.2f a=%.3f v=%.3f %.3f\n", m_frame, (Int)trajObj->getID(),
+						pos->x, pos->y, trajObj->getOrientation(), vel ? vel->x : 0.0f, vel ? vel->y : 0.0f);
 				}
 			}
 		}

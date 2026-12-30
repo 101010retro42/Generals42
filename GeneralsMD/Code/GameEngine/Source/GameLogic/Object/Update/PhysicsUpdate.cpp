@@ -36,6 +36,8 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/AI.h"
+#include "GameLogic/AIPathfind.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
@@ -954,20 +956,23 @@ Real PhysicsBehavior::getForwardSpeed2D() const
 {
 	const Coord3D *dir = getObject()->getUnitDirectionVector2D();
 
-	Real vx = m_vel.x * dir->x;
-	Real vy = m_vel.y * dir->y;
+	// The forward speed is the projection of the velocity on the heading. The original computed
+	// sqrt((vx*dx)^2 + (vy*dy)^2), which is the projection only when the heading lies on an axis
+	// and under-reports by up to 1/sqrt(2) at 45 degrees. Every locomotor regulates itself by
+	// this number, so vehicles accelerated until the UNDER-REPORTED speed reached their maximum:
+	// true speed ran up to 1.41x the vehicle's stated top speed, worst on diagonal headings.
+	// Left as it was by default, because correcting it slows every vehicle on a diagonal heading
+	// to its stated top speed and that is a balance change for the whole game.
+	// GENERALS42_TRUESPEED=1 returns the true projection.
+	static const Bool s_true = getenv("GENERALS42_TRUESPEED") != nullptr;
+	const Real dot = m_vel.x * dir->x + m_vel.y * dir->y;
+	if (s_true)
+		return dot;
 
-	Real dot = vx + vy;
-
-	Real speedSquared = vx*vx + vy*vy;
-//	DEBUG_ASSERTCRASH( speedSquared != 0, ("zero speedSquared will overflow WWMath::SqrtfOrigin()!") );// lorenzen... sanity check
-
-	Real speed = (Real)WWMath::SqrtfOrigin( speedSquared );
-
-	if (dot >= 0.0f)
-		return speed;
-
-	return -speed;
+	const Real vx = m_vel.x * dir->x;
+	const Real vy = m_vel.y * dir->y;
+	const Real speed = (Real)WWMath::SqrtfOrigin( vx*vx + vy*vy );
+	return dot >= 0.0f ? speed : -speed;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1068,6 +1073,15 @@ void PhysicsBehavior::addVelocityTo( const Coord3D *vel)
 {
 	if (vel != nullptr)
 		m_vel.add( *vel );
+}
+//-------------------------------------------------------------------------------------------------
+void PhysicsBehavior::addVelocityAndRefresh( const Coord3D *vel)
+{
+	if (vel != nullptr)
+	{
+		m_vel.add( *vel );
+		m_velMag = INVALID_VEL_MAG;
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1409,6 +1423,12 @@ void PhysicsBehavior::onCollide( Object *other, const Coord3D *loc, const Coord3
 		force.x = factor * delta.x / dist;
 		force.y = factor * delta.y / dist;
 		force.z = factor * delta.z / dist;	// will be zero for 2d case.
+		// A ground unit moving under its own AI is pushed apart in the plane only. Once a body is
+		// above the terrain (a cliff edge, a slope) the test above becomes 3-D and a neighbour
+		// underneath pushes it upward; airborne, every further collision is 3-D, and the unit is
+		// launched. Retail never applied this force to AI units at all, so nothing is lost.
+		if (ai != nullptr && ai->isDoingGroundMovement() && !obj->isEffectivelyDead())
+			force.z = 0.0f;
 		DEBUG_ASSERTCRASH(!(_isnan(force.x) || _isnan(force.y) || _isnan(force.z)), ("PhysicsBehavior::onCollide force NAN!"));
 
 		applyForce( &force );

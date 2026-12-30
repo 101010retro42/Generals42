@@ -168,6 +168,8 @@ set(GAMEENGINE_SRC
     Include/GameLogic/AI.h
     Include/GameLogic/AIGuard.h
     Include/GameLogic/AIGuardRetaliate.h
+    Include/GameLogic/BodySeparation.h
+    Include/GameLogic/GroupChannel.h
 #    Include/GameLogic/AIPathfind.h
     Include/GameLogic/AIPlayer.h
     Include/GameLogic/AISkirmishPlayer.h
@@ -583,6 +585,9 @@ set(GAMEENGINE_SRC
     Source/GameLogic/AI/AIGroup.cpp
     Source/GameLogic/AI/AIGuard.cpp
     Source/GameLogic/AI/AIGuardRetaliate.cpp
+    Source/GameLogic/AI/GroupChannel.cpp
+    Source/GameLogic/AI/AIChannelMove.cpp
+    Source/GameLogic/AI/BodySeparation.cpp
 #    Source/GameLogic/AI/AIPathfind.cpp
     Source/GameLogic/AI/AIPlayer.cpp
     Source/GameLogic/AI/AISkirmishPlayer.cpp
