@@ -612,6 +612,103 @@ static void SDL3_ApplyWindowModeForRenderConfig(Bool windowed, Int renderWidth, 
 		SDL3_EnsureNativeFullscreen(TheSDL3Window);
 	}
 }
+
+// Retro42 @feature 26/08/2026 The native PIXEL size of the display the game launched on.
+//
+// Project rule: the game always runs at the native size of that display, HiDPI panel scaling
+// included. There is no stored preference to consult and no override except GENERALS42_WINDOW.
+//
+// Sources, in order of trust:
+//   1. GENERALS42_WINDOW=WxH - for test runs, and the only override there is.
+//   2. SDL_GetWindowSizeInPixels - the window was created at the desktop mode's POINT size with
+//      SDL_WINDOW_HIGH_PIXEL_DENSITY, so its drawable is already the panel's real pixels. This
+//      also gets fractional scaling right, which multiplying by pixel_density does not.
+//   3. desktop mode x pixel_density - if the window is not up yet.
+//   4. the largest fullscreen mode - last resort, for backends that leave pixel_density at 1.0
+//      while reporting a scaled desktop mode (e.g. 1440x960 for a 2880x1920 panel).
+static Bool SDL3_DetectNativeResolution(Int& outWidth, Int& outHeight)
+{
+	extern SDL_Window* TheSDL3Window;
+
+	if (const char* forced = getenv("GENERALS42_WINDOW"))
+	{
+		Int w = 0, h = 0;
+		if (sscanf(forced, "%dx%d", &w, &h) == 2 && w > 0 && h > 0)
+		{
+			outWidth = w;
+			outHeight = h;
+			if (getenv("GENERALS42_RESLOG") != NULL)
+				fprintf(stderr, "[RESLOG] native %dx%d (forced by GENERALS42_WINDOW)\n", w, h);
+			return TRUE;
+		}
+	}
+
+	// The window already exists here, so this names the display the game actually came up on.
+	SDL_DisplayID display = TheSDL3Window ? SDL_GetDisplayForWindow(TheSDL3Window) : 0;
+	if (display == 0)
+		display = SDL_GetPrimaryDisplay();
+	if (display == 0)
+		return FALSE;
+
+	const SDL_DisplayMode* desktop = SDL_GetCurrentDisplayMode(display);   // owned by SDL, never freed
+	const float density = (desktop != NULL && desktop->pixel_density > 0.0f) ? desktop->pixel_density : 1.0f;
+
+	Int nativeW = 0, nativeH = 0;
+	const char* source = "none";
+
+	if (TheSDL3Window != NULL)
+	{
+		int pixelW = 0, pixelH = 0;
+		SDL_GetWindowSizeInPixels(TheSDL3Window, &pixelW, &pixelH);
+		if (pixelW > 0 && pixelH > 0)
+		{
+			nativeW = pixelW;
+			nativeH = pixelH;
+			source = "window pixels";
+		}
+	}
+
+	if (nativeW == 0 && desktop != NULL)
+	{
+		nativeW = (Int)(desktop->w * density);
+		nativeH = (Int)(desktop->h * density);
+		source = "desktop mode x density";
+	}
+
+	if (nativeW == 0)
+	{
+		int modeCount = 0;
+		SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(display, &modeCount);
+		if (modes != NULL)
+		{
+			for (int m = 0; m < modeCount; ++m)
+			{
+				if (modes[m]->w * modes[m]->h > nativeW * nativeH)
+				{
+					nativeW = modes[m]->w;
+					nativeH = modes[m]->h;
+				}
+			}
+			SDL_free(modes);   // the array is ours to free; the modes it points at belong to SDL
+		}
+		if (nativeW > 0)
+			source = "largest fullscreen mode";
+	}
+
+	if (getenv("GENERALS42_RESLOG") != NULL)
+	{
+		fprintf(stderr, "[RESLOG] display %u: desktop %dx%d points, density %.2f -> native %dx%d (from %s)\n",
+			(unsigned)display, desktop ? desktop->w : 0, desktop ? desktop->h : 0,
+			density, nativeW, nativeH, source);
+	}
+
+	if (nativeW < DEFAULT_DISPLAY_WIDTH || nativeH < DEFAULT_DISPLAY_HEIGHT)
+		return FALSE;
+
+	outWidth = nativeW;
+	outHeight = nativeH;
+	return TRUE;
+}
 #endif
 
 // Filtered resolution cache — built once, clamps widths to 4:3..16:9 and deduplicates.
@@ -1003,46 +1100,39 @@ void W3DDisplay::init()
 		m_2DRender = NEW Render2DClass;
 		DEBUG_ASSERTCRASH( m_2DRender, ("Cannot create Render2DClass") );
 
-		// Retro42: first run (no Resolution preference yet) — size to the native desktop instead
-		// of the 2003 default 800x600, and persist the choice so the options screen shows it.
+#ifdef SAGE_USE_SDL3
+		// Retro42 @feature 26/08/2026 The game always runs at the native size of the display it
+		// launched on. This used to run only on the very first launch (when Options.ini had no
+		// "Resolution" key), so once a size was stored it was reused forever and attaching a
+		// different screen changed nothing.
+		//
+		// The stored Resolution is no longer an input: it is only rewritten with what was detected,
+		// so the (disabled) options-screen combo shows the size actually in use.
+		if (!TheGlobalData->m_headless)
 		{
-			OptionPreferences optionPref;
-			if (optionPref.find("Resolution") == optionPref.end())
+			Int nativeW = 0, nativeH = 0;
+			if (SDL3_DetectNativeResolution(nativeW, nativeH))
 			{
-				// The panel's true pixel size: the desktop mode is unreliable for this (compositors
-				// report the SCALED logical size, e.g. 1440x960 for a 2x-scaled 2880x1920 panel, and
-				// pixel_density is not filled consistently across backends), so take the largest
-				// fullscreen mode — that list carries the panel's real modes.
-				Int nativeW = 0, nativeH = 0;
-				int modeCount = 0;
-				SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(SDL_GetPrimaryDisplay(), &modeCount);
-				for (int m = 0; m < modeCount; ++m)
+				TheWritableGlobalData->m_xResolution = nativeW;
+				TheWritableGlobalData->m_yResolution = nativeH;
+
+				OptionPreferences optionPref;
+				AsciiString res;
+				res.format("%d %d", nativeW, nativeH);
+				if (strcmp(optionPref["Resolution"].str(), res.str()) != 0)
 				{
-					if (modes[m]->w * modes[m]->h > nativeW * nativeH)
-					{
-						nativeW = modes[m]->w;
-						nativeH = modes[m]->h;
-					}
-				}
-				SDL_free(modes);
-				const SDL_DisplayMode* dm = SDL_GetCurrentDisplayMode(SDL_GetPrimaryDisplay());
-				if (nativeW == 0 && dm)
-				{
-					const float density = dm->pixel_density > 0.0f ? dm->pixel_density : 1.0f;
-					nativeW = (Int)(dm->w * density);
-					nativeH = (Int)(dm->h * density);
-				}
-				if (nativeW >= DEFAULT_DISPLAY_WIDTH && nativeH >= DEFAULT_DISPLAY_HEIGHT)
-				{
-					TheWritableGlobalData->m_xResolution = nativeW;
-					TheWritableGlobalData->m_yResolution = nativeH;
-					AsciiString res;
-					res.format("%d %d", nativeW, nativeH);
 					optionPref["Resolution"] = res;
 					optionPref.write();
 				}
 			}
+
+			if (getenv("GENERALS42_RESLOG") != NULL)
+			{
+				fprintf(stderr, "[RESLOG] chosen %dx%d\n",
+					TheGlobalData->m_xResolution, TheGlobalData->m_yResolution);
+			}
 		}
+#endif
 
 		WW3DErrorType renderDeviceError;
 		Int attempt = 0;

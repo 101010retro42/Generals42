@@ -57,6 +57,7 @@
 // Retro42 audio diagnostic - REMOVE
 #include "Common/Retro42AudioProbe.h"
 #include "Common/AudioEventRTS.h"
+#include <SDL3/SDL.h>   // SDL_GetTicks for GENERALS42_LOADLOG
 #include "Common/AudioHandleSpecialValues.h"
 #include "Common/GameAudio.h"
 #include "Common/GameEngine.h"
@@ -160,6 +161,17 @@ LoadScreen::~LoadScreen()
 
 void LoadScreen::update( Int percent )
 {
+	// GENERALS42_LOADLOG=1: one line per load-screen pump with the time since the previous one. The gap
+	// is the stretch in which no window events were serviced (the desktop's "not responding" prompt
+	// fires after ~5 s of that) and nothing was drawn.
+	static const Bool s_loadLog = getenv("GENERALS42_LOADLOG") != NULL;
+	if (s_loadLog)
+	{
+		static UnsignedInt s_prev = 0;
+		const UnsignedInt now = SDL_GetTicks();
+		fprintf(stderr, "[LOADLOG] t=%u.%03u gap=%u ms percent=%d\n", now / 1000, now % 1000, s_prev ? now - s_prev : 0, (int)percent);
+		s_prev = now;
+	}
 	TheGameEngine->serviceWindowsOS();
 	if (TheGameEngine->getQuitting() || (TheGameLogic && TheGameLogic->isQuitToDesktopRequested()))
 		return;	//don't bother with any of this if the player is exiting game.

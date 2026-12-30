@@ -75,6 +75,7 @@ public:
 	Int getCurrentFrame() const;
 	Int getPixelFormat() const;
 	UnsignedInt getFrameTime() const;
+	double getFrameTimeExact() const; ///< Frame period in milliseconds, not truncated
 
 private:
 	struct FFmpegStream

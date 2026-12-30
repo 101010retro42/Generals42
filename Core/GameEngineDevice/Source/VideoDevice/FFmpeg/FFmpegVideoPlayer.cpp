@@ -260,6 +260,13 @@ VideoStreamInterface*	FFmpegVideoPlayer::open( AsciiString movieTitle )
 
 		DEBUG_LOG(("FFmpegVideoPlayer::createStream() - About to create stream"));
 		stream = createStream( file );
+		// GENERALS42_VIDEOLOG=1: per movie, the pacing inputs at open and wall time vs frames at close.
+		if (stream && getenv("GENERALS42_VIDEOLOG") != nullptr)
+		{
+			FFmpegVideoStream* fs = (FFmpegVideoStream*)stream;
+			fprintf(stderr, "[VIDEOLOG] open '%s' frameTime=%u ms frames=%d\n",
+				movieTitle.str(), fs->m_ffmpegFile->getFrameTime(), fs->frameCount());
+		}
 	}
 
 	return stream;
@@ -343,6 +350,13 @@ FFmpegVideoStream::FFmpegVideoStream(FFmpegFile* file)
 
 FFmpegVideoStream::~FFmpegVideoStream()
 {
+	if (getenv("GENERALS42_VIDEOLOG") != nullptr && m_ffmpegFile)
+	{
+		const uint64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+		fprintf(stderr, "[VIDEOLOG] close: shown %d frames in %llu ms (nominal %llu ms)\n",
+			frameIndex(), (unsigned long long)(now - m_startTime),
+			(unsigned long long)m_ffmpegFile->getFrameTime() * (unsigned long long)frameIndex());
+	}
 	// GeneralsX @bugfix fbraz3 20/04/2026 Stop and clear queued OpenAL buffers so video audio
 	// does not bleed into gameplay after the loading screen closes the stream.
 	// Issue: https://github.com/fbraz3/GeneralsX/issues/38
@@ -443,6 +457,15 @@ void FFmpegVideoStream::onFrame(AVFrame *frame, int stream_idx, int stream_type,
 
 #ifdef SAGE_USE_SDL3MIXER
 		const SDL_AudioFormat sdlFormat = SDL3MixerAudioManager::getSDLAudioFormat(outputBitsPerSample);
+		if (getenv("GENERALS42_VIDEOLOG") != nullptr)
+		{
+			static int s_lastRate = 0, s_lastCh = 0;
+			if (s_lastRate != frame->sample_rate || s_lastCh != frame->ch_layout.nb_channels)
+			{
+				s_lastRate = frame->sample_rate; s_lastCh = frame->ch_layout.nb_channels;
+				fprintf(stderr, "[VIDEOLOG] audio push %d Hz x%d ch, %d bytes/frame\n", s_lastRate, s_lastCh, (int)outputFrameSize);
+			}
+		}
 		audioStream->bufferData(frameData, outputFrameSize, sdlFormat, frame->sample_rate, frame->ch_layout.nb_channels);
 		audioStream->update();
 #endif
@@ -474,7 +497,10 @@ void FFmpegVideoStream::update()
 Bool FFmpegVideoStream::isFrameReady()
 {
 	uint64_t time = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-	bool ready = (time - m_startTime) >= m_ffmpegFile->getFrameTime() * frameIndex();
+	// Frame time in whole milliseconds (33 for 30 fps) drifts 1% fast over a minute; pace on the
+	// exact period instead.
+	const double frameMs = m_ffmpegFile->getFrameTimeExact();
+	bool ready = (double)(time - m_startTime) >= frameMs * (double)frameIndex();
 	return ready;
 
 	//return !BinkWait( m_handle );

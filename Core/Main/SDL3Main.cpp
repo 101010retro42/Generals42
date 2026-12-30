@@ -338,16 +338,38 @@ int main(int argc, char* argv[])
 		                   | SDL_WINDOW_VULKAN | SDL_WINDOW_HIGH_PIXEL_DENSITY;
 		int winW = 1024, winH = 768;
 		{
-			const SDL_DisplayMode* dm = SDL_GetCurrentDisplayMode(SDL_GetPrimaryDisplay());
+			// Retro42 @feature 26/08/2026 Size the window from the PRIMARY display's current desktop mode,
+			// re-read on every launch, so attaching or detaching a screen changes the size the game
+			// comes up at with no config edit. The window stays hidden until the renderer is up; showing
+			// it earlier to measure where the compositor places it leaves GNOME with an unanswered ping
+			// and a "not responding" prompt. A window the compositor puts on a non-primary screen is
+			// the follow-up (react to SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED). GENERALS42_WINDOW forces the size.
+			SDL_DisplayID display = SDL_GetPrimaryDisplay();
+			int displayCount = 0;
+			if (SDL_DisplayID* displays = SDL_GetDisplays(&displayCount)) SDL_free(displays);
+
+			// The desktop mode is in POINTS. The window carries SDL_WINDOW_HIGH_PIXEL_DENSITY, so
+			// requesting the point size gives us pixel_density times as many PIXELS to render into
+			// (2x on a HiDPI panel) - which is exactly the native size the game must run at.
+			const SDL_DisplayMode* dm = SDL_GetCurrentDisplayMode(display);   // owned by SDL, never freed
 			if (dm && dm->w > 0 && dm->h > 0) { winW = dm->w; winH = dm->h; }
 			// GENERALS42_WINDOW=WxH: force the window/swapchain size. Needed for HEADLESS captures
 			// (SDL_VIDEODRIVER=offscreen reports a 1024x768 display) to match the on-screen 2880x1920.
+			bool forcedByEnv = false;
 			if (const char* ws = getenv("GENERALS42_WINDOW")) {
 				int w = 0, h = 0;
-				if (sscanf(ws, "%dx%d", &w, &h) == 2 && w > 0 && h > 0) { winW = w; winH = h; }
+				if (sscanf(ws, "%dx%d", &w, &h) == 2 && w > 0 && h > 0) { winW = w; winH = h; forcedByEnv = true; }
 			}
 			fprintf(stderr, "INFO: Vulkan window size = %dx%d (display %dx%d)\n",
 				winW, winH, dm ? dm->w : 0, dm ? dm->h : 0);
+			// GENERALS42_RESLOG=1 traces what was detected and what was chosen.
+			if (getenv("GENERALS42_RESLOG") != nullptr) {
+				fprintf(stderr, "[RESLOG] startup: %d display(s), first guess from primary display %u\n",
+					displayCount, (unsigned)display);
+				fprintf(stderr, "[RESLOG] startup: desktop mode %dx%d points, density %.2f -> window %dx%d points%s\n",
+					dm ? dm->w : 0, dm ? dm->h : 0, dm ? dm->pixel_density : 0.0f,
+					winW, winH, forcedByEnv ? " (GENERALS42_WINDOW)" : "");
+			}
 		}
 		TheSDL3Window = SDL_CreateWindow(
 			GENERALS42_GAME_TITLE,

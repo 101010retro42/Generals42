@@ -2357,9 +2357,13 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 		const Bool menulog = getenv("GENERALS42_MENULOG") != nullptr;
 		Int fadeIters = 0;
 		TheTransitionHandler->setGroup("FadeWholeScreen");
+		// The pacer is ticked ONCE per iteration, after the draw. Ticking it again at the top of the
+		// loop measured the near-zero delta since that post-draw tick, which made the fps ratio the
+		// transition advances by ~0: the fade sat at frame 0 until the 300-iteration net expired,
+		// five seconds of a full loading bar with no window events serviced.
 		while(!TheTransitionHandler->isFinished() && fadeIters < 300)
 		{
-			TheFramePacer->update();
+			TheGameEngine->serviceWindowsOS();
 			TheWindowManager->update();
 			if(!TheTransitionHandler->isFinished())
 			{

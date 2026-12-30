@@ -367,6 +367,15 @@ Int FFmpegFile::getPixelFormat() const
 	return stream->codec_ctx->pix_fmt;
 }
 
+double FFmpegFile::getFrameTimeExact() const
+{
+	const FFmpegStream *stream = findMatch(AVMEDIA_TYPE_VIDEO);
+	if (stream == nullptr)
+		return 0.0;
+	const double fps = av_q2d(m_fmtCtx->streams[stream->stream_idx]->avg_frame_rate);
+	return fps > 0.0 ? 1000.0 / fps : 0.0;
+}
+
 UnsignedInt FFmpegFile::getFrameTime() const
 {
 	const FFmpegStream *stream = findMatch(AVMEDIA_TYPE_VIDEO);
