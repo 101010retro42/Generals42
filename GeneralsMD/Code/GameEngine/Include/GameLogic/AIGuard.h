@@ -97,6 +97,7 @@ private:
 	const PolygonTrigger *	m_areaToGuard;
 	Coord3D									m_positionToGuard;
 	ObjectID								m_nemesisToAttack;
+	ObjectID								m_pendingVictimID;			///< see setPendingVictimID
 	GuardMode								m_guardMode;
 	Coord3D									m_lastEnemyPos;			///< Retro42: where the last engaged enemy stood at fight start (settle-facing)
 	Bool										m_hasLastEnemyPos;
@@ -141,6 +142,8 @@ public:
 	// it from getLastDamageInfo, which is the identical field for the self-damage case but names the
 	// wrong thing -- or nothing -- when the event came from an ally being shelled.
 	void setPendingAggressorID(ObjectID id) { m_pendingAggressorID = id; }
+	void setPendingVictimID(ObjectID id) { m_pendingVictimID = id; }   ///< the ally under fire the pending aggressor was found through (INVALID = I was hit)
+	ObjectID getPendingVictimID() const { return m_pendingVictimID; }
 	ObjectID getPendingAggressorID() const { return m_pendingAggressorID; }
 
 	UnsignedInt getNextAreaScanFrame() const { return m_nextAreaScanFrame; }

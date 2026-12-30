@@ -7429,6 +7429,30 @@ StateReturnType AIGuardState::onEnter()
 		case GUARDTARGET_OBJECT: m_guardMachine->setTargetToGuard( TheGameLogic->findObjectByID(ai->getGuardObject()) ); break;
 		case GUARDTARGET_AREA: m_guardMachine->setAreaToGuard( ai->getAreaToGuard() ); break;
 	}
+#ifdef SAGE_TEST_HOOKS
+	// GENERALS42_GUARDLOG=1 (print-only): every guard order of an AI-owned unit — area guards with
+	// the polygon's name, centre, radius and where the unit stands; position guards with the post.
+	{
+		static const Bool s_on = (getenv("GENERALS42_GUARDLOG") != nullptr);
+		const Object* go = getMachineOwner();
+		if (s_on && go && go->getControllingPlayer() && go->getControllingPlayer()->isSkirmishAIPlayer())
+		{
+			const PolygonTrigger* area = (ai->getGuardTargetType() == GUARDTARGET_AREA) ? ai->getAreaToGuard() : nullptr;
+			if (area)
+			{
+				Coord3D c; area->getCenterPoint(&c);
+				fprintf(stderr, "[GUARDLOG] f%d p=%d id=%d %s AREA %s centre=(%.0f,%.0f) radius=%.0f points=%d me=(%.0f,%.0f) toCentre=%.0f\n",
+					(Int)TheGameLogic->getFrame(), go->getControllingPlayer()->getPlayerIndex(), (Int)go->getID(), go->getTemplate()->getName().str(),
+					area->getTriggerName().str(), c.x, c.y, area->getRadius(), area->getNumPoints(), go->getPosition()->x, go->getPosition()->y,
+					(Real)sqrt(sqr(go->getPosition()->x - c.x) + sqr(go->getPosition()->y - c.y)));
+			}
+			else
+				fprintf(stderr, "[GUARDLOG] f%d p=%d id=%d %s %s me=(%.0f,%.0f)\n",
+					(Int)TheGameLogic->getFrame(), go->getControllingPlayer()->getPlayerIndex(), (Int)go->getID(), go->getTemplate()->getName().str(),
+					(ai->getGuardTargetType() == GUARDTARGET_LOCATION) ? "POSITION" : "OBJECT", go->getPosition()->x, go->getPosition()->y);
+		}
+	}
+#endif
 	m_guardMachine->setGuardMode(ai->getGuardMode());
 
 	// now that essential parameters are set, set the machine's initial state

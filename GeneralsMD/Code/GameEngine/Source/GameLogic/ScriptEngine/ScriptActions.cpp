@@ -6535,6 +6535,31 @@ void ScriptActions::doNamedSetTrainHeld( const AsciiString &locoName, const Bool
 //-------------------------------------------------------------------------------------------------
 void ScriptActions::executeAction( ScriptAction *pAction )
 {
+#ifdef SAGE_TEST_HOOKS
+	// GENERALS42_TEAMORDER=1 (print-only): every script action executed by a skirmish-AI player's
+	// scripts, with its name and parameters — the layer that decides what AI teams DO.
+	{
+		static const Bool s_on = (getenv("GENERALS42_TEAMORDER") != nullptr);
+		if (s_on)
+		{
+			Player* sp = TheScriptEngine->getCurrentPlayer();
+			if (sp != nullptr && sp->isSkirmishAIPlayer())
+			{
+				const ActionTemplate* at = TheScriptEngine->getActionTemplate(pAction->getActionType());
+				fprintf(stderr, "[TEAMORDER] f%d p=%d side=%s action=%d %s", (Int)TheGameLogic->getFrame(), sp->getPlayerIndex(), sp->getSide().str(),
+					(Int)pAction->getActionType(), at ? at->getName().str() : "?");
+				for (Int i = 0; i < pAction->getNumParameters() && i < 4; ++i)
+				{
+					Parameter* prm = pAction->getParameter(i);
+					if (prm == nullptr) continue;
+					if (!prm->getString().isEmpty()) fprintf(stderr, " [%s]", prm->getString().str());
+					else fprintf(stderr, " [%d]", prm->getInt());
+				}
+				fprintf(stderr, "\n");
+			}
+		}
+	}
+#endif
 	switch (pAction->getActionType()) {
 		default:
 			DEBUG_CRASH(("Unknown ScriptAction type %d", pAction->getActionType())); return;

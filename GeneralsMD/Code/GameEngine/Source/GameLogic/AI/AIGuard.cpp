@@ -240,6 +240,8 @@ static ObjectID cbFindAreaAggressor( Object* obj, AIGuardMachine* machine )
 			(Int)best->getID(), best->getTemplate()->getName().str(),
 			cbDist2D( obj->getPosition(), best->getPosition() ));
 
+	if (machine != nullptr)
+		machine->setPendingVictimID( bestAlly->getID() );
 	return best->getID();
 }
 
@@ -259,7 +261,11 @@ static Bool hasAttackedMeAndICanReturnFire( State *thisState, void* /*userData*/
 	// either source and the state that follows attacks exactly what was validated here.
 	ObjectID aggressorID = bmi->getClearableLastAttacker();
 	if (aggressorID != INVALID_ID)
+	{
 		bmi->clearLastAttacker();
+		if (guardMachine != nullptr)
+			guardMachine->setPendingVictimID( INVALID_ID );   // it was me, not a friend found by an earlier scan
+	}
 	else
 		aggressorID = cbFindAreaAggressor( obj, guardMachine );
 
@@ -487,6 +493,7 @@ AIGuardMachine::AIGuardMachine( Object *owner ) :
 	m_hasLastEnemyPos(FALSE),
 	m_settleFacingDeadline(0),
 	m_pendingAggressorID(INVALID_ID),
+	m_pendingVictimID(INVALID_ID),
 	m_nextAreaScanFrame(0)
 {
 	m_positionToGuard.zero();
@@ -692,7 +699,7 @@ void AIGuardMachine::xfer( Xfer *xfer )
   //    behaviour. Note retail leaves this machine's crc() empty -- even m_nemesisToAttack is absent
   //    from it -- so this changes the save format only, never the replay CRC.
   // 5: Retro42 settle-facing deadline (m_settleFacingDeadline)
-  XferVersion currentVersion = 5;
+  XferVersion currentVersion = 6;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
 
@@ -712,6 +719,9 @@ void AIGuardMachine::xfer( Xfer *xfer )
 	if (version>=4) {
 		xfer->xferObjectID(&m_pendingAggressorID);
 		xfer->xferUnsignedInt(&m_nextAreaScanFrame);
+	}
+	if (version>=6) {
+		xfer->xferObjectID(&m_pendingVictimID);
 	}
 
 	if (version>=5) {
@@ -1112,6 +1122,14 @@ StateReturnType AIGuardReturnState::update()
 //--------------------------------------------------------------------------------------
 void AIGuardReturnState::onExit( StateExitType status )
 {
+	if (cbLogEnabled())
+	{
+		const Object* o = getMachineOwner();
+		const Coord3D* gp = getGuardMachine()->getPositionToGuard();
+		fprintf(stderr, "[CB] f%d RETURN-END id=%d status=%d me=(%.0f,%.0f) post=(%.0f,%.0f) dist=%.0f\n",
+			(Int)TheGameLogic->getFrame(), (Int)o->getID(), (Int)status, o->getPosition()->x, o->getPosition()->y, gp->x, gp->y,
+			(Real)sqrt(sqr(o->getPosition()->x - gp->x) + sqr(o->getPosition()->y - gp->y)));
+	}
 	AIInternalMoveToState::onExit( status );
 }
 
@@ -1277,6 +1295,8 @@ StateReturnType AIGuardAttackAggressorState::onEnter()
 	// ally in my area being shelled -- my last-damage would name whatever grazed me last, or nothing.
 	const ObjectID pending = getGuardMachine()->getPendingAggressorID();
 	getGuardMachine()->setPendingAggressorID( INVALID_ID );
+	const ObjectID pendingVictim = (pending != INVALID_ID) ? getGuardMachine()->getPendingVictimID() : INVALID_ID;
+	getGuardMachine()->setPendingVictimID( INVALID_ID );
 	if (pending != INVALID_ID && counterBatteryEnabled()) {
 		nemID = pending;
 		getGuardMachine()->setNemesisID(nemID);
@@ -1315,6 +1335,7 @@ StateReturnType AIGuardAttackAggressorState::onEnter()
 	//
 	// Gated with the rest of counter-battery so GENERALS42_NOCOUNTERBATTERY=1 stays an exact revert.
 	const PolygonTrigger* guardArea = getGuardMachine()->getAreaToGuard();
+	const Real visionGuardRadius = guardRadius;   // before the area substitution below
 	if (counterBatteryEnabled() && guardArea != nullptr && targetToGuard == nullptr)
 	{
 		guardArea->getCenterPoint( &pos );
@@ -1352,6 +1373,7 @@ StateReturnType AIGuardAttackAggressorState::onEnter()
 	// unit answering a plane it can already hit is not a chase and stays allowed.
 	// ------------------------------------------------------------------------------------------
 	const Real distFromPost = cbDist2D( nemesis->getPosition(), &pos );
+	Real reportDist = distFromPost;   // what the ANSWER line compares against responseR
 	const char* cbVerdict = "retail";
 	if (counterBatteryEnabled() && distFromPost > guardRadius)
 	{
@@ -1390,6 +1412,36 @@ StateReturnType AIGuardAttackAggressorState::onEnter()
 		}
 	}
 
+	// Area-guard leash (default ON; GENERALS42_NOAREALEASH=1 restores the area radius). The skirmish
+	// AI's guard areas are map-sized, so the exit radius above never fires and an AI guard team
+	// chases a shooter across the whole map for the chase timer, then walks back — a yo-yo any
+	// unit can pull from anywhere. The TRIGGER stays the area (a shooter hitting me or any friend
+	// or structure inside it); the CHASE is bounded from where the unit stands: its own guard
+	// radius plus weapon reach, extended so it can reach the friend that was hit.
+	static const Bool s_areaLeash = (getenv("GENERALS42_NOAREALEASH") == nullptr);
+	if (s_areaLeash && counterBatteryEnabled() && guardArea != nullptr && targetToGuard == nullptr)
+	{
+		const Weapon* primaryW = obj->getWeaponInWeaponSlot(PRIMARY_WEAPON);
+		const Real reachW = (primaryW != nullptr) ? primaryW->getAttackRange(obj) : 0.0f;
+		Real lim = visionGuardRadius + reachW;
+		// a friend counts only within four times the unit's own guard radius: it defends its part of
+		// the base, and a friend hit farther away has nearer defenders of its own
+		static const Real s_friendK = getenv("GENERALS42_AREALEASHK") ? (Real)atof(getenv("GENERALS42_AREALEASHK")) : 4.0f;
+		const Object* victim = TheGameLogic->findObjectByID(pendingVictim);
+		if (victim != nullptr)
+		{
+			const Real distVictim = cbDist2D(obj->getPosition(), victim->getPosition());
+			if (distVictim <= s_friendK * visionGuardRadius && distVictim + reachW > lim)
+				lim = distVictim + reachW;
+		}
+		if (responseRadius > lim)
+		{
+			responseRadius = lim;
+			cbVerdict = "area-leash";
+		}
+		pos = *obj->getPosition();
+		reportDist = cbDist2D(nemesis->getPosition(), &pos);
+	}
 	m_exitConditions.m_center = pos;
 	m_exitConditions.m_radiusSqr = sqr(responseRadius);
 	m_exitConditions.m_attackGiveUpFrame = TheGameLogic->getFrame() + TheAI->getAiData()->m_guardChaseUnitFrames;
@@ -1399,12 +1451,14 @@ StateReturnType AIGuardAttackAggressorState::onEnter()
 
 	if (cbLogEnabled())
 	{
-		fprintf(stderr, "[CB] f%d ANSWER id=%d %s -> id=%d %s area=%d distFromPost=%.0f guardR=%.0f myRange=%.0f responseR=%.0f %s\n",
+		const Coord3D* gp = getGuardMachine()->getPositionToGuard();
+		fprintf(stderr, "[CB] f%d ANSWER id=%d %s -> id=%d %s area=%d distFromPost=%.0f guardR=%.0f myRange=%.0f responseR=%.0f %s post=(%.0f,%.0f) me=(%.0f,%.0f)\n",
 			(Int)TheGameLogic->getFrame(), (Int)obj->getID(), obj->getTemplate()->getName().str(),
 			(Int)nemesis->getID(), nemesis->getTemplate()->getName().str(),
 			(Int)(guardArea != nullptr),
-			distFromPost, guardRadius, obj->getLargestWeaponRange(), responseRadius,
-			(distFromPost > responseRadius) ? "DISCARDED-OUTSIDE-GUARD-RADIUS" : cbVerdict);
+			reportDist, guardRadius, obj->getLargestWeaponRange(), responseRadius,
+			(reportDist > responseRadius) ? "DISCARDED-OUTSIDE-GUARD-RADIUS" : cbVerdict,
+			gp->x, gp->y, obj->getPosition()->x, obj->getPosition()->y);
 	}
 
 	// Retro42 @bugfix: follow=false, matching AIGuardInnerState/OuterState and all three
@@ -1445,6 +1499,13 @@ StateReturnType AIGuardAttackAggressorState::update()
 void AIGuardAttackAggressorState::onExit( StateExitType status )
 {
 	Object *obj = getMachineOwner();
+	if (cbLogEnabled())
+	{
+		const Coord3D* gp = getGuardMachine()->getPositionToGuard();
+		fprintf(stderr, "[CB] f%d CHASE-END id=%d status=%d me=(%.0f,%.0f) post=(%.0f,%.0f) dist=%.0f\n",
+			(Int)TheGameLogic->getFrame(), (Int)obj->getID(), (Int)status, obj->getPosition()->x, obj->getPosition()->y, gp->x, gp->y,
+			(Real)sqrt(sqr(obj->getPosition()->x - gp->x) + sqr(obj->getPosition()->y - gp->y)));
+	}
 	if (m_attackState)
 	{
 		m_attackState->onExit(status);

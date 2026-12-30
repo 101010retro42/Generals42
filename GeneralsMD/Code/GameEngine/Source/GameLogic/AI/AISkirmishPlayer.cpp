@@ -91,6 +91,27 @@ AISkirmishPlayer::~AISkirmishPlayer()
 /**
  * Build our base.
  */
+
+// GENERALS42_AIBUILD=1 (test hook, print-only): the skirmish AI's own base-building decisions —
+// units produced, buildings it notices lost, rebuilds enabled/started, builds refused (no dozer,
+// money/technology) — one [AIBUILD] line each, for replay analysis of how an AI rebuilds.
+#ifdef SAGE_TEST_HOOKS
+static Bool aiBuildLogOn()
+{
+	static const Bool s_on = (getenv("GENERALS42_AIBUILD") != nullptr);
+	return s_on;
+}
+static void aiBuildLog(const Player* player, const char* what, const char* name, Int extra)
+{
+	if (!aiBuildLogOn() || player == nullptr) return;
+	fprintf(stderr, "[AIBUILD] f%d p=%d side=%s %s %s %d\n", TheGameLogic->getFrame(), player->getPlayerIndex(),
+		player->getSide().str(), what, name ? name : "", extra);
+}
+#else
+static inline Bool aiBuildLogOn() { return FALSE; }
+static inline void aiBuildLog(const Player*, const char*, const char*, Int) {}
+#endif
+
 void AISkirmishPlayer::processBaseBuilding()
 {
 	//
@@ -123,6 +144,7 @@ void AISkirmishPlayer::processBaseBuilding()
 				Object *bldg = TheGameLogic->findObjectByID( info->getObjectID() );
 				if (bldg==nullptr) {
 					// got destroyed.
+					aiBuildLog(m_player, "LOST", info->getTemplateName().str(), (Int)info->getNumRebuilds() * 100 + (info->isPriorityBuild() ? 10 : 0) + (info->isAutomaticBuild() ? 1 : 0));
 					ObjectID priorID;
 					priorID = info->getObjectID();
 					info->setObjectID(INVALID_ID);
@@ -186,6 +208,7 @@ void AISkirmishPlayer::processBaseBuilding()
 					continue;
 				}	else {
 					DEBUG_LOG(("Enabling rebuild for %s", info->getTemplateName().str()));
+					aiBuildLog(m_player, "REBUILD-ENABLED", info->getTemplateName().str(), (Int)info->getNumRebuilds() * 100 + (info->isPriorityBuild() ? 10 : 0) + (info->isAutomaticBuild() ? 1 : 0));
 					info->setObjectTimestamp(0); // ready to build.
 				}
 			}
@@ -194,6 +217,7 @@ void AISkirmishPlayer::processBaseBuilding()
 			}
 			// Make sure it is safe to build here.
 			if (!isLocationSafe(info->getLocation(), curPlan)) {
+				aiBuildLog(m_player, "UNSAFE", info->getTemplateName().str(), (Int)info->isPriorityBuild());
 				continue;
 			}
 			if (info->isPriorityBuild()) {
@@ -217,12 +241,49 @@ void AISkirmishPlayer::processBaseBuilding()
 			}
 			Object *dozer = findDozer(info->getLocation());
 			if (dozer==nullptr) {
+				if (aiBuildLogOn())
+				{
+					// how many dozers the player owns vs the one reserved for repairs (findDozer skips it)
+					Int nDozers = 0, code = 0;
+					for (Object* o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+					{
+						if (o->getControllingPlayer() != m_player || !o->isKindOf(KINDOF_DOZER) || o->isEffectivelyDead()) continue;
+						++nDozers;
+						DozerAIInterface* dai = o->getAI() ? o->getAI()->getDozerAIInterface() : nullptr;
+						if (dai)
+						{
+							// code: state*100 + buildPending*10 + repairPending; target id logged separately
+							code = (Int)o->getAI()->getAIStateType() * 100 + (dai->isTaskPending(DOZER_TASK_BUILD) ? 10 : 0) + (dai->isTaskPending(DOZER_TASK_REPAIR) ? 1 : 0);
+							ObjectID tid = dai->getTaskTarget(DOZER_TASK_BUILD);
+							Object* tgt = TheGameLogic->findObjectByID(tid);
+							char detail[200];
+							if (tgt)
+							{
+								Real dist = (Real)sqrt(sqr(tgt->getPosition()->x - o->getPosition()->x) + sqr(tgt->getPosition()->y - o->getPosition()->y));
+								Int reach = (Int)TheAI->pathfinder()->clientSafeQuickDoesPathExist(o->getAI()->getLocomotorSet(), o->getPosition(), tgt->getPosition());
+								Int enemiesNear = 0;
+								for (Object* e = TheGameLogic->getFirstObject(); e; e = e->getNextObject())
+									if (e->getControllingPlayer() && e->getControllingPlayer() != m_player && !e->isKindOf(KINDOF_STRUCTURE) && !e->isEffectivelyDead()
+											&& m_player->getRelationship(e->getTeam()) == ENEMIES
+											&& sqr(e->getPosition()->x - tgt->getPosition()->x) + sqr(e->getPosition()->y - tgt->getPosition()->y) < sqr(200.0f)) ++enemiesNear;
+								snprintf(detail, sizeof(detail), "%s tgt=%d %s at=(%.0f,%.0f) pct=%.0f dist=%.0f reach=%d underConstr=%d enemiesWithin200=%d dozerTask=%d",
+									o->getTemplate()->getName().str(), (Int)tid, tgt->getTemplate()->getName().str(), tgt->getPosition()->x, tgt->getPosition()->y, tgt->getConstructionPercent(), dist, reach,
+									(Int)tgt->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION), enemiesNear, (Int)dai->getCurrentTask());
+							}
+							else
+								snprintf(detail, sizeof(detail), "%s tgt=%d (gone)", o->getTemplate()->getName().str(), (Int)tid);
+							aiBuildLog(m_player, "DOZER-TASK", detail, code);
+						}
+					}
+					aiBuildLog(m_player, "NODOZER", info->getTemplateName().str(), nDozers * 100000 + (Int)m_repairDozer);
+				}
 				if (isUnderPowered) {
 					queueDozer();
 				}
 				continue;
 			}
 			if (TheBuildAssistant->canMakeUnit(dozer, bldgPlan)!=CANMAKE_OK) {
+				aiBuildLog(m_player, "CANNOT", info->getTemplateName().str(), (Int)TheBuildAssistant->canMakeUnit(dozer, bldgPlan));
 				if (info->isBuildable()) {
 					AsciiString bldgName = info->getTemplateName();
 					bldgName.concat(" - Dozer unable to build - money or technology missing.");
@@ -239,6 +300,8 @@ void AISkirmishPlayer::processBaseBuilding()
 				}
 			}
 		}
+		if (bldgInfo)
+			aiBuildLog(m_player, "CHOSEN", bldgInfo->getTemplateName().str(), (Int)isPriority);
 		if (powerInfo && powerPlan && !powerPlan->isEquivalentTo(bldgPlan)) {
 			if (!powerUnderConstruction) {
 				bldgPlan = powerPlan;
@@ -250,6 +313,20 @@ void AISkirmishPlayer::processBaseBuilding()
 #ifdef USE_DOZER
 			// dozer-construct the building
 			bldg = buildStructureWithDozer(bldgPlan, bldgInfo);
+			if (bldg == nullptr && aiBuildLogOn())
+			{
+				// which legality test refused the spot (enemy overlap first, then clear path/terrain)
+				Coord3D fp = *bldgInfo->getLocation();
+				fp.z += TheTerrainLogic->getGroundHeight(fp.x, fp.y);
+				Object* dozer = findDozer(bldgInfo->getLocation());
+				Int lbcEnemy = (Int)TheBuildAssistant->isLocationLegalToBuild(&fp, bldgPlan, bldgInfo->getAngle(), BuildAssistant::NO_ENEMY_OBJECT_OVERLAP, dozer, m_player);
+				Int lbcAll = (Int)TheBuildAssistant->isLocationLegalToBuild(&fp, bldgPlan, bldgInfo->getAngle(), BuildAssistant::CLEAR_PATH | BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP, dozer, m_player);
+				TheTerrainVisual->removeAllBibs();
+				Int reach = (dozer && dozer->getAI()) ? (Int)TheAI->pathfinder()->clientSafeQuickDoesPathExist(dozer->getAI()->getLocomotorSet(), dozer->getPosition(), &fp) : -1;
+				aiBuildLog(m_player, "BUILD-FAILED", bldgPlan->getName().str(), reach * 1000 + lbcEnemy * 100 + lbcAll);
+			}
+			else if (bldg != nullptr)
+				aiBuildLog(m_player, "BUILD", bldgPlan->getName().str(), bldgInfo->getNumRebuilds());
 			// store the object with the build order
 			if (bldg)
 			{
@@ -312,6 +389,7 @@ void AISkirmishPlayer::processBaseBuilding()
  */
 void AISkirmishPlayer::onUnitProduced( Object *factory, Object *unit )
 {
+	aiBuildLog(m_player, "UNIT", unit ? unit->getTemplate()->getName().str() : "?", factory ? (Int)factory->getID() : 0);
 	AIPlayer::onUnitProduced(factory, unit);
 }
 
@@ -408,6 +486,7 @@ Bool AISkirmishPlayer::selectTeamToBuild()
 	*/
 void AISkirmishPlayer::buildSpecificAIBuilding(const AsciiString &thingName)
 {
+	aiBuildLog(m_player, "SCRIPT-BUILD", thingName.str(), (Int)m_player->getMoney()->countMoney());   // a skirmish-script build order (the production buildings are AutomaticallyBuild=No)
 	//
 	Bool found = false;
 	Bool foundUnbuilt = false;
