@@ -64,7 +64,8 @@ Bool Stance::behaviourChangesApply()
 		result = FALSE;
 	else if (TheDisplay != NULL && TheDisplay->isLetterBoxed())
 		result = FALSE;
-	if (getenv("GENERALS42_GATEPROBE"))
+	static const Bool s_probe = getenv("GENERALS42_GATEPROBE") != nullptr;   // (asked several times a frame)
+	if (s_probe)
 	{
 		static Bool s_last = TRUE; static Bool s_first = TRUE;
 		if (s_first || result != s_last)

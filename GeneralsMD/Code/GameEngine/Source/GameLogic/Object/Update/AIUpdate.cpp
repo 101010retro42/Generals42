@@ -1676,7 +1676,7 @@ static inline void pathLog(const Object*, const char*, Int, Bool) {}
 static Bool chainBreakOn()
 {
 	static const Bool s_on = (getenv("GENERALS42_NOCHAINBREAK") == nullptr);
-	return s_on;
+	return s_on && SmartAI::behaviourChangesApply();
 }
 // Below the retail 2s blocked timer (AIFollowPathState), which repaths WITHOUT treating units as
 // obstacles and clears the counter — that one must not win the race.
@@ -2545,8 +2545,8 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 	// Group movement only (GENERALS42_CHANNEL=1); GENERALS42_CHANOFF=nearblock: by the contact alone.
 	if (!m_isBlocked && m_blockedFrames > 0 && m_blockedBy != INVALID_ID)
 	{
-		static const Bool s_on = getenv("GENERALS42_CHANNEL") != nullptr && atoi(getenv("GENERALS42_CHANNEL")) != 0 && !channelRuleOff( "nearblock" );
-		Object *other = s_on ? TheGameLogic->findObjectByID( m_blockedBy ) : nullptr;
+		static const Bool s_off = channelRuleOff( "nearblock" );
+		Object *other = !s_off && groupMovementOn() ? TheGameLogic->findObjectByID( m_blockedBy ) : nullptr;
 		if (other != nullptr && m_curLocomotor != nullptr && !other->isEffectivelyDead())
 		{
 			Object *me = getObject();
@@ -2668,8 +2668,9 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 								// Raise the floor + recovery so it outruns ~74% blocked duty.
 								// Default ON. GENERALS42_BUMPFIX=0 disables (retail 0.2 floor / x1.05 recovery).
 								static const Bool s_bumpFix = !getenv("GENERALS42_BUMPFIX") || atoi(getenv("GENERALS42_BUMPFIX")) != 0;
-								const Real bumpFloor    = s_bumpFix ? 0.35f : 0.2f;
-								const Real bumpRecovery = s_bumpFix ? 1.15f : 1.05f;
+								const Bool bumpFix = s_bumpFix && SmartAI::behaviourChangesApply();
+								const Real bumpFloor    = bumpFix ? 0.35f : 0.2f;
+								const Real bumpRecovery = bumpFix ? 1.15f : 1.05f;
 								if (m_bumpSpeedLimit<speed*bumpFloor) {
 									m_bumpSpeedLimit = speed*bumpFloor;
 								}

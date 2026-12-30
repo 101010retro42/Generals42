@@ -1478,7 +1478,7 @@ void AI::noteOncomingOrders( MoveChannel *mc, Real lead, Real file )
 		// and one order going first parts them better. With the rule of the ground between
 		// orders the two count as coming against each other from 127 degrees between the routes
 		// on; without that rule, which has no order going first, from 120 degrees on.)
-		static const Bool s_claimOn = getenv("GENERALS42_CLAIM") != nullptr && atoi( getenv("GENERALS42_CLAIM") ) != 0;
+		static const Bool s_claimOn = orderClaimOn();
 		const Real against = s_claimOn ? -0.61f : -0.5f;
 		Real toSO = -1.0e9f;
 		for (Real s = o->tailS; s <= s1; s += 40.0f)
@@ -1510,7 +1510,7 @@ void AI::noteOncomingOrders( MoveChannel *mc, Real lead, Real file )
 		// (GENERALS42_CLAIM_BESIDE=0: one of two orders always has the way.
 		//  GENERALS42_CLAIM_BESIDE=2: side by side only where the ground holds both with less than a
 		//  fifth to spare and without closing up by more than a quarter, whatever their widths.)
-		static const Bool s_claim = getenv("GENERALS42_CLAIM") != nullptr && atoi( getenv("GENERALS42_CLAIM") ) != 0;
+		static const Bool s_claim = orderClaimOn();
 		static const Int s_besideMode = getenv("GENERALS42_CLAIM_BESIDE") == nullptr ? 1 : atoi( getenv("GENERALS42_CLAIM_BESIDE") );
 		static const Bool s_beside = s_besideMode != 0;
 		if (s_claim && !s_beside) continue;
@@ -2090,7 +2090,7 @@ void AI::parkedLeaveWay( MoveChannel *mc, Real file )
 // (GENERALS42_CLAIM_FREE=0: vehicles on ordinary paths take no notice of group orders.)
 Bool AI::freeMoverWaits( const Object *obj, const Coord3D &towards )
 {
-	static const Bool s_on = getenv("GENERALS42_CLAIM") != nullptr && atoi( getenv("GENERALS42_CLAIM") ) != 0
+	static const Bool s_on = orderClaimOn()
 		&& (getenv("GENERALS42_CLAIM_FREE") == nullptr || atoi( getenv("GENERALS42_CLAIM_FREE") ) != 0);
 	if (!s_on || m_moveChannels.empty()) return false;
 	const AIUpdateInterface *ai = obj->getAIUpdateInterface();

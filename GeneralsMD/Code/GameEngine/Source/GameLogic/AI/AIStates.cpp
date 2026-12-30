@@ -3670,7 +3670,8 @@ StateReturnType AIFollowPathState::update()
 	// the 2D "passed" test skipped the runwayEnd glide-slope node whenever the return approach came
 	// in from the touchdown side — the jet then flew level straight to the touchdown point and
 	// "landed" vertically from altitude (the second half of the MiG helicopter-landing bug).
-	if (s_corridorFix && status == STATE_CONTINUE && !getMachineOwner()->isKindOf(KINDOF_AIRCRAFT))
+	if (s_corridorFix && status == STATE_CONTINUE && !getMachineOwner()->isKindOf(KINDOF_AIRCRAFT)
+		&& Stance::behaviourChangesApply())
 	{
 		Object *o = getMachineOwner();
 		AIUpdateInterface *aiu = o->getAI();

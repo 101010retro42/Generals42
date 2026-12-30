@@ -17,7 +17,7 @@
 **  along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// Retro42 group movement, layer 0: no two ground bodies occupy the same ground.
+// Retro42 group movement, layer 0: no two vehicles occupy the same ground.
 //
 // Nothing else in this engine guarantees that. PhysicsUpdate returns before its separation force
 // for anything with an AI ("AI objects move under their own initiative, not by getting bounced"),
@@ -40,6 +40,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "GameLogic/BodySeparation.h"
+#include "GameLogic/UnitStance.h"       // behaviourChangesApply: the one rule for where unit behaviour may change
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/AI.h"
@@ -110,14 +111,23 @@ namespace
 		return true;
 	}
 
-	// Is this body one the separation applies to? Ground units under their own power only: a
+	// Is this body one the separation applies to? Ground vehicles under their own power only: a
 	// projectile, an aircraft, a body in a transport or one that is already wreckage has no
-	// business being shoved, and an immobile object is not moved by anything.
+	// business being shoved, and an immobile object is not moved by anything. Soldiers walk
+	// through one another by the game's own rules, and stand inside one another at a door, a
+	// crate or a supply pile.
+	// Nor does it apply to a unit the game lets through other units at the moment
+	// (canPathThroughUnits: docking at a supply centre or a repair pad, leaving a factory). Several
+	// of them are sent to one spot; held apart, they push against one another for good and none
+	// of them reaches it.
 	Bool separable( const Object *o )
 	{
 		if (o == nullptr || o->isDestroyed() || o->isEffectivelyDead())
 			return false;
-		if (!(o->isKindOf( KINDOF_VEHICLE ) || o->isKindOf( KINDOF_INFANTRY )))
+		if (!o->isKindOf( KINDOF_VEHICLE ) || o->isKindOf( KINDOF_INFANTRY ))
+			return false;
+		const AIUpdateInterface *ai = o->getAI();
+		if (ai != nullptr && ai->canPathThroughUnits())
 			return false;
 		if (o->isKindOf( KINDOF_AIRCRAFT ) || o->isKindOf( KINDOF_PROJECTILE ) || o->isKindOf( KINDOF_IMMOBILE ))
 			return false;
@@ -136,6 +146,10 @@ void separateGroundBodies()
 	// GENERALS42_NOSEPARATE=1 restores the old behaviour, where nothing kept two bodies apart.
 	static const Bool s_off = getenv("GENERALS42_NOSEPARATE") != nullptr;
 	if (s_off)
+		return;
+	// The menu's background battle and the scripted cinematics place their actors where the scene
+	// needs them, soldiers inside one another included; moving them apart drags them through it.
+	if (!Stance::behaviourChangesApply())
 		return;
 
 	std::vector<SepBody> bodies;

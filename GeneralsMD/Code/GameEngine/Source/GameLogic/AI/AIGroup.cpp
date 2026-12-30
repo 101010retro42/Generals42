@@ -45,6 +45,7 @@
 
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/UnitStance.h"   // behaviourChangesApply
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -574,6 +575,7 @@ static Bool firstIsLess( const std::pair<Real, Object *> &a, const std::pair<Rea
 // PATH_DIAMETER_IN_CELLS. Retail's value is 6.
 static Int getGroupPathDiameter()
 {
+	if (!Stance::behaviourChangesApply()) return PATH_DIAMETER_IN_CELLS;   // the original game's value
 	// Default 10 (a centred corridor that holds distance from pits/walls). Validated a net win
 	// across pinch AND open-terrain scenarios. GENERALS42_GROUPDIA overrides. 6 = retail width.
 	static const Int s_dia = getenv("GENERALS42_GROUPDIA") ? atoi(getenv("GENERALS42_GROUPDIA")) : 10;
@@ -610,7 +612,7 @@ static Bool getGroupArrival()
 	// Default ON: the far-fill blob arrival. GENERALS42_ARRIVE=0 reverts to the
 	// 1D fan spread + retail arrival.
 	static const Bool s_on = !getenv("GENERALS42_ARRIVE") || atoi(getenv("GENERALS42_ARRIVE")) != 0;
-	return s_on;
+	return s_on && Stance::behaviourChangesApply();
 }
 
 
@@ -657,10 +659,11 @@ static inline void groupLogPath(const char*, Path*, Int, const Coord3D*, const C
 static Bool groupClusterOn()
 {
 	static const Bool s_on = (getenv("GENERALS42_NOCLUSTER") == nullptr);
-	return s_on;
+	return s_on && Stance::behaviourChangesApply();
 }
 static Int groupCorridorMaxUnits()
 {
+	if (!Stance::behaviourChangesApply()) return INT_MAX;   // no cap in the original game
 	static const Int s_max = getenv("GENERALS42_CORRIDORMAX") ? atoi(getenv("GENERALS42_CORRIDORMAX")) : 64;
 	return s_max;
 }
@@ -735,7 +738,7 @@ static Bool groupWavesOn()
 {
 	// default ON with lane-drop (AIStates.cpp): waves of lane groups, a jammed follower goes free
 	static const Bool s_on = !(getenv("GENERALS42_WAVES") != nullptr && atoi(getenv("GENERALS42_WAVES")) == 0);
-	return s_on;
+	return s_on && Stance::behaviourChangesApply();
 }
 static Int groupWaveSize()
 {
@@ -757,6 +760,7 @@ struct MemberListScope
 
 static Int getFanWideLanes(Int numUnits)
 {
+	if (!Stance::behaviourChangesApply()) return 0;   // the original game's two or three columns
 	static const Bool s_hasEnv = (getenv("GENERALS42_FANWIDE") != nullptr);
 	static const Int  s_forced = s_hasEnv ? atoi(getenv("GENERALS42_FANWIDE")) : 0;
 	if (s_hasEnv) return s_forced;   // GENERALS42_FANWIDE: 0 = off (retail 3-column), N = forced lanes
@@ -775,7 +779,6 @@ static Int getFanWideLanes(Int numUnits)
 /**
  * Move to given position(s)
  */
-static Bool channelMoveOn();
 
 Bool AIGroup::friend_computeGroundPath( const Coord3D *pos, CommandSourceType cmdSource )
 
@@ -856,7 +859,7 @@ Bool AIGroup::friend_computeGroundPath( const Coord3D *pos, CommandSourceType cm
 	{
 		static const Bool s_shift = !channelRuleOff( "shift" );
 		static const Bool s_shiftRoute = !channelRuleOff( "shiftroute" );
-		if (channelMoveOn() && s_shift)
+		if (groupMovementOn() && s_shift)
 		{
 			Real extent2 = 0.0f;
 			Int ground = 0;
@@ -1043,13 +1046,8 @@ Bool AIGroup::friend_computeGroundPath( const Coord3D *pos, CommandSourceType cm
 // Retro42 group movement: channel move (work in progress, opt-in with GENERALS42_CHANNEL=1;
 // the default is the corridor, waves and per-unit paths). One channel per order; every ground
 // vehicle steers along it by the headway rule (AIChannelMove.cpp). Infantry and units the
-// channel cannot take stay on the per-unit path below.
-static Bool channelMoveOn()
-{
-	static const Bool s_on = (getenv("GENERALS42_CHANNEL") != nullptr && atoi(getenv("GENERALS42_CHANNEL")) != 0);
-	return s_on;
-}
-
+// channel cannot take stay on the per-unit path below. Orders given in the menu's background
+// battle or in a scripted cinematic keep the per-unit paths their scenes were made with.
 Bool AIGroup::friend_moveAlongChannel( const Coord3D *pos, CommandSourceType cmdSource, std::set<Object *>& handled )
 {
 	std::vector<Object *> movers;
@@ -2448,7 +2446,7 @@ void AIGroup::groupMoveToPosition( const Coord3D *p_posIn, Bool addWaypoint, Com
 	// Channel move: one channel for the whole order, no waves and no corridor.
 	std::set<Object *> channelHandled;
 	Bool channelDispatched = false;
-	if (channelMoveOn() && !addWaypoint && !isFormation)
+	if (groupMovementOn() && !addWaypoint && !isFormation)
 	{
 		if (m_dirty)
 			recompute();

@@ -44,6 +44,7 @@
 
 #include "GameLogic/AIStateMachine.h"
 #include "GameLogic/AI.h"
+#include "GameLogic/UnitStance.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/GroupChannel.h"
 #include "GameLogic/GameLogic.h"
@@ -108,9 +109,16 @@ namespace
 	inline Real worldToFrac( Real t, Real, Real ) { return t; }
 }
 
+// GENERALS42_CHANNEL=1 (opt-in): group orders move on a channel.
+Bool groupMovementOn()
+{
+	static const Bool s_on = channelSwitch( "GENERALS42_CHANNEL", 0.0f ) != 0.0f;
+	return s_on && Stance::behaviourChangesApply();
+}
+
 // GENERALS42_CLAIM=1 (opt-in, under measurement): orders that want the same ground settle it by
 // AI::groundOfOrders, and the rules for an order coming the other way are off.
-static Bool claimRuleOn()
+Bool orderClaimOn()
 {
 	static const Bool s_on = channelSwitch( "GENERALS42_CLAIM", 0.0f ) != 0.0f;
 	return s_on;
@@ -1325,7 +1333,7 @@ void locate( ChannelTick &u )
 		keepToSide( u, &u.left, &u.right );
 	}
 	u.wallLeft = u.left; u.wallRight = u.right;
-	if (claimRuleOn())
+	if (orderClaimOn())
 	{
 		{
 			// (first, which orders pass this one side by side: they have no ground on its route)

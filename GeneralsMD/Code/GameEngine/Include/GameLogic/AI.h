@@ -248,6 +248,15 @@ public:
 // off so its share of a defect can be measured (an ablation). Names: push, giveup, outsider,
 // escalate, around, cutoff, reclaim. Always FALSE without SAGE_TEST_HOOKS. (AIChannelMove.cpp)
 Bool channelRuleOff( const char *rule );
+// The two switches of the group movement. Nothing else reads GENERALS42_CHANNEL or GENERALS42_CLAIM.
+// groupMovementOn: group orders move on a channel, here and now: the switch is on and unit
+//   behaviour may change at this moment (Stance::behaviourChangesApply: a real game, not the menu's
+//   background battle, not a scripted cinematic). Asked where an order or a unit would START to
+//   behave differently; an order already under way on its channel finishes by the channel's rules.
+// orderClaimOn: orders that want the same ground settle it by AI::groundOfOrders. It acts on
+//   channels only, and there are none where groupMovementOn has been false.
+Bool groupMovementOn();
+Bool orderClaimOn();
 // Retro42 channel move: a movement switch that has a default. GENERALS42_<NAME> not set gives the
 // default; set, it gives its numeric value, so "=0" switches a rule off and a number sets its
 // size. The defaults are the working rule set of the channel move. (AIChannelMove.cpp)
