@@ -455,6 +455,8 @@ public:
 	void friend_channelActivityDropped();	///< the unit's current activity is dropped (a new command)
 	UnsignedInt getChannelStopped() const { return m_channelStopped; }
 	void setChannelStopped( UnsignedInt f ) { m_channelStopped = f; }
+	Bool isPathLostToMakingWay() const { return m_pathLostToMakingWay; }	///< it made way for another unit since its last path search, and has no path now for that reason
+	void setPathLostToMakingWay( Bool b ) { m_pathLostToMakingWay = b; }
 	UnsignedInt getChannelHeldUp() const { return m_channelHeldUp; }
 	void setChannelHeldUp( UnsignedInt f ) { m_channelHeldUp = f; }
 	UnsignedInt getChannelLaneFrame() const { return m_channelLaneFrame; }
@@ -555,6 +557,7 @@ public:
 	Bool isBlockedAndStuck() const {return m_isBlockedAndStuck;}
 	Bool canComputeQuickPath(); ///< Returns true if we can quickly comput a path.  Usually missiles & the like that just move straight to the destination.
 	Bool computeQuickPath(const Coord3D *destination); ///< Computes a quick path to the destination.
+	Bool stepAside( const Coord3D &spot );	///< walk to a spot close by, then go on with the current order
 
 	Bool isUpdateFrozenByDisable() const;	///< disable reasons outside the tolerated mask freeze this module
 	Bool isMoving() const;
@@ -909,6 +912,7 @@ private:
 	Int					m_channelPoint;							///< Retro42 channel move: index of the claimed stop point, -1 while none
 	Bool				m_channelRejoin;						///< Retro42 channel move: on a short path back to the channel; re-enter the channel move when it ends
 	UnsignedInt			m_channelStopped;						///< Retro42 channel move: frames stopped behind something that is not a moving member
+	Bool						m_pathLostToMakingWay;			///< Retro42: see isPathLostToMakingWay
 	UnsignedInt			m_channelHeldUp;						///< Retro42 channel move: frames its order has had it (nearly) stopped on the way
 	Bool				m_channelOwnPath;						///< Retro42 channel move: the unit is on an ordinary path its order gave it, to its place
 	UnsignedInt			m_channelAsideFor;					///< Retro42 channel move: the group order whose way this unit is leaving on that order's request

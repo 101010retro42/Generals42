@@ -1356,6 +1356,7 @@ void scanNeighbours( ChannelTick &u )
 {
 	// --- neighbours: ground units ahead of me in the channel ---
 	{
+		static const Bool s_crushBlocks = channelRuleOff( "crush" );
 		PartitionFilterAlive filterAlive;
 		PartitionFilter *filters[] = { &filterAlive, nullptr };
 		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange( u.obj, u.range + u.d, FROM_CENTER_2D, filters );
@@ -1367,6 +1368,8 @@ void scanNeighbours( ChannelTick &u )
 			if (!(o->isKindOf( KINDOF_VEHICLE ) || o->isKindOf( KINDOF_INFANTRY ))) continue;
 			if (o->isKindOf( KINDOF_AIRCRAFT ) || o->isKindOf( KINDOF_PROJECTILE )) continue;
 			if (o->isSignificantlyAboveTerrain()) continue;
+			// (a body this unit can drive over is not in its way, as on an ordinary move: see blockedBy)
+			if (!s_crushBlocks && u.obj->canCrushOrSquish( o )) continue;
 			ChannelNeighbour n;
 			AIUpdateInterface *oai = o->getAI();
 			const Bool sameChannel = oai->getChannelID() == u.ai->getChannelID();

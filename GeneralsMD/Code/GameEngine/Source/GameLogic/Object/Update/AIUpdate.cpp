@@ -244,6 +244,7 @@ AIUpdateInterface::AIUpdateInterface( Thing *thing, const ModuleData* moduleData
 	m_channelID = 0;
 	m_channelIndex = -1;
 	m_channelTarget = 0.0f;
+	m_pathLostToMakingWay = FALSE;
 	m_channelHeldUp = 0;
 	m_channelStopped = 0;
 	m_channelRejoin = FALSE;
@@ -450,6 +451,7 @@ void AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 	}
 	//CRCDEBUG_LOG(("AIUpdateInterface::doPathfind() for object %d", getObject()->getID()));
 	m_waitingForPath = FALSE;
+	m_pathLostToMakingWay = FALSE;	// (from here on, no path means that the search found none)
 	if (m_isSafePath) {
 		destroyPath();
 		Coord3D pos1, pos2;
@@ -1751,7 +1753,8 @@ Bool AIUpdateInterface::processCollision(PhysicsBehavior *physics, Object *other
 		const Real across = (Real)fabs( -myDir->y * ddx + myDir->x * ddy );
 		const Real widths = getObject()->getGeometryInfo().getMinorRadius() + other->getGeometryInfo().getMinorRadius();
 		const PhysicsBehavior *myPhys = getObject()->getPhysics();
-		Bool yield = along > 0.0f && across < widths;
+		static const Bool s_crushBlocks = channelRuleOff( "crush" );
+		Bool yield = along > 0.0f && across < widths && (s_crushBlocks || !getObject()->canCrushOrSquish( other ));
 		const Bool sameOrder = aiOther->getChannelID() == m_channelID && aiOther->getAIStateType() == AI_CHANNEL_MOVE;
 		if (yield && sameOrder)
 		{
@@ -1994,6 +1997,29 @@ Bool AIUpdateInterface::canComputeQuickPath()
 		}
 	}
 	return unitIsFlyingThroughTheAir;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Retro42: a short walk to a spot close by that leaves the unit's order as it is. It is the state in
+// which a unit makes way for another (privateMoveAwayFromUnit). A move command from the AI does not
+// do: it runs in the state of an ordinary move, and when the unit's order is itself an ordinary
+// move, it replaces that order's destination.
+Bool AIUpdateInterface::stepAside( const Coord3D &spot )
+{
+	if (isAiInDeadState() || !getObject()->isMobile() || isUpdateFrozenByDisable())
+		return FALSE;
+	Object *obj = getObject();
+	const PathfindLayerEnum layer = obj->getLayer();
+	if (!TheAI->pathfinder()->isLinePassable( obj, m_locomotorSet.getValidSurfaces(), layer, *obj->getPosition(), spot, false, true ))
+		return FALSE;
+	destroyPath();
+	m_path = newInstance(Path);
+	m_path->prependNode( &spot, layer );
+	m_path->prependNode( obj->getPosition(), layer );
+	m_path->getFirstNode()->setNextOptimized( m_path->getFirstNode()->getNext() );
+	wakeUpNow();
+	m_stateMachine->setTemporaryState( AI_MOVE_OUT_OF_THE_WAY, 10*LOGICFRAMES_PER_SECOND );
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -5895,7 +5921,7 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 	// Interoperability with retail was already gone: our default-ON behaviour changes (harvester and
 	// dozer flee, auto-crush, crush-dodge, arrival, guard settle-facing, idle-scan backoff) desync a
 	// retail client within seconds regardless. See the retail-compatible-macros review note.
-	const XferVersion currentVersion = 15;
+	const XferVersion currentVersion = 16;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
 
@@ -6202,6 +6228,11 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 		xfer->xferUnsignedInt(&m_channelHeldUp);
 	else if (xfer->getXferMode() == XFER_LOAD)
 		m_channelHeldUp = 0;
+	// v16: whether it lost its path by making way for another unit
+	if (version >= 16)
+		xfer->xferBool(&m_pathLostToMakingWay);
+	else if (xfer->getXferMode() == XFER_LOAD)
+		m_pathLostToMakingWay = FALSE;
 	if (version < 8 && xfer->getXferMode() == XFER_LOAD)
 	{
 		m_channelID = 0;

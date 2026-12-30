@@ -667,6 +667,14 @@ static Int groupCorridorMaxUnits()
 	static const Int s_max = getenv("GENERALS42_CORRIDORMAX") ? atoi(getenv("GENERALS42_CORRIDORMAX")) : 64;
 	return s_max;
 }
+// The waves are there because tanks jam in narrow places. Soldiers walk through one another: an
+// order of soldiers only goes at once.
+static Bool onlySoldiers( const std::list<Object *>& members )
+{
+	for (std::list<Object *>::const_iterator i = members.begin(); i != members.end(); ++i)
+		if (!(*i)->isKindOf( KINDOF_INFANTRY )) return FALSE;
+	return TRUE;
+}
 static const Real CLUSTER_JOIN_WU = 400.0f;
 static const Int  CLUSTER_MIN_UNITS = 4;
 
@@ -1636,8 +1644,15 @@ Bool AIGroup::friend_moveInfantryToPos( const Coord3D *pos, CommandSourceType cm
 		if (fiveColumnDelta>2) fiveColumnDelta=2;
 		Real offset = PATHFIND_CELL_SIZE_F*2.2f;
 
-		dest.x += offset * fiveColumnDelta * endVectorNormal.x;
-		dest.y += offset * fiveColumnDelta * endVectorNormal.y;
+		// Five columns make a big group stop in a long file. Each column splits into as many as it
+		// takes for the group to stand about as deep as it is wide.
+		Int split = 1;
+		if (Stance::behaviourChangesApply())
+			split = max( 1, (Int)(sqrt( (Real)unitsToPath ) / 5.0f + 0.5f) );
+		const Real across = offset * (fiveColumnDelta*split + factor%split - 0.5f*(split-1));
+		factor /= split;
+		dest.x += across * endVectorNormal.x;
+		dest.y += across * endVectorNormal.y;
 		if (factor&1) {
 			dest.x += PATHFIND_CELL_SIZE_F * endVectorNormal.x;
 			dest.y += PATHFIND_CELL_SIZE_F * endVectorNormal.y;
@@ -2451,7 +2466,7 @@ void AIGroup::groupMoveToPosition( const Coord3D *p_posIn, Bool addWaypoint, Com
 	MemberListScope* waveScope = nullptr;
 	std::list<Object *> waveMembers;
 	if (!channelDispatched && !addWaypoint && !isFormation && !groupNoCorridor() && groupWavesOn() && cmdSource == CMD_FROM_PLAYER
-			&& (Int)m_memberList.size() > groupCorridorMaxUnits())
+			&& (Int)m_memberList.size() > groupCorridorMaxUnits() && !onlySoldiers( m_memberList ))
 	{
 		std::vector<std::pair<Real, Object *> > byDist;
 		std::vector<Object *> others;   // aircraft, immobile, no AI: go with the first wave

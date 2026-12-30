@@ -674,8 +674,8 @@ Bool SmartAI::updateCrushEvade( Object* self, UnsignedInt& evadeReadyFrame )
 		return FALSE;
 	// ⚠️ HUMAN-owned infantry only (design decision, play-test 2026-07-28: "disable our version of evade
 	// for AI infantry, it seems to play against normal orders which can also be evade"). The AI and
-	// map scripts already move their infantry out of the way in their own ways, and our dodge --
-	// which issues its own aiMoveToPosition -- fights those instead of adding to them. The player's
+	// map scripts already move their infantry out of the way in their own ways, and our dodge
+	// fights those instead of adding to them. The player's
 	// own infantry keep it, because the player has no other mechanism doing the same job for them.
 	// GENERALS42_CRUSHDODGE_AI=1 re-enables it for AI units (A/B only).
 	static const Bool s_dodgeForAI = (getenv("GENERALS42_CRUSHDODGE_AI") != NULL
@@ -725,7 +725,8 @@ Bool SmartAI::updateCrushEvade( Object* self, UnsignedInt& evadeReadyFrame )
 	dodge.z = myPos->z;
 	clampFleeToMap( &dodge );
 
-	ai->aiMoveToPosition( &dodge, CMD_FROM_AI );
+	if (!ai->stepAside( dodge ))
+		return FALSE;
 	static const Real cooldownSec = getenv("GENERALS42_EVADE_CD") ? (Real)atof(getenv("GENERALS42_EVADE_CD")) : 0.5f;   // 2.0->1.5->0.5: play-test verdict "good, still crushable" (2026-07-18)
 	evadeReadyFrame = now + (UnsignedInt)(cooldownSec * (Real)LOGICFRAMES_PER_SECOND);
 	SMARTAI_LOG("infantry id=%d EVADE crusher id=%d dest=(%.0f,%.0f)\n",

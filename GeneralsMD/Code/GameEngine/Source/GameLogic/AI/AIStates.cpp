@@ -1834,6 +1834,15 @@ StateReturnType AIInternalMoveToState::update()
 			/// @todo srj -- find a way to sleep for a number of frames here, if possible
 			return STATE_CONTINUE;
 		}
+		// Retro42 group move: a unit that makes way for another walks a path of its own, and the path it
+		// had just been given to its goal is lost by that. This is not the answer "no path to the goal":
+		// ask again, or the unit's order would end here.
+		if (thePath == nullptr && ai->isPathLostToMakingWay() && groupMovementOn() && !channelRuleOff( "askagain" ))
+		{
+			ai->setPathLostToMakingWay( FALSE );
+			m_waitingForPath = false;	// (a state that is waiting for a path does not ask for one)
+			return computePath() ? STATE_CONTINUE : STATE_FAILURE;
+		}
 		if (thePath==nullptr)
 		{
 			//Kris: 7/01/03 (Temporary debug hook for units not being able to leave maps)
@@ -2265,6 +2274,7 @@ void AIMoveOutOfTheWayState::onExit( StateExitType status )
 	AIUpdateInterface *ai = getMachineOwner()->getAI();
 	if (ai) {
 		ai->destroyPath();
+		ai->setPathLostToMakingWay( TRUE );
 		ai->setCanPathThroughUnits(false);
 		ai->clearMoveOutOfWay();
 	}
