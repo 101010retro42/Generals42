@@ -244,6 +244,7 @@ AIUpdateInterface::AIUpdateInterface( Thing *thing, const ModuleData* moduleData
 	m_channelID = 0;
 	m_channelIndex = -1;
 	m_channelTarget = 0.0f;
+	m_channelHeldUp = 0;
 	m_channelStopped = 0;
 	m_channelRejoin = FALSE;
 	m_channelOwnPath = FALSE;
@@ -1072,6 +1073,9 @@ void AIUpdateInterface::friend_channelActivityDropped()
 {
 	if (m_channelOwnCommand)
 		return;
+	// (a fight during the drive: the attack state must be left before a new command can use it)
+	if (getStateMachine()->getTemporaryState() == AI_ATTACK_OBJECT)
+		getStateMachine()->endTemporaryState();
 	m_channelOwnPath = FALSE;
 	m_channelAsideFor = 0;
 	if (m_channelRejoin)
@@ -3124,6 +3128,8 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 
 	if (!isAllowedToRespondToAiCommands(parms))
 		return;
+	if (parms->m_cmdSource != CMD_FROM_AI && !m_channelOwnCommand)   // (not a move its own group order gives it)
+		TheAI->leaveGroupAttack( getObject()->getID() );
 
 #ifdef ALLOW_SURRENDER
 	// surrendered items have very limited options, and only via AI cmds
@@ -3437,6 +3443,7 @@ void AIUpdateInterface::privateMoveAlongChannel( UnsignedInt channelID, const Co
 	m_channelLaneFrame = 0;
 	m_channelRow = -1;
 	m_channelStopped = 0;
+	m_channelHeldUp = 0;
 	m_channelVcmd = 0.0f;
 	m_channelAim = 0.0f;
 	m_channelRejoin = FALSE;
@@ -5888,7 +5895,7 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 	// Interoperability with retail was already gone: our default-ON behaviour changes (harvester and
 	// dozer flee, auto-crush, crush-dodge, arrival, guard settle-facing, idle-scan backoff) desync a
 	// retail client within seconds regardless. See the retail-compatible-macros review note.
-	const XferVersion currentVersion = 14;
+	const XferVersion currentVersion = 15;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
 
@@ -6190,6 +6197,11 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 		Bool unused = FALSE;
 		xfer->xferBool(&unused);
 	}
+	// v15: how long the unit has been held up on the way
+	if (version >= 15)
+		xfer->xferUnsignedInt(&m_channelHeldUp);
+	else if (xfer->getXferMode() == XFER_LOAD)
+		m_channelHeldUp = 0;
 	if (version < 8 && xfer->getXferMode() == XFER_LOAD)
 	{
 		m_channelID = 0;

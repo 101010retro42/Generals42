@@ -432,10 +432,26 @@ public:
 	void noteOncomingOrders( MoveChannel *mc, Real lead, Real file );   ///< sets mc->oncoming: another order comes against it along the same ground
 	void releaseMoveChannel( UnsignedInt id );      ///< a member no longer moves on it
 	void freeFinishedMoveChannels();                ///< deletes the orders that no unit is carrying out any more
+
+	// An attack on a far target: its vehicles drive there as one group order (AIGroupAttack.cpp).
+	struct GroupAttack
+	{
+		ObjectID     victim = INVALID_ID;
+		Coord3D      victimPos;          ///< where the target was when the order was given
+		Real         reach = 0.0f;       ///< with a member this near to the target, all attack
+		Bool         forced = false;
+		Int          maxShots = 0;
+		std::vector<ObjectID> members;   ///< those that have not attacked yet
+	};
+	void addGroupAttack( const GroupAttack &a );
+	void leaveGroupAttack( ObjectID id );   ///< the unit has another command
 	Bool hasPendingMoveWaves() const { return !m_moveWaves.empty(); }
 
 protected:
 	void issueDueMoveWaves();
+	void updateGroupAttacks();
+	void xferGroupAttacks( Xfer *xfer );
+	std::vector<GroupAttack> m_groupAttacks;
 	std::vector<MoveWave> m_moveWaves;
 
 	Pathfinder *m_pathfinder;							///< the pathfinding system
@@ -1178,7 +1194,9 @@ protected:
 	Bool friend_moveVehicleToPos( const Coord3D *pos, CommandSourceType cmdSource );
 	void friend_moveFormationToPos( const Coord3D *pos, CommandSourceType cmdSource );
 	Bool friend_computeGroundPath( const Coord3D *pos, CommandSourceType cmdSource );
-	Bool friend_moveAlongChannel( const Coord3D *pos, CommandSourceType cmdSource, std::set<Object *>& handled );   ///< Retro42 channel move
+	Bool friend_moveAlongChannel( const Coord3D *pos, CommandSourceType cmdSource, std::set<Object *>& handled, const std::set<Object *> *only = nullptr );   ///< Retro42 channel move
+	static Bool friend_drivesInChannel( Object *obj );   ///< a ground vehicle that can move: it takes part in a channel move
+	void friend_driveToAttack( Bool forced, Object *victim, Int maxShotsToFire, CommandSourceType cmdSource, std::set<Object *> &driving );
 
 private:
 	// AIGroups must be created through TheAI->createGroup()

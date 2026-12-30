@@ -587,6 +587,7 @@ set(GAMEENGINE_SRC
     Source/GameLogic/AI/AIGuardRetaliate.cpp
     Source/GameLogic/AI/GroupChannel.cpp
     Source/GameLogic/AI/AIChannelMove.cpp
+    Source/GameLogic/AI/AIGroupAttack.cpp
     Source/GameLogic/AI/BodySeparation.cpp
 #    Source/GameLogic/AI/AIPathfind.cpp
     Source/GameLogic/AI/AIPlayer.cpp

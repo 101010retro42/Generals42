@@ -367,6 +367,7 @@ void AI::reset()
 	for (size_t c = 0; c < m_moveChannels.size(); ++c)
 		delete m_moveChannels[c];
 	m_moveChannels.clear();
+	m_groupAttacks.clear();
 	channelMoveReset();
 	m_nextMoveChannelID = 1;
 }
@@ -378,6 +379,7 @@ void AI::update()
 {
 	freeFinishedMoveChannels();
 	issueDueMoveWaves();
+	updateGroupAttacks();
 
 	// Do pathfinding.
 	m_pathfinder->processPathfindQueue();
@@ -1260,10 +1262,13 @@ void AI::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 8;
+	XferVersion currentVersion = 9;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
+	// v9: attacks whose units are still on their way together
+	if (version >= 9)
+		xferGroupAttacks( xfer );
 	// v2: pending move waves
 	if (version >= 2)
 	{

@@ -455,6 +455,8 @@ public:
 	void friend_channelActivityDropped();	///< the unit's current activity is dropped (a new command)
 	UnsignedInt getChannelStopped() const { return m_channelStopped; }
 	void setChannelStopped( UnsignedInt f ) { m_channelStopped = f; }
+	UnsignedInt getChannelHeldUp() const { return m_channelHeldUp; }
+	void setChannelHeldUp( UnsignedInt f ) { m_channelHeldUp = f; }
 	UnsignedInt getChannelLaneFrame() const { return m_channelLaneFrame; }
 	void setChannelLaneFrame( UnsignedInt f ) { m_channelLaneFrame = f; }
 	Real getChannelS() const { return m_channelS; }       ///< this unit's own projection, published for its neighbours
@@ -907,6 +909,7 @@ private:
 	Int					m_channelPoint;							///< Retro42 channel move: index of the claimed stop point, -1 while none
 	Bool				m_channelRejoin;						///< Retro42 channel move: on a short path back to the channel; re-enter the channel move when it ends
 	UnsignedInt			m_channelStopped;						///< Retro42 channel move: frames stopped behind something that is not a moving member
+	UnsignedInt			m_channelHeldUp;						///< Retro42 channel move: frames its order has had it (nearly) stopped on the way
 	Bool				m_channelOwnPath;						///< Retro42 channel move: the unit is on an ordinary path its order gave it, to its place
 	UnsignedInt			m_channelAsideFor;					///< Retro42 channel move: the group order whose way this unit is leaving on that order's request
 	Bool				m_channelOwnCommand;				///< Retro42 channel move: the command being given now comes from the unit's order (not saved)

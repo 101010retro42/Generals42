@@ -719,6 +719,21 @@ UpdateSleepTime TurretAI::updateTurretAI()
 		// run the behavior state machine BEFORE doing sound check
 		StateReturnType stRet = m_turretStateMachine->updateStateMachine();
 
+		// Retro42 group move: a unit with an attack order chooses its weapon anew every frame, so it
+		// fires its gun while its missile reloads. A turret that fires on the move chooses once, when it
+		// finds the target, and would aim a reloading missile at it for seconds. So on a group move it
+		// chooses again. (In the fire state only: while it aims, no weapon of the turret counts as ready.)
+		Object *owner = getOwner();
+		Object *target = m_turretStateMachine->getGoalObject();
+		if (m_targetWasSetByIdleMood && target != nullptr && m_turretStateMachine->getCurrentStateID() == TURRETAI_FIRE
+			&& owner->getAI()->getAIStateType() == AI_CHANNEL_MOVE)
+		{
+			const Weapon *weapon = owner->getCurrentWeapon();
+			if (weapon != nullptr && weapon->getStatus() != READY_TO_FIRE && weapon->getStatus() != PRE_ATTACK
+				&& owner->chooseBestWeaponForTarget( target, PREFER_MOST_DAMAGE, CMD_FROM_AI ))
+				owner->adjustModelConditionForWeaponStatus();
+		}
+
 		if (m_didFire)
 		{
 			// if we fired, enable sweeping for a few frames.

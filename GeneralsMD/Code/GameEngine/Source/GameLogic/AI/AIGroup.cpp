@@ -1055,18 +1055,23 @@ Bool AIGroup::friend_computeGroundPath( const Coord3D *pos, CommandSourceType cm
 // vehicle steers along it by the headway rule (AIChannelMove.cpp). Infantry and units the
 // channel cannot take stay on the per-unit path below. Orders given in the menu's background
 // battle or in a scripted cinematic keep the per-unit paths their scenes were made with.
-Bool AIGroup::friend_moveAlongChannel( const Coord3D *pos, CommandSourceType cmdSource, std::set<Object *>& handled )
+Bool AIGroup::friend_drivesInChannel( Object *obj )
+{
+	AIUpdateInterface *ai = obj->getAIUpdateInterface();
+	return ai != nullptr && obj->isKindOf( KINDOF_VEHICLE ) && !obj->isKindOf( KINDOF_AIRCRAFT )
+		&& !obj->isKindOf( KINDOF_IMMOBILE ) && !obj->isDisabledByType( DISABLED_HELD )
+		&& obj->isMobile() && ai->isDoingGroundMovement();
+}
+
+// (only: the members that move, where not all are to)
+Bool AIGroup::friend_moveAlongChannel( const Coord3D *pos, CommandSourceType cmdSource, std::set<Object *>& handled, const std::set<Object *> *only )
 {
 	std::vector<Object *> movers;
 	for (std::list<Object *>::iterator i = m_memberList.begin(); i != m_memberList.end(); ++i)
 	{
 		Object *obj = *i;
-		AIUpdateInterface *ai = obj->getAIUpdateInterface();
-		if (ai == nullptr || !obj->isKindOf( KINDOF_VEHICLE ) || obj->isKindOf( KINDOF_AIRCRAFT )
-				|| obj->isKindOf( KINDOF_IMMOBILE ) || obj->isDisabledByType( DISABLED_HELD )
-				|| !obj->isMobile() || !ai->isDoingGroundMovement())
-			continue;
-		movers.push_back( obj );
+		if (friend_drivesInChannel( obj ) && (only == nullptr || only->count( obj ) != 0))
+			movers.push_back( obj );
 	}
 	if (movers.size() < 2)
 		return false;
@@ -3095,6 +3100,9 @@ void AIGroup::groupAttackObjectPrivate( Bool forced, Object *victim, Int maxShot
 		// Hard to kill em if they're already dead.  jba
 		return;
 	}
+	// Retro42: vehicles far from the target drive there as one group
+	std::set<Object *> driving;
+	friend_driveToAttack( forced, victim, maxShotsToFire, cmdSource, driving );
 	Coord3D victimPos = *victim->getPosition();
 	MemoryPoolObjectHolder iterHolder;
 	SimpleObjectIterator *iter = newInstance(SimpleObjectIterator);
@@ -3151,7 +3159,7 @@ void AIGroup::groupAttackObjectPrivate( Bool forced, Object *victim, Int maxShot
 
 		//Order the specific group object to attack!
 		AIUpdateInterface *ai = theUnit->getAIUpdateInterface();
-		if( ai && theUnit != victim )
+		if( ai && theUnit != victim && driving.count( theUnit ) == 0 )
 		{
 			if (forced)
 				ai->aiForceAttackObject( victim, maxShotsToFire, cmdSource );

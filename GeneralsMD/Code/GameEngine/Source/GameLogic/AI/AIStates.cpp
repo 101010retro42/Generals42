@@ -916,6 +916,16 @@ StateReturnType AIStateMachine::updateStateMachine()
 }
 
 //----------------------------------------------------------------------------------------------------------
+void AIStateMachine::endTemporaryState()
+{
+	if (m_temporaryState)
+	{
+		m_temporaryState->onExit(EXIT_NORMAL);
+		m_temporaryState = nullptr;
+	}
+}
+
+//----------------------------------------------------------------------------------------------------------
 /**
  * Change the temporary state of the machine, and number of frames limit.th
  */

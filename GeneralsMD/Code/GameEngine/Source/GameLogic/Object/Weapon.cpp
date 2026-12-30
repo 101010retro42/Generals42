@@ -2561,6 +2561,22 @@ void Weapon::createLaser( const Object *sourceObj, const Object *victimObj, cons
 //-------------------------------------------------------------------------------------------------
 // return true if we auto-reloaded our clip after firing.
 //DECLARE_PERF_TIMER(fireWeapon)
+#ifdef SAGE_TEST_HOOKS
+// GENERALS42_SHOTLOG=1: one line per shot, with the order the shooter is under, how far away the
+// target is and how far the target can shoot itself
+static void logShot( const Object *source, const Object *victim )
+{
+	static const Bool s_on = getenv("GENERALS42_SHOTLOG") != nullptr;
+	if (!s_on || source == nullptr || source->getAI() == nullptr || source->getControllingPlayer() == nullptr)
+		return;
+	const Real gap = victim ? sqrt( ThePartitionManager->getDistanceSquared( source, victim, FROM_BOUNDINGSPHERE_2D ) ) : -1.0f;
+	fprintf(stderr, "[SHOT] f%d p=%d id=%d %s state=%d moving=%d at %d gap=%.0f reach=%.0f\n", (Int)TheGameLogic->getFrame(),
+		source->getControllingPlayer()->getPlayerIndex(), (Int)source->getID(), source->getTemplate()->getName().str(),
+		(Int)source->getAI()->getAIStateType(), (Int)source->getAI()->isMoving(), victim ? (Int)victim->getID() : 0,
+		gap, victim ? victim->getLargestWeaponRange() : 0.0f);
+}
+#endif
+
 Bool Weapon::privateFireWeapon(
 	const Object *sourceObj,
 	Object *victimObj,
@@ -2716,10 +2732,16 @@ Bool Weapon::privateFireWeapon(
 			// To erase from a vector, put the last on the one you used and pop the back.
 			m_scatterTargetsUnused[randomPick] = m_scatterTargetsUnused.back();
 			m_scatterTargetsUnused.pop_back();
+#ifdef SAGE_TEST_HOOKS
+			logShot( sourceObj, victimObj );
+#endif
 			m_template->fireWeaponTemplate(sourceObj, m_wslot, m_curBarrel, victimObj, &targetPos, bonus, isProjectileDetonation, ignoreRanges, this, projectileID, inflictDamage );
 		}
 		else
 		{
+#ifdef SAGE_TEST_HOOKS
+			logShot( sourceObj, victimObj );
+#endif
 			m_template->fireWeaponTemplate(sourceObj, m_wslot, m_curBarrel, victimObj, victimPos, bonus, isProjectileDetonation, ignoreRanges, this, projectileID, inflictDamage );
 		}
 

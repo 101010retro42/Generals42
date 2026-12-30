@@ -63,6 +63,7 @@
 #include "Common/OSDisplay.h"
 #include "Common/PerfTimer.h"
 #include "Common/Player.h"
+#include "Common/Upgrade.h"
 #include "Common/PlayerList.h"
 #include "Common/PlayerTemplate.h"
 #include "Common/Radar.h"
@@ -4241,7 +4242,7 @@ void GameLogic::update()
 			// timed re-orders (then=<frameOffset>,<x>,<y>) — replays player redirect storms
 			// order=<grp>@<delay>,x,y: the order is issued <delay> frames after the scenario frame
 			// (wave dispatch by hand). The units are tracked from the start like any ordered unit.
-			struct PendingOrder { UnsignedInt frame; std::vector<ObjectID> ids; Coord3D goal; Bool amove; };
+			struct PendingOrder { ObjectID victim = INVALID_ID; UnsignedInt frame; std::vector<ObjectID> ids; Coord3D goal; Bool amove; };
 			static std::vector<PendingOrder> s_pendingOrders;
 			static std::vector<UnsignedInt> s_thenFrames;
 			static std::vector<Coord3D> s_thenGoals;
@@ -4300,7 +4301,8 @@ void GameLogic::update()
 				std::vector< std::vector<Coord3D> > patrolPaths;
 				std::vector<Int> guardGroup;    // guard= issues groupGuardPosition (the Defend button)
 				std::vector<Coord3D> guardGoals;
-				std::vector<Int> attackGroup;   // attack=<grp>,<victimGrp> issues groupAttackObject
+				std::vector<std::vector<Int> > attackGroup;   // attack=<grp>[+<grp>...],<victimGrp>[,<frames>] issues groupAttackObject, and again that many frames later
+				std::vector<Int> attackAgain;
 				std::vector<Int> attackVictimGroup;
 				std::vector<Int> powerGroup;    // power=<grp>,<victimGrp>,<SpecialPowerName> (Retro42 2026-08-16, capture tests)
 				std::vector<Int> powerVictimGroup;
@@ -4503,10 +4505,14 @@ void GameLogic::update()
 							// shooter's weapon range is usually beyond its eyes too and no engagement
 							// ever starts — which is exactly the setup a standoff test needs.
 							char* tok = strtok(val, ",");
-							Int grp = tok ? atoi(tok) : -1;
+							std::vector<Int> grps;
+							for (char* g = tok; g != nullptr; g = strchr(g, '+') ? strchr(g, '+') + 1 : nullptr)
+								grps.push_back(atoi(g));
 							tok = strtok(nullptr, ",");
-							attackGroup.push_back(grp);
+							attackGroup.push_back(grps);
 							attackVictimGroup.push_back(tok ? atoi(tok) : -1);
+							tok = strtok(nullptr, ",");
+							attackAgain.push_back(tok ? atoi(tok) : 0);
 						}
 						else if (strcmp(buf, "power") == 0)
 						{
@@ -4645,6 +4651,17 @@ void GameLogic::update()
 							}
 							else
 								fprintf(stderr, "[SCENARIO] bad allied spec %d,%d (a player has no units)\n", pA, pB);
+						}
+						else if (strcmp(buf, "upgrade") == 0)
+						{
+							// upgrade=<player>,<upgrade name>: the player has it from now on
+							char* tok = strtok(val, ",");
+							Player* pl = tok ? ThePlayerList->getNthPlayer(atoi(tok)) : nullptr;
+							tok = strtok(nullptr, ",");
+							const UpgradeTemplate* up = tok ? TheUpgradeCenter->findUpgrade(tok) : nullptr;
+							if (pl && up)
+								pl->addUpgrade(up, UPGRADE_STATUS_COMPLETE);
+							fprintf(stderr, "[SCENARIO] upgrade %s: %s\n", tok ? tok : "-", pl && up ? "given" : "NOT FOUND");
 						}
 						else if (strcmp(buf, "gate") == 0)
 						{
@@ -4840,7 +4857,7 @@ void GameLogic::update()
 					Int members = 0;
 					for (size_t i = 0; i < s_orderedUnits.size(); ++i)
 					{
-						if (spawnGroupOf[i] != attackGroup[o])
+						if (std::find(attackGroup[o].begin(), attackGroup[o].end(), spawnGroupOf[i]) == attackGroup[o].end())
 							continue;
 						Object* obj = findObjectByID(s_orderedUnits[i]);
 						if (obj == nullptr || obj->getAI() == nullptr)
@@ -4849,14 +4866,28 @@ void GameLogic::update()
 						++members;
 					}
 					if (members > 0 && victim != nullptr)
+					{
+						if (attackAgain[o] > 0)
+						{
+							PendingOrder po;
+							po.frame = m_frame + attackAgain[o];
+							po.goal = *victim->getPosition();
+							po.amove = false;
+							po.victim = victim->getID();
+							for (size_t i = 0; i < s_orderedUnits.size(); ++i)
+								if (std::find(attackGroup[o].begin(), attackGroup[o].end(), spawnGroupOf[i]) != attackGroup[o].end())
+									po.ids.push_back(s_orderedUnits[i]);
+							s_pendingOrders.push_back(po);
+						}
 						atkAIGroup->groupAttackObject(victim, NO_MAX_SHOTS_LIMIT, CMD_FROM_PLAYER);
+					}
 					// Retro42: register the attackers as TRACKED, so `then=` can re-order them later.
 					// Without this an attack= group is invisible to the timed re-order machinery ("ordered
 					// 0 units"), and a scenario meaning "attack, then move" silently never issued the
 					// move -- which cost a repro of the play-tested "deployed unit ignores move orders".
 					for (size_t i = 0; i < s_orderedUnits.size(); ++i)
 					{
-						if (spawnGroupOf[i] != attackGroup[o])
+						if (std::find(attackGroup[o].begin(), attackGroup[o].end(), spawnGroupOf[i]) == attackGroup[o].end())
 							continue;
 						Object* obj = findObjectByID(s_orderedUnits[i]);
 						if (obj == nullptr || obj->getAI() == nullptr)
@@ -5016,7 +5047,10 @@ void GameLogic::update()
 					}
 					if (members > 0)
 					{
-						if (s_pendingOrders[po].amove)
+						Object* victim = findObjectByID(s_pendingOrders[po].victim);
+						if (victim != nullptr)
+							moveGroup->groupAttackObject(victim, NO_MAX_SHOTS_LIMIT, CMD_FROM_PLAYER);
+						else if (s_pendingOrders[po].amove)
 							moveGroup->groupAttackMoveToPosition(&s_pendingOrders[po].goal, NO_MAX_SHOTS_LIMIT, CMD_FROM_PLAYER);
 						else
 							moveGroup->groupMoveToPosition(&s_pendingOrders[po].goal, false, CMD_FROM_PLAYER);

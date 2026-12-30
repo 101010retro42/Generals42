@@ -4206,6 +4206,26 @@ void logTick( ChannelTick &u )
 }
 
 // ---------------------------------------------------------------------------------------------------
+// A vehicle without a turret cannot fire as it drives. Held up on the way it would stand before an
+// enemy and be shot at; on an ordinary move a unit that comes to a stand fights. So one that has
+// been ordered to (nearly) stop for a second fights an enemy in its range for a short time, and
+// drives on. The order's speed counts, not the vehicle's, and the second begins anew after each
+// fight: it stands then in any case, and where the way is clear again it is to go.
+static const Int HELD_FIGHT_FRAMES = 3 * LOGICFRAMES_PER_SECOND;
+
+static Object *enemyWhileHeldUp( ChannelTick &u )
+{
+	static const Bool s_off = channelRuleOff( "heldfight" );
+	const Bool held = u.ai->getChannelVcmd() < 0.25f * u.vmax;
+	u.ai->setChannelHeldUp( held ? u.ai->getChannelHeldUp() + 1 : 0 );
+	if (s_off || u.ai->getChannelHeldUp() < LOGICFRAMES_PER_SECOND || u.ai->getWhichTurretForCurWeapon() != TURRET_INVALID)
+		return nullptr;
+	if (u.ai->getMoodMatrixActionAdjustment( MM_Action_Idle ) & MAA_Affect_Range_IgnoreAll)
+		return nullptr;
+	return u.ai->getNextMoodTarget( true, true );
+}
+
+// ---------------------------------------------------------------------------------------------------
 StateReturnType AIChannelMoveState::update()
 {
 	Object *obj = getMachineOwner();
@@ -4259,6 +4279,12 @@ StateReturnType AIChannelMoveState::update()
 	commandSpeed( u );
 	driveLocomotor( u );
 	logTick( u );
+	if (Object *enemy = enemyWhileHeldUp( u ))
+	{
+		ai->setChannelHeldUp( 0 );
+		getMachine()->setGoalObject( enemy );
+		static_cast<AIStateMachine *>( getMachine() )->setTemporaryState( AI_ATTACK_OBJECT, HELD_FIGHT_FRAMES );
+	}
 	return STATE_CONTINUE;
 }
 

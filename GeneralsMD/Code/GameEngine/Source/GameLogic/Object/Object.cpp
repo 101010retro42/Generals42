@@ -4612,6 +4612,7 @@ void Object::onCapture( Player *oldOwner, Player *newOwner )
 	// TheSuperHackers @tweak Stubbjax 19/11/2025 Except when the new owner is an ally, so that Hackers keep on hacking, etc.
 	if( getAIUpdateInterface()  &&  (oldOwner != newOwner) )
 	{
+		TheAI->leaveGroupAttack( getID() );   // the attack was the old owner's order
 		if (oldOwner->getRelationship(newOwner->getDefaultTeam()) != ALLIES)
 		{
 			getAIUpdateInterface()->aiIdle(CMD_FROM_AI);
