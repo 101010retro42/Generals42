@@ -108,6 +108,8 @@ public:
 
 protected:
 
+	virtual UpdateSleepTime doLocomotor() override;
+
 	DeployStateTypes				m_state;
 	UnsignedInt							m_frameToWaitForDeploy;
 	// Retro42: frame at which the "I want to move, so pack up" condition first became true. The

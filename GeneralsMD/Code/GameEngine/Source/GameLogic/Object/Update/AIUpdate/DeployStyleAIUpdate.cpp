@@ -163,6 +163,11 @@ UpdateSleepTime DeployStyleAIUpdate::update()
 	// unit deploys at its first waypoint, can no longer move, and the patrol stops dead. Same
 	// deadlock shape as retail's own commented-out deploy guards, which is exactly what this file
 	// is supposed to be avoiding.
+	// A plain journey: nothing but the way there matters.
+	const Bool onPlainTravel = (topState == AI_MOVE_TO || topState == AI_FOLLOW_PATH || topState == AI_CHANNEL_MOVE);
+	// a member of a group order drives along the route of the group and may have no path of its own
+	if( topState == AI_CHANNEL_MOVE )
+		isTryingToMove = TRUE;
 	Bool stayPlanted = isInRange || isInGuardIdleState;
 	if( isStaticSiege() && onFightingTravel )
 		stayPlanted = isInRange;
@@ -267,7 +272,7 @@ UpdateSleepTime DeployStyleAIUpdate::update()
 					? (UnsignedInt)atoi(getenv("GENERALS42_SIEGE_DWELL")) : 150;  // ~5s at 30 logic fps
 				static const UnsignedInt s_hold = getenv("GENERALS42_DEPLOYHOLD")
 					? (UnsignedInt)atoi(getenv("GENERALS42_DEPLOYHOLD")) : 30;   // ~1s at 30 logic fps
-				const UnsignedInt wait = (isStaticSiege() && onFightingTravel) ? s_dwell : s_hold;
+				const UnsignedInt wait = onPlainTravel ? 0 : (isStaticSiege() && onFightingTravel) ? s_dwell : s_hold;
 				if( m_undeployWantedSince != 0 && now - m_undeployWantedSince < wait )
 					break;   // not yet -- give the lap (or the next target) a chance to turn up
 
@@ -320,54 +325,7 @@ UpdateSleepTime DeployStyleAIUpdate::update()
 			break;
 
 		case READY_TO_ATTACK:
-			// Retro42: a deployed unit must not still be driving. Every OTHER state here clears the
-			// locomotor goal; this one -- the state it actually fires from -- did not, so a leftover
-			// POSITION_ON_PATH goal from the approach kept feeding it along the old path right through
-			// the aim and fire window. On a Nuke Cannon (DelayBetweenShots 10000) that window is many
-			// seconds, which is the visible "it slides forward while it shoots".
-			//
-			// The approach state never clears the goal on its way out: onExit deliberately does not
-			// destroy the path, and the aim state refuses to clear it too ("or else we will wiggle").
-			// Retail had two guards for exactly this -- "If we're deployed, don't move!" in
-			// AIInternalMoveToState::update and the same test in AIAttackApproachTargetState::onEnter
-			// -- and BOTH are commented out in the shipped source, which is why retail slides too.
-			// They were commented out for a good reason: both block the STATE MACHINE, and both can
-			// deadlock. A deployed unit is un-deployed only when DeployStyleAIUpdate sees
-			// isTryingToMove, which is `isWaitingForPath() || getPath()` -- so it takes a path to get
-			// the unit to pack up. The onEnter guard returned STATE_SUCCESS before the approach could
-            // request one: no path, so no un-deploy, so the unit can never reach anything outside its
-			// current range, forever. The move-state guard held the move open indefinitely waiting for
-			// someone else to pack the unit up (note the "units not being able to leave maps" debug
-			// hook sitting right above it).
-			//
-			// This does neither. It touches no state and blocks nothing -- it zeroes a stale goal for
-			// one frame, and anything that genuinely wants to move or turn re-sets it in that same
-			// frame. Verified: the aim state re-issues its turn-in-place goal every frame while it is
-			// still turning, and bench kill counts are unchanged.
-			//
-			// Safe because this runs BEFORE AIUpdateInterface::update() below, so a real move decision
-			// taken this frame still overrides it; only the stale goal dies.
-			// GENERALS42_NODEPLOYSTOP=1 restores the retail behaviour.
-			//
-			// The STALE PATH has to go with it, and that is the bigger half. isTryingToMove above is
-			// `isWaitingForPath() || getPath()` -- the mere existence of a Path object, not any actual
-			// intention to go anywhere. Since the approach state never destroys its path, the first
-			// frame this unit is not in an attack state it takes the `else if (isTryingToMove)` branch
-			// and packs up, for a journey it is not making. Measured on a Nuke Cannon defending a spot:
-			// 3.3s unpacking, TWO FRAMES ready to attack, 3.3s packing again -- 6.6s of animation for
-			// 2 frames of readiness, which is the "folds between every shot" in the play-test.
-			// Once we are deployed and ready, where we used to be going is no longer information.
-			{
-				static const Bool s_deployStop = (getenv("GENERALS42_NODEPLOYSTOP") == nullptr);
-				if (s_deployStop)
-					setLocomotorGoalNone();
-				// ⚠️⚠️ DO NOT destroyPath() here. An earlier cut did, to stop a stale path from making
-				// isTryingToMove true forever -- but this runs EVERY FRAME, so it also destroyed the
-				// path a genuine MOVE order had just requested, on the very next frame, forever. The
-				// unit then ignored move orders completely and only a fresh ATTACK order could unstick
-				// it (play-test 2026-07-29). The stale-path problem it was aiming at is handled
-				// properly by stayPlanted above; this was redundant as well as harmful.
-			}
+			//The AI handles attacking. That it does not drive meanwhile is up to doLocomotor().
 			break;
 
 		case DEPLOY:
@@ -409,6 +367,25 @@ UpdateSleepTime DeployStyleAIUpdate::update()
 	//into busy state during the update.
 	return UPDATE_SLEEP_NONE;
 
+}
+
+//-------------------------------------------------------------------------------------------------
+// Retro42: a unit that is not folded does not drive, whatever state set a goal: the states of the AI know
+// nothing of the supports, and most of them set the goal anew each frame. Only the goal is dropped. The path
+// stays, because update() above folds the unit when it has one. Turning in place is still allowed, to aim.
+// GENERALS42_NODEPLOYSTOP=1 lets it drive.
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime DeployStyleAIUpdate::doLocomotor()
+{
+	static const Bool s_off = (getenv("GENERALS42_NODEPLOYSTOP") != nullptr);
+	if (!s_off && m_state != READY_TO_MOVE && Stance::behaviourChangesApply())
+	{
+		if (!isLocomotorGoalAngle())
+			setLocomotorGoalNone();
+		// The states also say "moving". With that, the model of a cannon that reloads or folds is the folded one.
+		getObject()->clearModelConditionState( MODELCONDITION_MOVING );
+	}
+	return AIUpdateInterface::doLocomotor();
 }
 
 //-------------------------------------------------------------------------------------------------

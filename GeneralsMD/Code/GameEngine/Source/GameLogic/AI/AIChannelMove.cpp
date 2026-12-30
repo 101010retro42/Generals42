@@ -202,7 +202,7 @@ StateReturnType AIChannelMoveState::onEnter()
 
 	ai->getCurLocomotor()->startMove();
 	ai->friend_startingMove();
-	obj->setModelConditionState( MODELCONDITION_MOVING );
+	// Whether it looks as if it moves is decided each update by its speed: a deployed unit has to fold first.
 	ai->setDesiredSpeed( FAST_AS_POSSIBLE );
 
 	// where on the channel this unit starts, searched over the whole channel once
