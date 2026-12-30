@@ -81,7 +81,11 @@ Interface:
 - A camera settings page (zoom limits, scroll speed, middle-mouse pitch).
 
 Every behavior change can be switched off individually (`GENERALS42_*` environment
-switches).
+switches). In a network game all players must use the same switches.
+
+The simulation differs from the original game on purpose: replays recorded with the original
+game or another build do not play back correctly, and network games need the same build on
+every machine.
 
 ## Maintenance — ongoing work
 
@@ -104,11 +108,12 @@ switches).
 ## Platforms
 
 Developed and tested on Linux. Windows x64 builds and runs with the same SDL3 + Vulkan
-stack (`windows-vulkan` preset, see `docs/windows-build.md`) — early, but real. Other
+stack (`windows-vulkan` preset, see [docs/BUILD/WINDOWS.md](docs/BUILD/WINDOWS.md)) — early, but real. Other
 platforms have not been tried yet.
 
-Both games are in: Zero Hour, and base Generals — rebuilt on the same shared engine, with
-its own page of restored and new features in the [showcase](docs/showcase.md).
+Both games are in: Zero Hour, and base Generals — rebuilt on the same shared engine.
+Base Generals has part of the features in the [showcase](docs/showcase.md); the group movement
+and the smarter unit behavior are in Zero Hour only.
 
 ## What you need
 

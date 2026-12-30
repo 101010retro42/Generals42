@@ -28,9 +28,9 @@ GeneralsX is a cross-platform port of Command & Conquer: Generals Zero Hour for 
 1. **Single codebase** – Linux and macOS build from same source
 2. **SDL3 everywhere** – No native platform calls in game code
 3. **Vulkan everywhere** – one native Vulkan backend on all platforms; the engine keeps its D3D8-shaped internal API but no D3D8 runtime is involved
-4. **One Audio Backend** – SDL3_mixer is the only audio backend; OpenAL and MiniAudio were removed on 13/08/2026. Spatialization is ours, in `SDL3MixerAudioSpatializer`, and it reproduces what OpenAL rendered to within 0.00012 dB — do not "simplify" it to `MIX_Spatialize`, which hard-clamps a source to one speaker across most of the arc an RTS uses. See `harness/sdl3mixer-spike/README.md`.
+4. **One Audio Backend** – SDL3_mixer is the only audio backend; OpenAL and MiniAudio were removed on 13/08/2026. Spatialization is ours, in `SDL3MixerAudioSpatializer`, and it reproduces what OpenAL rendered to within 0.00012 dB — do not "simplify" it to `MIX_Spatialize`, which hard-clamps a source to one speaker across most of the arc an RTS uses.
 5. **64-bit native** – x86_64 only (32-bit via VC6 upstream)
-6. **Retail compatibility** – Original replays and mods must work
+6. **Mods, maps and game data** – Those made for the original game must work. Replays, network play and simulation results are deliberately not compatible with the original game or with other builds
 7. **Determinism** – Rendering/audio changes must not affect gameplay logic
 8. **No band-aids** – Fix underlying issues, not symptoms
 9. **Update worklog** – Update `docs/WORKLOG/YYYY-MM-DIARY.md` before committing (see [.github/instructions/docs.instructions.md](.github/instructions/docs.instructions.md) for details)
