@@ -94,6 +94,9 @@ public:
 		object, or using the existing one.
 	*/
 	virtual Object* create( const Object* primaryObj, const Coord3D *primary, const Coord3D *secondary, Bool createOwner, UnsignedInt lifetimeFrames = 0 ) const;
+
+	/// add the names of the objects this nugget can create to `names`; nothing for one that creates none by name
+	virtual void collectObjectNames( std::vector<AsciiString>& names ) const { }
 };
 EMPTY_DTOR(ObjectCreationNugget)
 
@@ -131,6 +134,9 @@ public:
 	void clear();
 
 	void addObjectCreationNugget(ObjectCreationNugget* nugget);
+
+	/// add the names of all objects this list can create to `names`
+	void collectObjectNames( std::vector<AsciiString>& names ) const;
 
 	// Kris: August 23, 2003
 	// All OCLs return the first object that is created (or null if not applicable).

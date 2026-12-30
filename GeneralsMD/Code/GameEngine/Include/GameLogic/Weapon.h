@@ -353,6 +353,7 @@ public:
 	void reset();
 
 	void friend_setNextTemplate(WeaponTemplate *nextTemplate) { m_nextTemplate = nextTemplate; }
+	void friend_forgetAftermathRadius() { m_aftermathRadius = -1.0f; }
 	WeaponTemplate *friend_clearNextTemplate() {	WeaponTemplate *ret = m_nextTemplate; m_nextTemplate = nullptr; return ret; }
 	Bool isOverride() { return m_nextTemplate != nullptr; }
 
@@ -450,6 +451,7 @@ public:
 	const FXList* getProjectileDetonateFX(VeterancyLevel v) const { return m_projectileDetonateFXs[v]; }
 	const ObjectCreationList* getFireOCL(VeterancyLevel v) const { return m_fireOCLs[v]; }
 	const ObjectCreationList* getProjectileDetonationOCL(VeterancyLevel v) const { return m_projectileDetonationOCLs[v]; }
+	Real getAftermathRadius() const;		///< how far around the impact allies are hurt by what the shot sets off or leaves behind: fire, poison, radiation
 	const ParticleSystemTemplate* getProjectileExhaust(VeterancyLevel v) const { return m_projectileExhausts[v]; }
 
 	const AudioEventRTS& getFireSound() const { return m_fireSound; }
@@ -564,6 +566,7 @@ private:
 	Bool m_dieOnDetonate;
 
 	mutable HistoricWeaponDamageList m_historicDamage;
+	mutable Real m_aftermathRadius;						///< see getAftermathRadius(); negative until first asked for
 	mutable UnsignedInt m_historicDamageTriggerId;
 };
 
@@ -719,6 +722,9 @@ public:
 	Int getClipReloadTime(const Object *source) const;
 
 	Real getPrimaryDamageRadius(const Object *source) const;
+	Real getBlastRadius(const Object *source) const;		///< how far from the point of impact this weapon still does damage
+	Real estimateFlightTime(Real gap) const;		///< frames a shot needs to a target that far away
+	Real estimateBlastDamage(const Object *source, const Object *bystander, Real distance) const;	///< to a unit that far from the point of impact
 
 	Int getPreAttackDelay( const Object *source, const Object *victim ) const;
 

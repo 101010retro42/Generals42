@@ -58,6 +58,10 @@
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/Module/MissileAIUpdate.h"
+#include "GameLogic/Module/FireWeaponUpdate.h"
+#include "GameLogic/Module/FirestormDynamicGeometryInfoUpdate.h"
+#include "GameLogic/Module/NeutronBlastBehavior.h"
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
@@ -312,6 +316,7 @@ WeaponTemplate::WeaponTemplate() : m_nextTemplate(nullptr)
 	m_historicBonusCount						= 0;
 	m_historicBonusRadius						= 0;
 	m_historicBonusWeapon						= nullptr;
+	m_aftermathRadius								= -1.0f;
 	m_leechRangeWeapon							= FALSE;
 	m_capableOfFollowingWaypoint		= FALSE;
 	m_isShowsAmmoPips								= FALSE;
@@ -466,6 +471,59 @@ Real WeaponTemplate::getAttackRange(const WeaponBonus& bonus) const
 	const Real ATTACK_RANGE_FUDGE = 1.05f;
 	return m_attackRange * bonus.getField(WeaponBonus::RANGE) * ATTACK_RANGE_FUDGE;
 #endif
+}
+
+//-------------------------------------------------------------------------------------------------
+// The reach of the modules of `thing` that hurt whatever is near it, allies included.
+static Real getHarmRadius( const ThingTemplate* thing )
+{
+	Real radius = 0.0f;
+	if (thing == nullptr)
+		return radius;
+	const ModuleInfo& modules = thing->getBehaviorModuleInfo();
+	for (Int i = 0; i < modules.getCount(); ++i)
+	{
+		const AsciiString& name = modules.getNthName( i );
+		const ModuleData* data = modules.getNthData( i );
+		if (name == "FireWeaponUpdate")
+		{
+			const WeaponTemplate* w = static_cast<const FireWeaponUpdateModuleData*>( data )->m_weaponTemplate;
+			if (w != nullptr && (w->getAffectsMask() & WEAPON_AFFECTS_ALLIES) != 0)
+			{
+				const WeaponBonus none;
+				radius = max( radius, max( w->getPrimaryDamageRadius( none ), w->getSecondaryDamageRadius( none ) ) );
+			}
+		}
+		else if (name == "FirestormDynamicGeometryInfoUpdate")
+		{
+			radius = max( radius, static_cast<const FirestormDynamicGeometryInfoUpdateModuleData*>( data )->m_finalMajorRadius );
+		}
+		else if (name == "NeutronBlastBehavior")
+		{
+			const NeutronBlastBehaviorModuleData* blast = static_cast<const NeutronBlastBehaviorModuleData*>( data );
+			if (blast->m_affectAllies)
+				radius = max( radius, blast->m_blastRadius );
+		}
+	}
+	return radius;
+}
+
+//-------------------------------------------------------------------------------------------------
+Real WeaponTemplate::getAftermathRadius() const
+{
+	if (m_aftermathRadius < 0.0f)
+	{
+		std::vector<AsciiString> left;
+		if (getProjectileDetonationOCL( LEVEL_REGULAR ) != nullptr)
+			getProjectileDetonationOCL( LEVEL_REGULAR )->collectObjectNames( left );
+		if (m_historicBonusCount > 0 && m_historicBonusWeapon != nullptr && m_historicBonusWeapon->getFireOCL( LEVEL_REGULAR ) != nullptr)
+			m_historicBonusWeapon->getFireOCL( LEVEL_REGULAR )->collectObjectNames( left );
+
+		m_aftermathRadius = getHarmRadius( getProjectileTemplate() );
+		for (std::vector<AsciiString>::const_iterator it = left.begin(); it != left.end(); ++it)
+			m_aftermathRadius = max( m_aftermathRadius, getHarmRadius( TheThingFactory->findTemplate( *it ) ) );
+	}
+	return m_aftermathRadius;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1688,6 +1746,7 @@ WeaponTemplate *WeaponStore::newOverride(WeaponTemplate *weaponTemplate)
 	WeaponTemplate *wt = newInstance(WeaponTemplate);
 	(*wt) = (*weaponTemplate);
 	(wt)->friend_setNextTemplate(weaponTemplate);
+	wt->friend_forgetAftermathRadius();
 
 	return wt;
 }
@@ -1726,6 +1785,7 @@ void WeaponStore::resetWeaponTemplates()
 	{
 		WeaponTemplate* wt = m_weaponTemplateVector[i];
 		wt->reset();
+		wt->friend_forgetAftermathRadius();	// it is read from other templates, which a map may have changed
 	}
 
 }
@@ -2914,6 +2974,50 @@ Real Weapon::getPrimaryDamageRadius(const Object *source) const
 	WeaponBonus bonus;
 	computeBonus(source, 0, bonus);
 	return m_template->getPrimaryDamageRadius(bonus);
+}
+
+//-------------------------------------------------------------------------------------------------
+Real Weapon::getBlastRadius(const Object *source) const
+{
+	WeaponBonus bonus;
+	computeBonus(source, 0, bonus);
+	return max(m_template->getPrimaryDamageRadius(bonus), m_template->getSecondaryDamageRadius(bonus));
+}
+
+//-------------------------------------------------------------------------------------------------
+Real Weapon::estimateFlightTime(Real gap) const
+{
+	const Real missile = MissileAIUpdate::estimateFlightTime( m_template->getProjectileTemplate(), gap );
+	if (missile >= 0.0f)
+		return missile;
+	Real speed = m_template->getWeaponSpeed();
+	if (m_template->isScaleWeaponSpeed())
+	{
+		// a lobbed shell is slower the nearer the target, see DumbProjectileBehavior
+		const Real least = m_template->getMinimumAttackRange();
+		const Real most = m_template->getUnmodifiedAttackRange();
+		const Real part = most > least ? max( 0.0f, min( 1.0f, (gap - least) / (most - least) ) ) : 1.0f;
+		speed = m_template->getMinWeaponSpeed() + part * (speed - m_template->getMinWeaponSpeed());
+	}
+	return gap / max( speed, 0.1f );
+}
+
+//-------------------------------------------------------------------------------------------------
+Real Weapon::estimateBlastDamage(const Object *source, const Object *bystander, Real distance) const
+{
+	WeaponBonus bonus;
+	computeBonus(source, 0, bonus);
+	DamageInfoInput hit;
+	hit.m_damageType = m_template->getDamageType();
+	hit.m_deathType = m_template->getDeathType();
+	hit.m_sourceID = source->getID();
+	if (distance <= m_template->getPrimaryDamageRadius(bonus))
+		hit.m_amount = m_template->getPrimaryDamage(bonus);
+	else if (distance <= m_template->getSecondaryDamageRadius(bonus))
+		hit.m_amount = m_template->getSecondaryDamage(bonus);
+	else
+		return 0.0f;
+	return bystander->estimateDamage(hit);
 }
 
 //-------------------------------------------------------------------------------------------------

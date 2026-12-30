@@ -34,6 +34,7 @@
 #define DEFINE_WEAPONSLOTTYPE_NAMES
 #define DEFINE_COMMANDSOURCEMASK_NAMES
 
+#include "GameLogic/AISmartBehavior.h"
 #include "GameLogic/WeaponSet.h"
 
 #include "Common/INI.h"
@@ -802,6 +803,19 @@ CanAttackResult WeaponSet::getAbleToUseWeaponAgainstTarget( AbleToAttackType att
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool WeaponSet::hasOtherWeaponInRange(const Object* obj, const Object* victim, WeaponSlotType slot) const
+{
+	for (Int i = PRIMARY_WEAPON; i < WEAPONSLOT_COUNT; ++i)
+	{
+		Weapon* weapon = m_weapons[i];
+		if (i != slot && weapon && (weapon->getAntiMask() & getVictimAntiMask(victim)) && weapon->isWithinAttackRange(obj, victim)
+				&& weapon->estimateWeaponDamage(obj, victim) > 0.0f)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool WeaponSet::chooseBestWeaponForTarget(const Object* obj, const Object* victim, WeaponChoiceCriteria criteria, CommandSourceType cmdSource)
 {
 	/*
@@ -916,6 +930,16 @@ Bool WeaponSet::chooseBestWeaponForTarget(const Object* obj, const Object* victi
 			attackRange = HUGE_RANGE;
 			// preferred weapons are also kept if they are merely reloading. (if out of ammo, we can punt.)
 			weaponIsReady = (weapon->getStatus() != OUT_OF_AMMO);
+		}
+
+		// a weapon that would now do more harm to our own units than to the enemy is the last choice, if
+		// another one reaches the target
+		if (weapon->getStatus() == READY_TO_FIRE && hasOtherWeaponInRange(obj, victim, (WeaponSlotType)i)
+				&& SmartAI::wouldShotCostMoreThanItGains(obj, weapon, victim))
+		{
+			weaponIsReady = false;
+			damage = 0.0f;
+			attackRange = 0.0f;
 		}
 
 		switch (criteria)

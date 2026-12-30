@@ -139,6 +139,8 @@ public:
 
 	void validate();
 
+	Real getMaxSpeed() const { return m_maxSpeed; }
+
 protected:
 
 

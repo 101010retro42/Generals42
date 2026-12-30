@@ -31,6 +31,7 @@
 #include "GameLogic/PartitionManager.h"  // PartitionFilter base for the self-harm filter
 
 class Object;
+class Weapon;
 
 namespace SmartAI
 {
@@ -101,13 +102,14 @@ namespace SmartAI
 	// non-garrisoned targets, and never units flagged DONT_AUTO_CRUSH_INFANTRY.
 	Bool shouldAutoCrush( Object* self, Object* victim );
 
-	// Follow-up to the auto-crush work (play-test 2026-07-18): while an allied crusher is in the final
-	// approach/contact moment of its crush, don't AUTO-fire at the spot its hull is about to occupy —
-	// tank shells splash (PrimaryDamageRadius) and scatter vs infantry (ScatterRadiusVsInfantry), so
-	// supporting tanks were shelling their own crusher and they killed each other. Vetoes the
-	// auto-fire gate only; explicit player force-fire is still obeyed. The hold lasts just the crush
-	// moment. GENERALS42_CRUSHGUARD=0 disables; GENERALS42_CRUSHGUARD_MARGIN tunes the danger ring.
-	Bool wouldFireHitFriendlyCrusher( Object* self, Object* victim );
+	// Would a shot of weapon `w` at `victim` do more harm to us than good? Compares the damage to the enemies
+	// in the blast with the damage to our own and allied units in it, each where it will be when the shot
+	// arrives. A target an ally is about to crush gains nothing. For any weapon whose blast hurts allies.
+	// Artillery (range 250 and more) does not weigh: it holds as soon as an ally comes into reach of the blast
+	// or of the fire, poison or radiation that follows it.
+	// The unit then takes another weapon that reaches the target, or waits if it has none. Never holds back
+	// an explicit player attack on this very victim. GENERALS42_HOLDFIRE=0 disables.
+	Bool wouldShotCostMoreThanItGains( const Object* self, Weapon* w, const Object* victim );
 
 	// Self-harm avoidance for SPLASH weapons (the nuke-cannon / Aurora "don't blow up your
 	// own base" case). Would firing `self`'s current weapon centred at `targetPos` splash friendly

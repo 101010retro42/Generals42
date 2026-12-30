@@ -76,6 +76,9 @@ class MissileAIUpdate : public AIUpdateInterface, public ProjectileUpdateInterfa
 public:
 	MissileAIUpdate( Thing *thing, const ModuleData* moduleData );
 
+	/// the frames a missile of this kind needs to a target `gap` away; negative if it is not a missile with an engine
+	static Real estimateFlightTime( const ThingTemplate *projectile, Real gap );
+
 	enum MissileStateType	 // Stored in save file, don't renumber.
 	{
 		PRELAUNCH			= 0,

@@ -34,6 +34,7 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/ObjectIter.h"
 #include "GameLogic/Weapon.h"
+#include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/GameLogic.h"        // TheGameLogic->getFrame()
 #include "GameLogic/TerrainLogic.h"     // map extent for flee clamp
 #include "GameLogic/AI.h"               // aiMoveToPosition
@@ -873,64 +874,118 @@ Bool SmartAI::shouldAutoCrush( Object* self, Object* victim )
 	return TRUE;
 }
 
-Bool SmartAI::wouldFireHitFriendlyCrusher( Object* self, Object* victim )
+// The damage a shot of `w` does on average to a unit whose hull ends `hull` from its middle, which is `away`
+// from the point aimed at. A shot that scatters lands up to `scatter` off, any distance and side alike.
+static Real averageBlastDamage( const Object* self, const Weapon* w, const Object* hurt, Real away, Real scatter )
 {
-	if (!isFeatureEnabled( FEATURE_AUTO_CRUSH ))
+	const Real hull = hurt->getGeometryInfo().getBoundingSphereRadius();
+	if (scatter <= 0.0f)
+		return w->estimateBlastDamage( self, hurt, max( 0.0f, away - hull ) );
+	const Int RINGS = 3, SIDES = 4;                         // half a circle: the other half is its mirror image
+	Real sum = 0.0f;
+	for (Int r = 0; r < RINGS; ++r)
+	{
+		const Real off = scatter * (r + 0.5f) / RINGS;
+		for (Int i = 0; i < SIDES; ++i)
+		{
+			const Real between = sqrtf( max( 0.0f, away*away + off*off - 2.0f*away*off*Cos( PI * (i + 0.5f) / SIDES ) ) );
+			sum += w->estimateBlastDamage( self, hurt, max( 0.0f, between - hull ) );
+		}
+	}
+	return sum / (RINGS * SIDES);
+}
+
+Bool SmartAI::wouldShotCostMoreThanItGains( const Object* self, Weapon* w, const Object* victim )
+{
+	static const Bool s_off = (getenv("GENERALS42_HOLDFIRE") != NULL && atoi(getenv("GENERALS42_HOLDFIRE")) == 0);
+	if (s_off || !behaviourChangesApply())
 		return FALSE;
-	static const Bool s_off = (getenv("GENERALS42_CRUSHGUARD") != NULL && atoi(getenv("GENERALS42_CRUSHGUARD")) == 0);
-	if (s_off)
-		return FALSE;
-	if (self == NULL || victim == NULL || ThePartitionManager == NULL)
+	if (self == NULL || w == NULL || victim == NULL || ThePartitionManager == NULL)
 		return FALSE;
 
-	// Danger ring around the aim point: my weapon's splash + its scatter against infantry + the
-	// ally's own hull + a margin for the crusher still driving IN (a shell is ~7 frames in flight;
-	// a tank covers a hull length in that time -- measured: hits landed the frame the crusher
-	// arrived at a target that was clear when the shot left). Iterate generously, then test each
-	// ally against its OWN hull radius.
-	static const Real s_margin = getenv("GENERALS42_CRUSHGUARD_MARGIN") ? (Real)atof(getenv("GENERALS42_CRUSHGUARD_MARGIN")) : 30.0f;
-	const Weapon* w = self->getCurrentWeapon();
-	const Real splash  = w ? w->getPrimaryDamageRadius( self ) : 0.0f;
-	const Real scatter = (w && w->getTemplate()) ? w->getTemplate()->getInfantryInaccuracyDist() : 0.0f;
-	const Real reach   = splash + scatter + s_margin;          // + the ally's hull, per ally below
-	const Real scanR   = reach + 48.0f;                        // biggest hull we care about
-	// A crusher counts as "on a crush run" for this long after the crush decision was last live
-	// (wantToSquishTarget stamps the heartbeat every frame it says yes). Bridges the 20-30 frame
-	// retarget gaps between kills, during which the current victim is null.
-	static const UnsignedInt CRUSH_RECENT = 45;
+	// An explicit player attack on this very victim is obeyed. "Explicit" is the top AI state (a direct
+	// attack order whose goal IS this victim), not getLastCommandSource() alone: a turret firing at its
+	// own target while the hull walks a player's move order also reads CMD_FROM_PLAYER.
+	AIUpdateInterface* ai = const_cast<Object*>( self )->getAI();
+	if (ai != NULL && ai->getLastCommandSource() == CMD_FROM_PLAYER)
+	{
+		const AIStateType top = ai->getAIStateType();
+		if ((top == AI_ATTACK_OBJECT || top == AI_FORCE_ATTACK_OBJECT || top == AI_ATTACK_AND_FOLLOW_OBJECT)
+				&& ai->getGoalObject() == victim)
+			return FALSE;
+	}
 
-	PartitionFilterRelationship fRel( self, PartitionFilterRelationship::ALLOW_ALLIES );
+	const WeaponTemplate* wt = w->getTemplate();
+	const Real blast = w->getBlastRadius( self );
+	if (blast <= 0.0f || wt->getDamageDealtAtSelfPosition() || (wt->getAffectsMask() & WEAPON_AFFECTS_ALLIES) == 0)
+		return FALSE;                                   // hurts nothing but its target, or no ally at all
+
+	if (victim->isSignificantlyAboveTerrain())
+		return FALSE;                                   // the blast is up there, our own units are on the ground
+
+	const Coord3D at = *victim->getPosition();              // shells and missiles make for the middle of the target
+	const Real gapX = at.x - self->getPosition()->x, gapY = at.y - self->getPosition()->y;
+	const Real gap = sqrtf( gapX*gapX + gapY*gapY );
+	const Real halfHull = 0.5f * victim->getGeometryInfo().getBoundingCircleRadius();
+	const Real MAX_FLIGHT = 4.0f * LOGICFRAMES_PER_SECOND;  // further ahead a unit's present motion says nothing
+	const Real flight = min( MAX_FLIGHT, w->estimateFlightTime( gap ) );
+
+	const Real scatter = wt->getScatterRadius() + (victim->isKindOf( KINDOF_INFANTRY ) ? wt->getInfantryInaccuracyDist() : 0.0f);
+	// a shot that scatters goes to a place on the ground, any other one follows the target
+	const PhysicsBehavior* victimPhysics = scatter > 0.0f ? NULL : victim->getPhysics();
+	const Real victimVX = victimPhysics ? victimPhysics->getVelocity()->x : 0.0f;
+	const Real victimVY = victimPhysics ? victimPhysics->getVelocity()->y : 0.0f;
+
+	// Artillery fires from afar into a fight its own side is closing in on. Its shots are seconds in the air and
+	// what they leave behind burns on, so it holds as soon as an ally comes into reach of the shot at any moment of it.
+	const Real ARTILLERY_RANGE = 250.0f;
+	const Bool artillery = w->getAttackRange( self ) >= ARTILLERY_RANGE;
+	const Real danger = artillery ? max( blast + scatter, wt->getAftermathRadius() ) : blast + scatter;
+	const Real BIGGEST_HULL = 48.0f, FASTEST_UNIT = 4.0f;    // wu, wu/frame
+	PartitionFilterRelationship fRel( self, PartitionFilterRelationship::ALLOW_ALLIES | PartitionFilterRelationship::ALLOW_ENEMIES );
 	PartitionFilterAlive        fAlive;
 	PartitionFilter* filters[] = { &fRel, &fAlive, NULL };
-	ObjectIterator* iter = ThePartitionManager->iterateObjectsInRange( victim->getPosition(), scanR, FROM_CENTER_2D, filters );
+	ObjectIterator* iter = ThePartitionManager->iterateObjectsInRange( &at, danger + BIGGEST_HULL + FASTEST_UNIT * flight,
+			FROM_CENTER_2D, filters );
 	MemoryPoolObjectHolder hold(iter);
-
-	const UnsignedInt now = TheGameLogic->getFrame();
+	Real gain = 0.0f, cost = 0.0f;                          // damage to enemies around the target, and to allies
+	Bool crushed = FALSE;                                   // an ally drives over the target in the meantime
 	for (Object* a = iter->first(); a; a = iter->next())
 	{
-		if (a == self || a->isEffectivelyDead())
+		const PhysicsBehavior* physics = a->getPhysics();
+		if (a == self || a == victim || a->getAI() == NULL || physics == NULL || a->isKindOf( KINDOF_PROJECTILE )
+				|| a->isSignificantlyAboveTerrain())
 			continue;
-		if (a->getCrusherLevel() == 0)
+		const Bool ally = self->getRelationship( a ) == ALLIES;
+		const Bool spared = ally && (wt->getAffectsMask() & WEAPON_DOESNT_AFFECT_SIMILAR) && a->getTemplate()->isEquivalentTo( self->getTemplate() );
+		if (spared && !(artillery && wt->getAftermathRadius() > 0.0f))
 			continue;
-		AIUpdateInterface* aai = a->getAI();
-		if (aai == NULL)
-			continue;
-		// on a crush run right now, or within the last CRUSH_RECENT frames (retarget gap)
-		const UnsignedInt stamp = aai->getLastCrushErrandFrame();
-		if (stamp == 0 || now < stamp || now - stamp > CRUSH_RECENT)
-			continue;
-		// and its hull is inside my danger ring around the aim point -- wherever ITS victim is: a
-		// crusher driving through the clump toward a Redguard further on is still 10wu from mine
-		Real dx = victim->getPosition()->x - a->getPosition()->x;
-		Real dy = victim->getPosition()->y - a->getPosition()->y;
-		const Real ring = reach + a->getGeometryInfo().getBoundingCircleRadius();
-		if (dx*dx + dy*dy > ring*ring)
-			continue;
-		SMARTAI_LOG("crushguard id=%d HOLD-FIRE ally=%d (crush run %u frames ago) target=%d\n",
-			(Int)self->getID(), (Int)a->getID(), (UnsignedInt)(now - stamp), (Int)victim->getID());
-		return TRUE;
+		const Real vx = physics->getVelocity()->x, vy = physics->getVelocity()->y;
+
+		// how far it is from the target when the shot arrives, and the nearest it comes until then
+		const Real px = a->getPosition()->x - at.x, py = a->getPosition()->y - at.y;
+		const Real rx = vx - victimVX, ry = vy - victimVY;
+		const Real thenX = px + rx*flight, thenY = py + ry*flight;
+		const Real rr = rx*rx + ry*ry;
+		const Real t = rr > 0.0f ? max( 0.0f, min( flight, -(px*rx + py*ry) / rr ) ) : 0.0f;
+		const Real nx = px + rx*t, ny = py + ry*t;
+		const Real nearest = sqrtf( nx*nx + ny*ny );
+		const Real hull = a->getGeometryInfo().getBoundingSphereRadius();
+		if (artillery && ally && nearest <= hull + (spared ? wt->getAftermathRadius() : danger))
+			return TRUE;
+		const Real away = sqrtf( thenX*thenX + thenY*thenY );
+		if (away <= hull + blast + scatter)
+			(ally ? cost : gain) += averageBlastDamage( self, w, a, away, scatter );
+		if (ally && !crushed && a->canCrushOrSquish( const_cast<Object*>( victim ) ))
+			crushed = nearest <= a->getGeometryInfo().getBoundingCircleRadius() + halfHull;
 	}
-	return FALSE;
+	if (cost <= 0.0f)
+		return FALSE;
+	// a target that is about to be crushed is dead without the shot
+	if (!crushed)
+		gain += w->estimateWeaponDamage( self, victim );
+	const Real OWN_LOSS_WEIGHT = 5.0f;                      // a shot must be worth far more than it costs its own side
+	return cost * OWN_LOSS_WEIGHT >= gain;
 }
 
 // ---------------------------------------------------------------------------------------------------

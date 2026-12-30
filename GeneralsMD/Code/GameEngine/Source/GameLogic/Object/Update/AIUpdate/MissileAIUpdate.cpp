@@ -202,6 +202,29 @@ void MissileAIUpdate::projectileLaunchAtObjectOrPosition(
 
 }
 
+//-------------------------------------------------------------------------------------------------
+// A missile is driven by its own locomotor, unless its data says to use the weapon's speed. It first flies
+// the way it was launched, upward for those that go far that way, and only then turns to the target.
+//-------------------------------------------------------------------------------------------------
+Real MissileAIUpdate::estimateFlightTime( const ThingTemplate *projectile, Real gap )
+{
+	if (projectile == nullptr)
+		return -1.0f;
+	const ModuleInfo& modules = projectile->getBehaviorModuleInfo();
+	for (Int i = 0; i < modules.getCount(); ++i)
+	{
+		if (modules.getNthName( i ) != "MissileAIUpdate")
+			continue;
+		const MissileAIUpdateModuleData* d = static_cast<const MissileAIUpdateModuleData*>( modules.getNthData( i ) );
+		const LocomotorTemplateVector* set = d->findLocomotorTemplateVector( LOCOMOTORSET_NORMAL );
+		if (d->m_useWeaponSpeed || set == nullptr || set->empty() || set->front() == nullptr)
+			break;
+		const Real way = d->m_initialDist + sqrtf( d->m_initialDist * d->m_initialDist + gap * gap );
+		return way / max( set->front()->getMaxSpeed(), 0.1f );
+	}
+	return -1.0f;
+}
+
 #define APPROACH_HEIGHT 10.0f
 
 //-------------------------------------------------------------------------------------------------

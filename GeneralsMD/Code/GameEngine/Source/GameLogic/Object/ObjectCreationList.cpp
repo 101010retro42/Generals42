@@ -775,6 +775,12 @@ public:
 		m_offset.zero();
 	}
 
+	virtual void collectObjectNames( std::vector<AsciiString>& names ) const override
+	{
+		if (m_nameAreObjects)
+			names.insert( names.end(), m_names.begin(), m_names.end() );
+	}
+
 	virtual Object* create(const Object* primary, const Object* secondary, UnsignedInt lifetimeFrames = 0 ) const override
 	{
 		if (primary)
@@ -1537,6 +1543,13 @@ void ObjectCreationList::addObjectCreationNugget(ObjectCreationNugget* nugget)
 {
 	m_nuggets.push_back(nugget);
 	TheObjectCreationListStore->addObjectCreationNugget(nugget);
+}
+
+//-------------------------------------------------------------------------------------------------
+void ObjectCreationList::collectObjectNames( std::vector<AsciiString>& names ) const
+{
+	for (ObjectCreationNuggetVector::const_iterator i = m_nuggets.begin(); i != m_nuggets.end(); ++i)
+		(*i)->collectObjectNames( names );
 }
 
 //-------------------------------------------------------------------------------------------------

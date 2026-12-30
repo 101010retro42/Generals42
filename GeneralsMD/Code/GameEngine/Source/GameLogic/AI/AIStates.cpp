@@ -1202,7 +1202,6 @@ Bool wantToSquishTarget( State *thisState, void* userData )
 					obj->getControllingPlayer()->getPlayerType()==PLAYER_COMPUTER) {
 					if (obj->canCrushOrSquish(victim)) {
 						if (!obj->isKindOf(KINDOF_DONT_AUTO_CRUSH_INFANTRY)) {
-							obj->getAI()->noteCrushErrand();   // Retro42 crush heartbeat (crush-guard)
 							return true;
 						}
 					}
@@ -1212,7 +1211,6 @@ Bool wantToSquishTarget( State *thisState, void* userData )
 			// GENERALS42_AUTOCRUSH / menu). Player tanks drive over crushable infantry instead of
 			// plinking. Same crushable/allowed guards; does not require the AI-crush INI flag.
 			if (SmartAI::shouldAutoCrush(obj, victim)) {
-				obj->getAI()->noteCrushErrand();   // Retro42 crush heartbeat (crush-guard)
 				return true;
 			}
 		}
@@ -3318,12 +3316,6 @@ StateReturnType AIAttackPursueTargetState::update()
 	StateReturnType code = updateInternal();
 	Object* source = getMachineOwner();
 	AIUpdateInterface *ai = source->getAI();
-
-	// Retro42 crush heartbeat: pursuing a crushable victim IS the crush run (canPursue said yes
-	// because of it), and wantToSquishTarget is not re-evaluated while this state runs -- so the
-	// stamp went stale mid-run and the crush-guard let friends fire the moment the tank was busiest.
-	if (ai && m_isAttackingObject && getMachineGoalObject() && source->canCrushOrSquish( getMachineGoalObject() ))
-		ai->noteCrushErrand();
 
 	if (m_isInitialApproach)
 	{
@@ -5925,21 +5917,16 @@ StateReturnType AIAttackFireWeaponState::onEnter()
 		return STATE_FAILURE;
 	}
 
-	// GENERALSX auto-crush follow-up: an allied crusher is mid-crush at/near this aim point — hold
-	// auto-fire so our splash/scatter doesn't land on our own tank: without the veto, supporting
-	// tanks shell their own crusher and the pair kill each other. An EXPLICIT player attack on this very
-	// victim still fires. ⚠️ Retro42 2026-08-16: "explicit" is the top AI state (a direct attack order
-	// carrying CMD_FROM_PLAYER whose goal IS this victim), NOT getLastCommandSource() alone: a turret
-	// firing at its own idle-scan target while the hull walks a player's move order also reads
-	// CMD_FROM_PLAYER, and that is auto-fire, not an explicit order.
-	if (victim)
+	// a shot that would do more harm to our own units than to the enemy: take another weapon, else wait
+	Weapon *weapon = obj->getCurrentWeapon();
+	if (SmartAI::wouldShotCostMoreThanItGains( obj, weapon, victim ))
 	{
-		const AIStateType top = ai->getAIStateType();
-		const Bool orderedByPlayer = ai->getLastCommandSource() == CMD_FROM_PLAYER
-			&& (top == AI_ATTACK_OBJECT || top == AI_FORCE_ATTACK_OBJECT || top == AI_ATTACK_AND_FOLLOW_OBJECT)
-			&& ai->getGoalObject() == victim;
-		if (!orderedByPlayer && SmartAI::wouldFireHitFriendlyCrusher(obj, victim))
-			return STATE_FAILURE;
+		obj->chooseBestWeaponForTarget( victim, PREFER_MOST_DAMAGE, CMD_FROM_AI );
+		const Bool changed = obj->getCurrentWeapon() != weapon;
+		if (changed)
+			obj->adjustModelConditionForWeaponStatus();
+		SMARTAI_LOG("holdfire id=%d target=%d with %s changed=%d\n", (Int)obj->getID(), (Int)victim->getID(), weapon->getName().str(), (Int)changed);
+		return STATE_FAILURE;
 	}
 
 	if (victim && obj->getTeam()->getPrototype()->getTemplateInfo()->m_attackCommonTarget) {

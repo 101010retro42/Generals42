@@ -1902,12 +1902,31 @@ ObjectShroudStatus Object::getShroudedStatus(Int playerIndex) const
 
 //-------------------------------------------------------------------------------------------------
 /** Something is attempting to damage this object */
+#ifdef SAGE_TEST_HOOKS
+// GENERALS42_SHOTLOG=1: one line per hit a unit takes from its own side
+static void logFriendlyDamage( const Object *hurt, const DamageInfo *info )
+{
+	static const Bool s_on = getenv("GENERALS42_SHOTLOG") != nullptr;
+	if (!s_on || info->out.m_actualDamageDealt <= 0.0f || hurt->getControllingPlayer() == nullptr)
+		return;
+	const Object *source = TheGameLogic->findObjectByID( info->in.m_sourceID );
+	if (source == nullptr || source == hurt || source->getRelationship( hurt ) != ALLIES)
+		return;
+	fprintf(stderr, "[HURT] f%d p=%d id=%d %s by %d %s damage=%.0f dead=%d\n", (Int)TheGameLogic->getFrame(),
+		hurt->getControllingPlayer()->getPlayerIndex(), (Int)hurt->getID(), hurt->getTemplate()->getName().str(),
+		(Int)source->getID(), source->getTemplate()->getName().str(), info->out.m_actualDamageDealt, (Int)hurt->isEffectivelyDead());
+}
+#endif
+
 //-------------------------------------------------------------------------------------------------
 void Object::attemptDamage( DamageInfo *damageInfo )
 {
 	BodyModuleInterface* body = getBodyModule();
 	if (body)
 		body->attemptDamage( damageInfo );
+#ifdef SAGE_TEST_HOOKS
+	logFriendlyDamage( this, damageInfo );
+#endif
 
 	// Process any shockwave forces that might affect this object due to the incurred damage
 	if (damageInfo->in.m_shockWaveAmount > 0.0f && damageInfo->in.m_shockWaveRadius > 0.0f)

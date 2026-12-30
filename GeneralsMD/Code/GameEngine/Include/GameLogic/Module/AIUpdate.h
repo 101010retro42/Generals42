@@ -590,13 +590,6 @@ public:
 
 	virtual CommandSourceType getLastCommandSource() const { return m_lastCommandSource; }
 
-	// Retro42 crush heartbeat (2026-08-16): stamped every frame the crush DECISION is live
-	// (wantToSquishTarget returning true), so the crush-guard can tell "this ally is on a crush run"
-	// across the retarget gaps between kills, when its current victim is momentarily null. Not
-	// saved: a loaded game re-stamps on its next frame.
-	void noteCrushErrand() { m_lastCrushErrandFrame = TheGameLogic->getFrame(); }
-	UnsignedInt getLastCrushErrandFrame() const { return m_lastCrushErrandFrame; }
-
 	const AttackPriorityInfo *getAttackInfo() {return m_attackInfo;}
 	void setAttackInfo(const AttackPriorityInfo *info) {m_attackInfo = info;}
 
@@ -818,7 +811,6 @@ private:
 	UnsignedInt					m_nextEnemyScanTime;				///< how long until the next enemy scan
 	ObjectID						m_currentVictimID;					///< if not INVALID_ID, this agent's current victim.
 	Real								m_desiredSpeed;							///< the desired speed of the tank
-	UnsignedInt					m_lastCrushErrandFrame;		///< Retro42 crush heartbeat, see noteCrushErrand()
 	CommandSourceType		m_lastCommandSource;			/**< Keep track of the source of the last command we got.
 																									This is set immediately before the SetState that goes
 																									to the state machine, so onEnter in there can know where
