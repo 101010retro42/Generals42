@@ -744,11 +744,12 @@ Int Object::getTransportSlotCount() const
 	return count;
 }
 
-void Object::friend_setContainedBy(Object* containedBy)
+void Object::friend_setContainedBy(Object* containedBy, Bool loaded)
 {
 	m_containedBy = containedBy;
 
-	m_containedByFrame = containedBy ? TheGameLogic->getFrame() : 0;
+	if (!loaded)
+		m_containedByFrame = containedBy ? TheGameLogic->getFrame() : 0;
 }
 
 const Object* Object::getEnclosingContainedBy() const

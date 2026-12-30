@@ -29,6 +29,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "Common/GameState.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/GhostObject.h"
@@ -199,6 +200,26 @@ void GhostObjectManager::xfer( Xfer *xfer )
 
 	// local player
 	xfer->xferInt( &m_localPlayer );
+}
+
+// ------------------------------------------------------------------------------------------------
+// Mirrors the stream that W3DGhostObjectManager::xfer writes, for the empty case.
+void GhostObjectManagerDummy::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+
+	GhostObjectManager::xfer( xfer );
+
+	UnsignedShort count = 0;
+	xfer->xferUnsignedShort( &count );
+	if( count != 0 )
+	{
+		DEBUG_CRASH(( "GhostObjectManagerDummy::xfer - the save contains %d ghost objects; a headless game cannot reconstruct them", (Int)count ));
+		fprintf( stderr, "[SAVELOAD] this save contains %d fogged ghost objects and cannot be loaded headless\n", (Int)count );
+		throw SC_INVALID_DATA;
+	}
 }
 
 // ------------------------------------------------------------------------------------------------

@@ -2107,7 +2107,9 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 ///		ShowControlBar(FALSE);
 
 		// explicitly set the Control bar to Observer Mode
-		if(m_gameMode == GAME_REPLAY )
+		// Retro42 (2026-08-22): headless playback keeps the restored human seat (see
+		// PlayerList::newGame) so map scripts that read the local player run as recorded.
+		if(m_gameMode == GAME_REPLAY && !TheGlobalData->m_headless )
 		{
 			rts::changeLocalPlayer(observerPlayer);
 

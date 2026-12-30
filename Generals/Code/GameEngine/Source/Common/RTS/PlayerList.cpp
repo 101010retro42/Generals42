@@ -50,6 +50,7 @@
 #include "Common/GlobalData.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
+#include "Common/Recorder.h"
 #include "Common/PlayerTemplate.h"
 #include "Common/Team.h"
 #include "Common/WellKnownKeys.h"
@@ -190,6 +191,25 @@ void PlayerList::newGame()
 				p->setPlayerType(PLAYER_HUMAN, false);
 				setLocalPlayer(p);
 				setLocal = true;
+				break;
+			}
+		}
+	}
+
+	// Retro42 (2026-08-22): a replay resim must run the same map scripts as the recording.
+	// Replay playback normally leaves the observer as the local player, but scripts read the
+	// local player, so a recording made with a real local seat diverges when resimmed. In
+	// headless playback the observer view serves nobody: restore the first real human seat.
+	if (TheRecorder && TheRecorder->isPlaybackMode() && TheGlobalData->m_headless)
+	{
+		for (i = 0; i < m_playerCount; i++)
+		{
+			Player* p = getNthPlayer(i);
+			if (p && p != getNeutralPlayer() && p->getPlayerType() == PLAYER_HUMAN
+					&& p->getSide().compareNoCase("Observer") != 0
+					&& !p->getSide().isEmpty())
+			{
+				setLocalPlayer(p);
 				break;
 			}
 		}

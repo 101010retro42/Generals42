@@ -855,10 +855,10 @@ public:
 	virtual void doParticles(RenderInfoClass &rinfo) override {}
 	virtual void queueParticleRender() override {}
 
-protected:
-	virtual void crc( Xfer *xfer ) override {}
-	virtual void xfer( Xfer *xfer ) override {}
-	virtual void loadPostProcess() override {}
+	// crc, xfer and loadPostProcess are NOT overridden: the save stream must be the
+	// same in headless and rendered games so saves load across modes. The base xfer
+	// creates loaded systems with newInstance directly, so the null-returning
+	// createParticleSystem above does not interfere with loading.
 };
 
 /// The particle system manager singleton

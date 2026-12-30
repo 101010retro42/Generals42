@@ -33,6 +33,7 @@
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/FXList.h"
+#include "GameClient/ClientRandomValue.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/ObjectCreationList.h"
@@ -289,8 +290,12 @@ static Coord3D getLocalEffectPos( const FXLocInfo *locInfo, Drawable *draw )
 			if( boneCount == 0 )
 				return locInfo->loc;
 
-			// pick one of the bone positions
-			Int pick = GameLogicRandomValue( 0, boneCount - 1 );
+			// Pick one of the bone positions with CLIENT random: the callers that reach the
+			// bone path consume this position for visuals, and the bone data only exists when
+			// a model is loaded. Drawing from the logic stream here made rendered and headless
+			// games consume different numbers of logic randoms (same class of desync the 2003
+			// comment in ActiveBody::getHealthBoxPosition fixed).
+			Int pick = GameClientRandomValue( 0, boneCount - 1 );
 			return positions[ pick ];
 
 		}
@@ -370,7 +375,10 @@ void TransitionDamageFX::onBodyDamageStateChange( const DamageInfo* damageInfo,
 						getDamageTypeFlag( modData->m_damageOCLTypes, lastDamageInfo->in.m_damageType ) )
 				{
 
-					pos = getLocalEffectPos( &modData->m_OCL[ newState ][ i ].locInfo, draw );
+					// Object creation lists make GAME objects, so their position must not depend
+					// on client bone data that only exists when a model is loaded. The INI location
+					// is used directly; rendered and headless games agree.
+					pos = modData->m_OCL[ newState ][ i ].locInfo.loc;
 					getObject()->convertBonePosToWorldPos( &pos, nullptr, &pos, nullptr );
 					ObjectCreationList::create( modData->m_OCL[ newState ][ i ].ocl,
 																			getObject(), &pos, damageSource->getPosition() );

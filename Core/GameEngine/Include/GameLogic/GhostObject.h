@@ -110,7 +110,6 @@ inline Bool GhostObjectManager::trackAllPlayers() const
 
 // TheSuperHackers @feature bobtista 19/01/2026
 // GhostObjectManager that does nothing for headless mode.
-// Note: Does NOT override crc/xfer/loadPostProcess to maintain save compatibility.
 class GhostObjectManagerDummy : public GhostObjectManager
 {
 public:
@@ -120,6 +119,13 @@ public:
 	virtual void updateOrphanedObjects(int *playerIndexList, int playerIndexCount) override {}
 	virtual void releasePartitionData() override {}
 	virtual void restorePartitionData() override {}
+
+	// The save stream must match W3DGhostObjectManager::xfer so saves load across headless
+	// and rendered games: own version, then the base data, then the ghost count. A headless
+	// game never creates ghost objects, so it writes a count of zero. A save that contains
+	// ghost objects cannot be reconstructed without the render side; loading one reports a
+	// clear error instead of misreading the stream. W3DGhostObject.cpp notes this coupling.
+	virtual void xfer( Xfer *xfer ) override;
 };
 
 // the singleton

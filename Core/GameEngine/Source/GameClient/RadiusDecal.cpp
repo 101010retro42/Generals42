@@ -77,7 +77,8 @@ void RadiusDecalTemplate::createRadiusDecal(const Coord3D& pos, Real radius, con
 		decalInfo.m_sizeX = radius*2;									// world space dimensions
 		decalInfo.m_sizeY = radius*2;									// world space dimensions
 
-		result.m_decal = TheProjectedShadowManager->addDecal(&decalInfo);
+		// Headless runs have no shadow manager; the decal is display-only, so skip it there.
+		result.m_decal = TheProjectedShadowManager ? TheProjectedShadowManager->addDecal(&decalInfo) : nullptr;
 		if (result.m_decal)
 		{
 			result.m_decal->setAngle(0.0f);

@@ -57,13 +57,25 @@
 // ---------------------------------------------------------------------------------------------------
 Bool Stance::behaviourChangesApply()
 {
+	Bool result = TRUE;
 	if (TheGameLogic != NULL && TheGameLogic->isInShellGame())
-		return FALSE;
-	if (TheInGameUI != NULL && !TheInGameUI->getInputEnabled())
-		return FALSE;
-	if (TheDisplay != NULL && TheDisplay->isLetterBoxed())
-		return FALSE;
-	return TRUE;
+		result = FALSE;
+	else if (TheInGameUI != NULL && !TheInGameUI->getInputEnabled())
+		result = FALSE;
+	else if (TheDisplay != NULL && TheDisplay->isLetterBoxed())
+		result = FALSE;
+	if (getenv("GENERALS42_GATEPROBE"))
+	{
+		static Bool s_last = TRUE; static Bool s_first = TRUE;
+		if (s_first || result != s_last)
+			fprintf(stderr, "[GATEPROBE] f%d behaviourChangesApply=%d (shell=%d input=%d letterbox=%d)\n",
+				TheGameLogic ? TheGameLogic->getFrame() : -1, (Int)result,
+				TheGameLogic ? (Int)TheGameLogic->isInShellGame() : -1,
+				TheInGameUI ? (Int)TheInGameUI->getInputEnabled() : -1,
+				TheDisplay ? (Int)TheDisplay->isLetterBoxed() : -1);
+		s_first = FALSE; s_last = result;
+	}
+	return result;
 }
 
 Bool Stance::isEnabled()

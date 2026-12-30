@@ -1138,6 +1138,10 @@ void W3DTreeBuffer::unitMoved(Object *unit)
 //=============================================================================
 void W3DTreeBuffer::allocateTreeBuffers()
 {
+	// Headless keeps the tree data (the xfer saves it) but never draws, so the
+	// device buffers are not allocated. Same pattern as W3DBridgeBuffer.
+	if (TheGlobalData->m_headless)
+		return;
 	Int i;
 	for	(i=0; i<MAX_BUFFERS; i++) {
 	#ifdef USE_STATIC

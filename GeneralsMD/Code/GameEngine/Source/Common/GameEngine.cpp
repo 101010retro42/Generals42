@@ -1600,47 +1600,6 @@ void GameEngine::execute()
 			}
 		}
 
-		// Retro42 test hook (2026-08-20): a real client enables retaliation via the option message at
-		// game start; the PLAYABLE hook player never gets one, so its idle units would die under fire
-		// without ever firing back and a retaliation scenario would silently test nothing. Enable it
-		// once the match is running, matching the shipped default of the client option.
-		if ((getenv("GENERALS42_AIMATCH_PLAYABLE") || getenv("GENERALS42_AIMATCH_QUIET"))
-				&& TheGameLogic && TheGameLogic->isInGame()
-				&& !TheGameLogic->isInShellGame() && !TheGameLogic->isStartingNewGame()
-				&& TheGameLogic->getFrame() >= 1 && ThePlayerList)
-		{
-			static Bool s_retaliationSet = FALSE;
-			if (!s_retaliationSet)
-			{
-				s_retaliationSet = TRUE;
-				// Retro42 2026-08-20: GENERALS42_AIMATCH_QUIET=1 -- the AI players keep their start
-				// units but may not produce anything (the script-facing build switches). A scripted
-				// scenario runs INSIDE a live skirmish; without this, the AI economies march armies
-				// through the staged duel and decide it.
-				const Bool quiet = getenv("GENERALS42_AIMATCH_QUIET") != nullptr;
-				// Retro42 2026-08-20: enable retaliation for every HUMAN player (a real client does it
-				// via the option message), and print the roster once -- the playable-seat plumbing has
-				// been wrong before (the local-player pointer stayed on neutral).
-				for (Int pi = 0; pi < ThePlayerList->getPlayerCount(); ++pi)
-				{
-					Player* pl = ThePlayerList->getNthPlayer(pi);
-					if (!pl) continue;
-					if (pl->getPlayerType() == PLAYER_HUMAN)
-						pl->setLogicalRetaliationModeEnabled(TRUE);
-					if (quiet && pl->getPlayerType() == PLAYER_COMPUTER)
-					{
-						pl->setCanBuildUnits(FALSE);
-						pl->setCanBuildBase(FALSE);
-					}
-					fprintf(stderr, "GENERALS42_AIMATCH: p%d type=%d(0=human) side='%s' local=%d retaliation=%d canBuild=%d\n",
-						pi, (Int)pl->getPlayerType(), pl->getSide().str(),
-						(pl == ThePlayerList->getLocalPlayer()) ? 1 : 0,
-						pl->isLogicalRetaliationModeEnabled() ? 1 : 0,
-						pl->getCanBuildUnits() ? 1 : 0);
-				}
-			}
-		}
-
 		// Retro42 test hook: GENERALS42_PAUSEAT (see above). The logic frame counter freezes while
 		// paused, so the unpause countdown runs on RENDER loops.
 		if (pauseAtFrame > 0 && TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame())

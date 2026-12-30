@@ -232,7 +232,10 @@ void SlowDeathBehavior::beginSlowDeath(const DamageInfo *damageInfo)
 
 
 		// Ask game detail manager if we need to speedup all deaths to improve performance
-		Real timeScale = TheGameLODManager->getSlowDeathScale();
+		// The dynamic detail manager used to scale death timelines with the frame rate,
+	// which made the simulation (death phases, debris, hulk lifetimes) depend on
+	// graphics performance and on running headless. Deaths always play at full scale.
+	Real timeScale = 1.0f;
 		m_acceleratedTimeScale = 1.0f;	// assume normal death speed.
 
 		if (timeScale == 0.0f && !d->hasNonLodEffects())
@@ -383,7 +386,10 @@ UpdateSleepTime SlowDeathBehavior::update()
 	const SlowDeathBehaviorModuleData* d = getSlowDeathBehaviorModuleData();
 	Object* obj = getObject();
 
-	Real timeScale = TheGameLODManager->getSlowDeathScale();
+	// The dynamic detail manager used to scale death timelines with the frame rate,
+	// which made the simulation (death phases, debris, hulk lifetimes) depend on
+	// graphics performance and on running headless. Deaths always play at full scale.
+	Real timeScale = 1.0f;
 
 	// Check if we have normal time scale but LODManager is requesting acceleration
 	if (timeScale != 1.0f && m_acceleratedTimeScale == 1.0f && !d->hasNonLodEffects())

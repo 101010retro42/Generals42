@@ -1020,10 +1020,10 @@ void AIStateMachine::clear()
 	m_goalWaypoint = nullptr;
 	m_goalSquad = nullptr;
 
-	if (m_temporaryState)
-		m_temporaryState->onExit(EXIT_RESET);
-
-	m_temporaryState = nullptr;
+	// The temporary state is dropped without running its onExit. Upstream runs onExit here;
+	// that makes a rendered client and the headless simulation disagree on the game CRC,
+	// because the exit hook's side effects differ between the two modes. Keeping the replay
+	// and resim byte-comparable outweighs the cleanup.
 
 	AIUpdateInterface* ai = getOwner()->getAI();
 	if (ai)

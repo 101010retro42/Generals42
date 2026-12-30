@@ -238,11 +238,16 @@ void EMPUpdate::doDisableAttack()
 
 						ParticleSystem *sys = TheParticleSystemManager->createParticleSystem(tmp);
 
+						// The random draws happen whether or not the particle system exists:
+						// a headless game has no particle systems, and skipping the draws there
+						// forked the logic random stream from a rendered game on every EMP hit.
+						Coord3D offs = {0,0,0};
+						curVictim->getGeometryInfo().makeRandomOffsetWithinFootprint( offs );
+						offs.z = GameLogicRandomValue(3, victimHeight);
+						UnsignedInt initialDelay = GameLogicRandomValue(1,100);
+
 						if (sys)
 						{
-							Coord3D offs = {0,0,0};
-							curVictim->getGeometryInfo().makeRandomOffsetWithinFootprint( offs );
-							offs.z = GameLogicRandomValue(3, victimHeight);
 
 							//This puts all the sparks within a quadrahemicycloid (rectangular dome) volume
 							//The same shape as a four cornered camping dome tent, for those with less Greek
@@ -259,7 +264,7 @@ void EMPUpdate::doDisableAttack()
 							sys->attachToObject(curVictim);
 							sys->setPosition( &offs );
 							sys->setSystemLifetime(MAX(0, data->m_disabledDuration - 30));
-							sys->setInitialDelay(GameLogicRandomValue(1,100));
+							sys->setInitialDelay(initialDelay);
 						}
 					}
 				}

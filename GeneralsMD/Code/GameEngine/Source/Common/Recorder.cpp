@@ -1114,7 +1114,8 @@ void RecorderClass::handleCRCMessage(UnsignedInt newCRC, Int playerIndex, Bool f
 {
 	if (fromPlayback)
 	{
-		//DEBUG_LOG(("RecorderClass::handleCRCMessage() - Adding CRC of %X from %d to m_crcInfo", newCRC, playerIndex));
+		if (getenv("GENERALS42_CRCTRACE"))
+			fprintf(stderr, "[CRCTRACE] f%d GEN %8.8X\n", TheGameLogic->getFrame(), newCRC);
 		m_crcInfo->addCRC(newCRC);
 		return;
 	}
@@ -1125,6 +1126,9 @@ void RecorderClass::handleCRCMessage(UnsignedInt newCRC, Int playerIndex, Bool f
 	if (isLocalPlayer)
 	{
 		UnsignedInt playbackCRC = m_crcInfo->readCRC();
+		if (getenv("GENERALS42_CRCTRACE"))
+			fprintf(stderr, "[CRCTRACE] f%d CMP recorded=%8.8X playback=%8.8X queue=%d\n",
+				TheGameLogic->getFrame(), newCRC, playbackCRC, (Int)m_crcInfo->GetQueueSize());
 		//DEBUG_LOG(("RecorderClass::handleCRCMessage() - Comparing CRCs of InGame:%8.8X Replay:%8.8X Frame:%d from Player %d",
 		//	playbackCRC, newCRC, TheGameLogic->getFrame()-m_crcInfo->GetQueueSize()-1, playerIndex));
 		if (TheGameLogic->getFrame() > 0 && newCRC != playbackCRC && !m_crcInfo->sawCRCMismatch())

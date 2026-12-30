@@ -1262,11 +1262,12 @@ protected:
 			if (m_nameAreObjects)
 				tmpl = TheThingFactory->findTemplate(m_names[pick]);
 			else
-			{	//this is using the generic debris type so it's probably safe to
-				//remove if requested by the GameLOD manager.
-				if (TheGameLODManager->isDebrisSkipped())
-					continue;
-
+			{
+				// The LOD manager used to skip generic debris here based on the dynamic
+				// detail level, which follows the frame rate. Debris are game objects with
+				// physics, so that made the simulation depend on graphics performance and
+				// on whether a game runs headless. Debris are always created now; skipping
+				// for performance belongs to the drawing side, not the object list.
 				tmpl = debrisTemplate;
 			}
 			DEBUG_ASSERTCRASH(tmpl, ("Object %s not found",m_names[pick].str()));

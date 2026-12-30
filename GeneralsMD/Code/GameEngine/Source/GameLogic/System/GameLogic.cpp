@@ -2429,7 +2429,9 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 ///		ShowControlBar(FALSE);
 
 		// explicitly set the Control bar to Observer Mode
-		if(m_gameMode == GAME_REPLAY )
+		// Retro42 (2026-08-22): headless playback keeps the restored human seat (see
+		// PlayerList::newGame) so map scripts that read the local player run as recorded.
+		if(m_gameMode == GAME_REPLAY && !TheGlobalData->m_headless )
 		{
 			rts::changeLocalPlayer(observerPlayer);
 
@@ -5144,6 +5146,35 @@ void GameLogic::update()
 					}
 				}
 			}
+		}
+	}
+
+	// Retro42 test hook (moved 2026-08-22 from GameEngine::update): enable retaliation for human
+	// players (a real client does it via the option message; the PLAYABLE hook player never gets
+	// one) and apply GENERALS42_AIMATCH_QUIET's build switches. This runs at a FIXED logic frame:
+	// in the client loop the firing frame depended on the render/logic ratio, so a rendered
+	// recording and its headless resim flipped retaliation at different sim frames and the replay
+	// went out of sync.
+	if ((getenv("GENERALS42_AIMATCH_PLAYABLE") || getenv("GENERALS42_AIMATCH_QUIET"))
+			&& isInGame() && !isInShellGame() && m_frame == 1 && ThePlayerList)
+	{
+		const Bool quiet = getenv("GENERALS42_AIMATCH_QUIET") != nullptr;
+		for (Int pi = 0; pi < ThePlayerList->getPlayerCount(); ++pi)
+		{
+			Player* pl = ThePlayerList->getNthPlayer(pi);
+			if (!pl) continue;
+			if (pl->getPlayerType() == PLAYER_HUMAN)
+				pl->setLogicalRetaliationModeEnabled(TRUE);
+			if (quiet && pl->getPlayerType() == PLAYER_COMPUTER)
+			{
+				pl->setCanBuildUnits(FALSE);
+				pl->setCanBuildBase(FALSE);
+			}
+			fprintf(stderr, "GENERALS42_AIMATCH: p%d type=%d(0=human) side='%s' local=%d retaliation=%d canBuild=%d\n",
+				pi, (Int)pl->getPlayerType(), pl->getSide().str(),
+				(pl == ThePlayerList->getLocalPlayer()) ? 1 : 0,
+				pl->isLogicalRetaliationModeEnabled() ? 1 : 0,
+				pl->getCanBuildUnits() ? 1 : 0);
 		}
 	}
 

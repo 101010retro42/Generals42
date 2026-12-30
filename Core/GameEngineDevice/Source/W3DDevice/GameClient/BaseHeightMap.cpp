@@ -285,12 +285,16 @@ BaseHeightMapRenderObjClass::BaseHeightMapRenderObjClass()
 #endif
 	m_bridgeBuffer = NEW W3DBridgeBuffer;
 
-	if (TheGlobalData->m_headless)
-		return;
-
+	// The tree and prop buffers exist in headless mode as well: BaseHeightMapRenderObjClass::xfer
+	// saves both, so a headless game must track them to write and read the same save data as a
+	// rendered game. Their buffer allocations go through the same device wrappers the bridge
+	// buffer already uses headless.
 	m_treeBuffer = NEW W3DTreeBuffer;
 
 	m_propBuffer = NEW W3DPropBuffer;
+
+	if (TheGlobalData->m_headless)
+		return;
 
 	m_bibBuffer = NEW W3DBibBuffer;
 
@@ -1909,8 +1913,10 @@ Int BaseHeightMapRenderObjClass::initHeightData(Int x, Int y, WorldHeightMap *pM
 	m_staticScorches->invalidateBuffers();
 
 	// If the textures aren't allocated (usually because of a hardware reset) need to allocate.
+	// The tree buffer used to double as the headless marker; it exists headless now, so the
+	// mode is checked directly.
 	Bool needToAllocate = false;
-	if (m_stageTwoTexture == nullptr && m_treeBuffer) {
+	if (m_stageTwoTexture == nullptr && !TheGlobalData->m_headless) {
 		needToAllocate = true;
 	}
 	if (data && needToAllocate)
