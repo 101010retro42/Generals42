@@ -122,6 +122,7 @@ GameWindow *ScriptActions::m_messageWindow = nullptr;
 ScriptActions::ScriptActions()
 {
 	m_suppressNewWindows = FALSE;
+	m_speedBeforeScript = 0;
 	m_unnamedUnit = AsciiString::TheEmptyString;
 
 }
@@ -149,8 +150,20 @@ void ScriptActions::init()
 void ScriptActions::reset()
 {
 	m_suppressNewWindows = FALSE;
+	m_speedBeforeScript = 0;
 	closeWindows(FALSE); // Close victory or defeat windows.
 
+}
+
+//-------------------------------------------------------------------------------------------------
+/** The simulation rate the player chose. While a script slows the game down for a scene that is
+	* not the present rate. 1000 stands for "no limit", as in the skirmish menu. */
+//-------------------------------------------------------------------------------------------------
+Int ScriptActions::getChosenGameSpeed() const
+{
+	if (m_speedBeforeScript != 0)
+		return m_speedBeforeScript;
+	return TheFramePacer->isLogicTimeScaleEnabled() ? TheFramePacer->getLogicTimeScaleFps() : 1000;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -6570,13 +6583,24 @@ void ScriptActions::executeAction( ScriptAction *pAction )
 			return;
 		case ScriptAction::SET_FPS_LIMIT:
 		{
-			// Retro42: scripts changed the game speed through the render fps cap (retail coupling).
-			// The game speed lives on the logic time scale now, the render fps stays untouched.
-			Int gameSpeedFps = pAction->getParameter(0)->getInt();
-			if (gameSpeedFps <= 0)
-				gameSpeedFps = TheGlobalData->m_framesPerSecondLimit;
-			TheFramePacer->setLogicTimeScaleFps(gameSpeedFps);
-			TheFramePacer->enableLogicTimeScale(gameSpeedFps < TheFramePacer->getFramesPerSecondLimit());
+			// Retro42: a script slows the game down for a scene (1 to 30) and puts it back afterwards (0).
+			// Retail did both through the render frame cap, one logic frame being one drawn frame. Here the
+			// simulation has its own rate, which this sets; the picture is drawn as fast as before. A higher
+			// value (the skirmish scripts pass 1000) lifted that cap: it ends a slow scene like 0 does.
+			const Int gameSpeedFps = pAction->getParameter(0)->getInt();
+			if (gameSpeedFps > 0 && gameSpeedFps <= LOGICFRAMES_PER_SECOND)
+			{
+				m_speedBeforeScript = getChosenGameSpeed();
+				TheFramePacer->setLogicTimeScaleFps(gameSpeedFps);
+			}
+			else
+			{
+				if (m_speedBeforeScript == 0)
+					return;
+				TheFramePacer->setLogicTimeScaleFps(m_speedBeforeScript);
+				m_speedBeforeScript = 0;
+			}
+			TheFramePacer->enableLogicTimeScale(TheFramePacer->getLogicTimeScaleFps() < TheFramePacer->getFramesPerSecondLimit());
 			return;
 		}
 

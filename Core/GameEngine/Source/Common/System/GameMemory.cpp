@@ -3387,20 +3387,31 @@ void operator delete[](void * p, const char *, int)
 #include <new>
 #include <cstdlib>
 
-void *operator new(size_t size, std::align_val_t alignment)
+// Retro42 @bugfix 01/12/2026 The aligned operator new must accept every power-of-two alignment,
+// but posix_memalign rejects one smaller than sizeof(void*) with EINVAL. A library that asks for
+// an alignment of 1, 2 or 4 (LLVM 23 inside the Mesa Vulkan driver does, from a static
+// initializer) then got bad_alloc and aborted the process while the driver was being loaded.
+// Raising the alignment to sizeof(void*) satisfies the request, since a pointer-aligned block is
+// also aligned to every smaller power of two.
+static void *alignedAllocate(size_t size, std::align_val_t alignment)
 {
+	size_t align = static_cast<size_t>(alignment);
+	if (align < sizeof(void *))
+		align = sizeof(void *);
 	void *p = nullptr;
-	if (::posix_memalign(&p, static_cast<size_t>(alignment), size) != 0)
+	if (::posix_memalign(&p, align, size) != 0)
 		throw std::bad_alloc();
 	return p;
 }
 
+void *operator new(size_t size, std::align_val_t alignment)
+{
+	return alignedAllocate(size, alignment);
+}
+
 void *operator new[](size_t size, std::align_val_t alignment)
 {
-	void *p = nullptr;
-	if (::posix_memalign(&p, static_cast<size_t>(alignment), size) != 0)
-		throw std::bad_alloc();
-	return p;
+	return alignedAllocate(size, alignment);
 }
 
 void operator delete(void *p, std::align_val_t) noexcept

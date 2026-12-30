@@ -5297,10 +5297,14 @@ void ScriptEngine::reset()
 {
 	// setting the game speed back to default in case a script had changed it
 	// Retro42: game speed lives on the logic time scale now, the render fps stays untouched.
-	if (TheFramePacer && TheGlobalData)
+	// The default is the logic rate itself. m_framesPerSecondLimit is the RENDER limit field
+	// (60 by default, higher in the shipped INIs): copying it here armed the simulation at the
+	// render rate on every match start, and the game ran visibly fast wherever rendering was
+	// light. Explicit speed changes (the slider, script actions) go through their own setters.
+	if (TheFramePacer)
 	{
-		TheFramePacer->setLogicTimeScaleFps(TheGlobalData->m_framesPerSecondLimit);
-		TheFramePacer->enableLogicTimeScale(TheGlobalData->m_framesPerSecondLimit < TheFramePacer->getFramesPerSecondLimit());
+		TheFramePacer->setLogicTimeScaleFps(LOGICFRAMES_PER_SECOND);
+		TheFramePacer->enableLogicTimeScale(LOGICFRAMES_PER_SECOND < TheFramePacer->getFramesPerSecondLimit());
 	}
 
 	if (TheScriptActions) {

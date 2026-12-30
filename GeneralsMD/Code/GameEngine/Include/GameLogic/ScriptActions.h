@@ -53,6 +53,8 @@ public:
 
 	// Called by the script engine in postProcessLoad()
 	virtual void doEnableOrDisableObjectDifficultyBonuses(Bool enableBonuses) = 0;
+
+	virtual Int getChosenGameSpeed() const = 0;	///< the simulation rate the player chose, also while a script slows the game down (1000 = no limit)
 };
 extern ScriptActionsInterface *TheScriptActions;   ///< singleton definition
 
@@ -79,12 +81,15 @@ public:
 
 	virtual void doEnableOrDisableObjectDifficultyBonuses(Bool enableBonuses) override;
 
+	virtual Int getChosenGameSpeed() const override;
+
 protected:
 
 	static GameWindow *m_messageWindow;
 	static void clearWindow() {m_messageWindow=nullptr;};
 
 	Bool m_suppressNewWindows;
+	Int m_speedBeforeScript;	///< the chosen simulation rate while a script has another one set, 0 = no script has
 	AsciiString m_unnamedUnit;
 
 protected: // helper functions

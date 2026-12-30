@@ -52,6 +52,7 @@
 #include "GameClient/ControlBar.h"
 #include "GameClient/GameWindowTransitions.h"
 #include "GameClient/DisconnectMenu.h"
+#include "GameLogic/ScriptActions.h"
 #include "GameLogic/ScriptEngine.h"
 
 
@@ -197,8 +198,8 @@ static void restartMissionMenu()
 	Int rankPointsStartedWith = TheGameLogic->getRankPointsToAddAtGameStart();// must write down before reset
 	GameDifficulty diff = TheScriptEngine->getGlobalDifficulty();
 	// Retro42: the MSG_NEW_GAME speed argument is the logic rate now, not the render fps cap.
-	// 1000 mirrors the "no limit" game speed value from the skirmish lobby.
-	Int fps = TheFramePacer->isLogicTimeScaleEnabled() ? TheFramePacer->getLogicTimeScaleFps() : 1000;
+	// A mission restarted during a scene that a script slowed down starts at the chosen speed.
+	Int fps = TheScriptActions->getChosenGameSpeed();
 
 	TheGameLogic->clearGameData(FALSE);
 	TheGameEngine->setQuitting(FALSE);

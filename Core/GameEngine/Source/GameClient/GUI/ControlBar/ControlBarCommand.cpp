@@ -1577,16 +1577,35 @@ CommandAvailability ControlBar::getCommandAvailability( const CommandButton *com
 
 		case GUI_COMMAND_HACK_INTERNET:
 		{
-			AIUpdateInterface *ai = obj->getAI();
-			if( ai )
+			// The button is judged for the WHOLE selection, not the portrait unit: with several
+			// hackers selected and some already hacking, the order still has work to do for the
+			// rest (the hacking ones ignore it, HackInternetAIUpdate::aiDoCommand), so it stays
+			// available until every selected hacker is hacking, packing or unpacking.
+			Bool anyIdleHacker = FALSE, anyHacker = FALSE;
+			const DrawableList *selected = TheInGameUI->getAllSelectedDrawables();
+			if( selected )
 			{
-				HackInternetAIInterface *hackAI = ai->getHackInternetAIInterface();
-				if( hackAI && hackAI->isHackingPackingOrUnpacking() )
+				for( DrawableListCIt it = selected->begin(); it != selected->end(); ++it )
 				{
-					return COMMAND_RESTRICTED;
+					const Object *o = (*it) ? (*it)->getObject() : nullptr;
+					if( o == nullptr || !o->isLocallyControlled() || o->getAI() == nullptr )
+						continue;
+					const HackInternetAIInterface *hackAI = o->getAI()->getHackInternetAIInterface();
+					if( hackAI == nullptr )
+						continue;
+					anyHacker = TRUE;
+					if( !hackAI->isHackingPackingOrUnpacking() )
+						anyIdleHacker = TRUE;
 				}
 			}
-			return COMMAND_AVAILABLE;
+			if( !anyHacker )
+			{
+				// no hacker in the selection at all: fall back to the portrait unit's own state
+				AIUpdateInterface *ai = obj->getAI();
+				HackInternetAIInterface *hackAI = ai ? ai->getHackInternetAIInterface() : nullptr;
+				return ( hackAI && hackAI->isHackingPackingOrUnpacking() ) ? COMMAND_RESTRICTED : COMMAND_AVAILABLE;
+			}
+			return anyIdleHacker ? COMMAND_AVAILABLE : COMMAND_RESTRICTED;
 		}
 
 		case GUI_COMMAND_STOP:

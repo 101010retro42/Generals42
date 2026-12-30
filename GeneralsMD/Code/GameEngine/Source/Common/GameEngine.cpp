@@ -28,6 +28,8 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include <chrono>
+
 #include "Common/ActionManager.h"
 #include "Common/AudioAffect.h"
 #include "Common/BuildAssistant.h"
@@ -1074,7 +1076,33 @@ void GameEngine::update()
 		// TheSuperHackers @info Ignores frozen time because the script engine needs updating in the logic update regardless.
 		if (canUpdateGameLogic(FramePacer::IgnoreFrozenTime))
 		{
+#ifdef SAGE_TEST_HOOKS
+			// GENERALS42_FTIME=1: microseconds spent in each logic frame, to stderr. Log only —
+			// the clock is read for the log line and nothing else, so the sim is untouched.
+			static const Bool s_ftime = getenv("GENERALS42_FTIME") != nullptr;
+			if (s_ftime)
+			{
+				const std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+				TheGameLogic->UPDATE();
+				const std::chrono::steady_clock::time_point t1 = std::chrono::steady_clock::now();
+				fprintf(stderr, "[FTIME] f%d us=%ld mult=%d fast=%d ffwd=%d enabled=%d updT=%.4f\n", (Int)TheGameLogic->getFrame(),
+					(long)std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count(),
+					TheTacticalView ? (Int)TheTacticalView->getTimeMultiplier() : -1,
+					(TheScriptEngine && TheScriptEngine->isTimeFast()) ? 1 : 0,
+					(Int)TheFramePacer->isFastForwardActive(),
+					(Int)TheFramePacer->isLogicTimeScaleEnabled(),
+					TheFramePacer->getUpdateTime());
+				fprintf(stderr, "[FPACE] scale=%d actual=%d maxR=%d limEn=%d\n",
+					TheFramePacer->getLogicTimeScaleFps(),
+					TheFramePacer->getActualLogicTimeScaleFps(FramePacer::IgnoreFrozenTime),
+					TheFramePacer->getActualFramesPerSecondLimit(),
+					(Int)TheFramePacer->isActualFramesPerSecondLimitEnabled());
+			}
+			else
+				TheGameLogic->UPDATE();
+#else
 			TheGameLogic->UPDATE();
+#endif
 
 			if (!TheFramePacer->isTimeFrozen())
 			{
@@ -1725,7 +1753,7 @@ void GameEngine::execute()
 				Int rankPointsStartedWith = TheGameLogic->getRankPointsToAddAtGameStart();
 				GameDifficulty diff = TheScriptEngine->getGlobalDifficulty();
 				// the 4th MSG_NEW_GAME argument is the game speed (logic rate), not the render fps cap
-				Int fps = TheFramePacer->isLogicTimeScaleEnabled() ? TheFramePacer->getLogicTimeScaleFps() : 1000;
+				Int fps = TheScriptActions->getChosenGameSpeed();
 				fprintf(stderr, "GENERALS42_RESTART_AT: restarting map '%s' (mode %d)\n", mapName.str(), gameMode);
 				TheGameLogic->clearGameData(FALSE);
 				TheGameEngine->setQuitting(FALSE);
