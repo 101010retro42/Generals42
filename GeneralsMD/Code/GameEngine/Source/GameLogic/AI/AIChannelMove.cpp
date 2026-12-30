@@ -39,6 +39,7 @@
 // Deterministic: neighbours are read from the partition manager and reduced by minimum with an
 // object-id tie-break, so the result does not depend on iteration order.
 
+#include <algorithm>
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "GameLogic/AIStateMachine.h"
@@ -107,6 +108,14 @@ namespace
 	inline Real worldToFrac( Real t, Real, Real ) { return t; }
 }
 
+// GENERALS42_CLAIM=1 (opt-in, under measurement): orders that want the same ground settle it by
+// AI::groundOfOrders, and the rules for an order coming the other way are off.
+static Bool claimRuleOn()
+{
+	static const Bool s_on = channelSwitch( "GENERALS42_CLAIM", 0.0f ) != 0.0f;
+	return s_on;
+}
+
 // ---------------------------------------------------------------------------------------------------
 AIChannelMoveState::AIChannelMoveState( StateMachine *machine ) : State( machine, "AIChannelMoveState" )
 {
@@ -157,6 +166,20 @@ static void channelStartMoveSound( Object *obj, AudioHandle *loopHandle )
 }
 
 // ---------------------------------------------------------------------------------------------------
+// A unit on the route of its own order that will move on: it is moving, or it stands in a live
+// line of that order. Seen by a unit of an allied order, it is waited for, not gone round. A
+// unit that stands behind a body of another order has no place in a live line, so two units
+// standing for each other each read the other as a standing body.
+// (GENERALS42_CHANOFF=passing: any unit of another order that does not move along my route is a standing body.)
+Bool AIUpdateInterface::isPassingOrderUnit( const Object *viewer ) const
+{
+	static const Bool s_noPassing = channelRuleOff( "passing" );
+	if (s_noPassing || m_channelID == 0 || getAIStateType() != AI_CHANNEL_MOVE) return FALSE;
+	const PhysicsBehavior *ph = getObject()->getPhysics();
+	if (m_channelHeldDepth <= 0 && (ph == nullptr || ph->getVelocityMagnitude() < 0.05f)) return FALSE;
+	return viewer != nullptr && viewer->getRelationship( getObject() ) == ALLIES;
+}
+
 StateReturnType AIChannelMoveState::onEnter()
 {
 	m_firstUpdate = TRUE;
@@ -239,6 +262,7 @@ namespace
 		Real     spotAhead;      ///< ... that place from ME, along the route
 		Real     spotOff;        ///< ... and across it
 		Int      heldDepth;      ///< a member's place in a live line: 1 driven, more = links behind the driven member (0: none)
+		Bool     passing;        ///< a unit of an allied order on its own route that is moving or in a live line there
 		ObjectID id;
 	};
 
@@ -717,7 +741,7 @@ void buildPointAccess( const GroupChannel& ch, const std::vector<ChannelStopPoin
 		// units scattered across the whole band. With one lane, a unit is moved away from an edge
 		// nearer than that, is not moved out of the column for spacing (a faster lane still
 		// takes it out), and one standing more than three lanes clear of the column comes back in.
-		// GENERALS42_EDGEGAP=1 (opt-in); without it the room to the edge counts in full.
+		// GENERALS42_EDGEGAP=0: the room to the edge counts in full.
 		static const Bool s_noEdgeGap = channelSwitch( "GENERALS42_EDGEGAP", 1.0f ) == 0.0f;
 		Real roomL = edgeL - myT, roomR = edgeR + myT;
 		if (!s_noEdgeGap)
@@ -803,7 +827,7 @@ void buildPointAccess( const GroupChannel& ch, const std::vector<ChannelStopPoin
 }
 
 // ---------------------------------------------------------------------------------------------------
-// GENERALS42_UNSTICK=<frames> (opt-in): the last way out of a standstill.
+// GENERALS42_UNSTICK=<frames> (default 600, 0 = off): the last way out of a standstill.
 // Every rule above is an order between two units, and an order between two can close into a
 // ring among several: each waits, by rule, on the next, and the whole ring stands for the rest
 // of the game. It happens on about one spawn position in eighty, and which rule closes the ring
@@ -875,6 +899,16 @@ struct ChannelTick
 
 	// the unit's body: speeds, sizes and the lengths derived from them (readBody)
 	Real vmax, braking, tBrake;
+	Bool against;    // another order comes against this one and this unit has not yet passed the last of it
+	Bool keepHalf;   // ... and this unit is right of the centre line
+	Real wallLeft = 0.0f, wallRight = 0.0f;   // the centre limits the terrain alone leaves here (left/right also hold another order's ground)
+	Real overSlope = 0.0f;                    // above 0: the diagonal this unit steers while it moves over for an order that is near
+	Real groundIn = 0.0f;       // how far this unit stands into that ground (negative: clear of it by that much)
+	Bool groundAcross = false;  // that ground lies across the unit's route: no side, the unit keeps its file and stops before it
+	Bool groundForward = false; // the unit stands on that ground and its way off is forward: no side is taken
+	Int groundSide = 0;         // which side of the ground of an order that has the way this unit keeps to (sideOfGround)
+	Bool heldByOrder = false;   // stopped before such ground
+	Bool heldByPassing = false; // ... in its file, before ground that lies across its route: the wait ends when the owner has passed
 	Real myHalfLen, myHalfWid, d, w;
 	Real gapMin, lookahead, range;
 
@@ -964,7 +998,7 @@ void readBody( ChannelTick &u, Locomotor *loco )
 		if (s_pace && u.mc->paceVmax > 0.0f && u.mc->paceVmax < u.vmax)
 			u.vmax = u.mc->paceVmax;
 	}
-	// GENERALS42_LONESPEED=1 (opt-in): the top speed is the one the engine gives this vehicle when
+	// GENERALS42_LONESPEED (default 1, 0 = off): the top speed is the one the engine gives this vehicle when
 	// it is ordered alone along the same stretch. The locomotor regulates itself on a forward-speed
 	// reading that is sqrt(dx^4 + dy^4) of the truth for a heading (dx, dy), so a vehicle driving
 	// alone settles at its listed speed divided by that factor: the listed speed on an axis, 1.41
@@ -1028,6 +1062,201 @@ void readBody( ChannelTick &u, Locomotor *loco )
 
 // Projects the unit onto the channel, publishes its coordinates for its neighbours, and reads
 // the usable band at its position.
+// Ground of an order that has the way lies inside this order's band like a wall with room on one
+// side or both. A unit keeps to the side of it that it is on, or to the other side where its own
+// has no room for a file. groundSide: -1 right of the ground, +1 left of it, 0 no ground in reach.
+// Room for a file on the given side of the ground in stretch k of the route.
+// A file at t lies in the free interval inside the ground of stretch k: between two groups of a
+// strung-out order, with half a file to spare on each side.
+Bool inHoleOfGround( const ChannelTick &u, Int k, Real t )
+{
+	const AI::MoveChannel *mc = u.mc;
+	if (k < 0 || k >= (Int)mc->holeLo.size() || mc->holeHi[k] < mc->holeLo[k]) return false;
+	return t - u.myHalfWid - 0.5f * u.w >= mc->holeLo[k] && t + u.myHalfWid + 0.5f * u.w <= mc->holeHi[k];
+}
+
+Bool roomBesideGround( const ChannelTick &u, Int k, Int side )
+{
+	const AI::MoveChannel *mc = u.mc;
+	Real l, r;
+	u.ch.widthAt( ((Real)k + 0.5f) * (Real)AI::MoveChannel::CLAIM_STRETCH, &l, &r );
+	return (side < 0 ? mc->groundLo[k] + r : l - mc->groundHi[k]) >= u.w;
+}
+
+void sideOfGround( ChannelTick &u )
+{
+	u.groundSide = 0;
+	u.groundForward = false;
+	u.groundAcross = false;
+	AI::MoveChannel *mc = u.mc;
+	const Real stretch = (Real)AI::MoveChannel::CLAIM_STRETCH;
+	const Int n = (Int)mc->groundLo.size();
+	// (ground is looked for as far ahead as the members drive while they move over)
+	const Real over = mc->overSide[0] > mc->overSide[1] ? mc->overSide[0] : mc->overSide[1];
+	const Real reach = u.cc.s + 3.0f * u.lookahead + u.d + over / GroupChannel::FUNNEL_SLOPE;
+	for (Int k = (Int)((u.cc.s > 0.0f ? u.cc.s : 0.0f) / stretch); k < n && (Real)k * stretch < reach; ++k)
+	{
+		// (the way of an order across this route, between two of its groups: no ground now, and
+		// the unit decides about crossing it as it does about the ground)
+		static const Bool s_acrossWay = channelSwitch( "GENERALS42_CLAIM_ACROSS", 1.0f ) != 0.0f;
+		if (s_acrossWay && mc->groundWay[k] && (mc->groundHi[k] < mc->groundLo[k] || inHoleOfGround( u, k, u.cc.t ))
+			&& (mc->groundFlow[k] > 0.5f || mc->groundFlow[k] < -0.5f))
+		{
+			u.groundSide = 1;
+			u.groundAcross = true;
+			u.groundIn = 0.0f;
+			return;
+		}
+		if (mc->groundHi[k] < mc->groundLo[k] || inHoleOfGround( u, k, u.cc.t )) continue;
+		const Int own = u.cc.t < 0.5f * (mc->groundLo[k] + mc->groundHi[k]) ? -1 : 1;
+		// Ground that lies across this route (its owner travels more than 30 degrees off it) has
+		// no side to drive along: its owner drives off it. The unit takes no side and no shift,
+		// keeps its file, stops before the ground and crosses when its file is free
+		// (holdBeforeGround). GENERALS42_CLAIM_ACROSS=0: a side is taken for all ground.
+		static const Bool s_across = channelSwitch( "GENERALS42_CLAIM_ACROSS", 1.0f ) != 0.0f;
+		if (s_across && (mc->groundFlow[k] > 0.5f || mc->groundFlow[k] < -0.5f))
+		{
+			u.groundSide = own;
+			u.groundAcross = true;
+			u.groundIn = 0.0f;
+			return;
+		}
+		u.groundSide = (!roomBesideGround( u, k, own ) && roomBesideGround( u, k, -own )) ? -own : own;
+		// how far this unit stands into the ground, with a quarter of a file to spare
+		const Real in = (u.groundSide < 0 ? u.cc.t + u.myHalfWid - mc->groundLo[k] : mc->groundHi[k] - (u.cc.t - u.myHalfWid)) + 0.25f * u.w;
+		// A unit that stands on the ground leaves it forward, not to its side, where both hold:
+		// the way to the side goes against the owner's direction of travel (along the ground,
+		// towards the owner's members still to come), and the ground ends in the unit's file
+		// sooner than the unit could drive off it sideways. That is ground lying across this
+		// route that has come over the unit. It then takes no side and drives on.
+		// (Head-on the way to the side is across the owner's direction, and at a slant the
+		// ground is long in the unit's file: there the unit moves to its side.)
+		// GENERALS42_CLAIM_FORWARD=0: always to the side.
+		static const Bool s_forward = channelSwitch( "GENERALS42_CLAIM_FORWARD", 1.0f ) != 0.0f;
+		const Int k0 = (Int)((u.cc.s > 0.0f ? u.cc.s : 0.0f) / stretch);
+		Bool forward = false;
+		if (s_forward && k == k0 && in > 0.25f * u.w
+			&& !(u.cc.t + u.myHalfWid < mc->groundLo[k] || u.cc.t - u.myHalfWid > mc->groundHi[k])
+			&& (Real)u.groundSide * mc->groundFlow[k] < -0.5f)
+		{
+			// (its file further on: where the band is narrower than here, the walls bring the unit in)
+			Int j = k0;
+			for (; j < n; ++j)
+			{
+				Real tj = u.cc.t;
+				if (j != k0)
+				{
+					Real l, r;
+					u.ch.widthAt( ((Real)j + 0.5f) * stretch, &l, &r );
+					if (tj > l - u.myHalfWid) tj = l - u.myHalfWid;
+					if (tj < -(r - u.myHalfWid)) tj = -(r - u.myHalfWid);
+				}
+				if (!(mc->groundHi[j] >= mc->groundLo[j] && !inHoleOfGround( u, j, tj )
+					&& !(tj + u.myHalfWid < mc->groundLo[j] || tj - u.myHalfWid > mc->groundHi[j])))
+					break;
+			}
+			forward = j < n && (Real)j * stretch - u.cc.s < in / GroupChannel::FUNNEL_SLOPE;
+		}
+		if (forward)
+		{
+			u.groundForward = true;
+			u.groundIn = 0.0f;
+			return;
+		}
+		const Int side = u.groundSide < 0 ? 0 : 1;
+		if (in > mc->overSideNext[side]) mc->overSideNext[side] = in;
+		if (-in > mc->spanSideNext[side]) mc->spanSideNext[side] = -in;
+		u.groundIn = in;
+		return;
+	}
+}
+
+// The limits for this unit's centre at s, given the band's own limits there: the ground is a wall.
+void limitByGround( const ChannelTick &u, Real s, Real *left, Real *right )
+{
+	const AI::MoveChannel *mc = u.mc;
+	// While this order's ground lies on another order's route, its units keep out of the file it
+	// leaves free along its left wall in a narrow place (AI.cpp, groundOfOrders).
+	if (mc->sharedFrame != 0 && TheGameLogic->getFrame() - mc->sharedFrame <= 30 && mc->extHi >= mc->extLo)
+	{
+		Real l, r;
+		u.ch.widthAt( s, &l, &r );
+		Real lo = mc->extLo - 0.5f * u.w, hi = mc->extHi + 0.5f * u.w;
+		if (lo < -r) lo = -r;
+		if (hi > l) hi = l;
+		if (hi >= lo && l - hi < u.w && lo + r < u.w && l - 1.5f * u.w - lo >= u.w)
+		{
+			const Real lim = l - 1.5f * u.w - u.myHalfWid;
+			if (lim < *left) *left = lim;
+			if (*left < -*right) *left = -*right;
+		}
+	}
+	if (u.groundSide == 0 || u.groundForward || u.groundAcross || mc->groundLo.empty()) return;
+	Int k = (Int)((s > 0.0f ? s : 0.0f) / (Real)AI::MoveChannel::CLAIM_STRETCH);
+	if (k >= (Int)mc->groundLo.size()) k = (Int)mc->groundLo.size() - 1;
+	if (mc->groundHi[k] < mc->groundLo[k] || inHoleOfGround( u, k, u.cc.t )) return;
+	if (u.groundSide < 0) { const Real l = mc->groundLo[k] - u.myHalfWid; if (l < *left) *left = l; }
+	else                  { const Real r = -mc->groundHi[k] - u.myHalfWid; if (r < *right) *right = r; }
+	if (*left < -*right) { const Real mid = 0.5f * (*left - *right); *left = mid; *right = -mid; }   // no room on this side here (holdBeforeGround)
+}
+
+// While another order comes against this unit's order, how far the order's members still have
+// to move across the route: until the edge of the order that faces the other order is a quarter
+// of a file on its own side of the line between the two (AI.cpp, noteOncomingOrders).
+static Real overToMove( const ChannelTick &u )
+{
+	const AI::MoveChannel *mc = u.mc;
+	return (mc->passLeft ? mc->passLine - mc->rightEdge : mc->leftEdge - mc->passLine) + 0.25f * u.w;
+}
+
+// How far ahead another order is looked for: as far as the members drive while the order moves
+// over by the most it can have to, the distance of its further edge from its route's centre
+// line. (Not by what it has to move over now: that is known only once the other order has been
+// found, and an order that has little to move would lose sight of the other again.)
+static Real leadForOncoming( const ChannelTick &u )
+{
+	const AI::MoveChannel *mc = u.mc;
+	Real edge = mc->leftEdge > -mc->rightEdge ? mc->leftEdge : -mc->rightEdge;
+	edge += 0.25f * u.w;
+	return (edge > 0.0f ? edge : 0.0f) / GroupChannel::FUNNEL_SLOPE + 2.0f * u.range;
+}
+
+// The line between the two orders at a place of the route where the band reaches left and right
+// (to the first impassable cell, or as far as the route looks). It is the pair's line, except
+// where a wall stands closer on the other order's side than that order needs: there the other
+// has its part of the ground on this side of the wall. Where the ground holds both orders, or
+// this order's side is open, that part is as wide as the other's members stand; between two
+// walls too close for both, an order that stands narrower than half the ground has what it
+// needs and the other the rest, and two that both stand wider have half each.
+// (GENERALS42_CHANOFF=passground: the pair's line everywhere.)
+static Real lineAt( const ChannelTick &u, Real left, Real right )
+{
+	const AI::MoveChannel *mc = u.mc;
+	static const Bool s_ground = !channelRuleOff( "passground" );
+	if (!s_ground) return mc->passLine;
+	const Real open = u.ch.probeHalfWidth() - 1.0f;
+	const Real theirs = mc->passLeft ? right : left, mine = mc->passLeft ? left : right;
+	if (theirs >= open) return mc->passLine;
+	const Real ground = left + right;
+	const Real needMe = mc->extHi > mc->extLo ? mc->extHi - mc->extLo : 0.0f, needOther = mc->passOther;
+	Real part = needOther;
+	if (mine < open && needMe + needOther > ground)
+		part = needOther <= 0.5f * ground ? needOther : (needMe <= 0.5f * ground ? ground - needMe : 0.5f * ground);
+	if (mc->passLeft) { const Real lim = -right + part; return mc->passLine > lim ? mc->passLine : lim; }
+	const Real lim = left - part;
+	return mc->passLine < lim ? mc->passLine : lim;
+}
+
+// The limits for the centre of a unit that keeps to its order's side of that line, at a place
+// where the centre may be as far left and right as given (the band less the unit's half width).
+static void keepToSide( const ChannelTick &u, Real *left, Real *right )
+{
+	if (!u.keepHalf) return;
+	const Real line = lineAt( u, *left + u.myHalfWid, *right + u.myHalfWid );
+	if (u.mc->passLeft) { const Real lim = -(line + u.myHalfWid); if (lim < *right) *right = lim; }
+	else                { const Real lim = line - u.myHalfWid;    if (lim < *left) *left = lim; }
+}
+
 void locate( ChannelTick &u )
 {
 	// --- where I am on the channel ---
@@ -1041,9 +1270,71 @@ void locate( ChannelTick &u )
 	u.myID = u.obj->getID();
 	u.here = &u.ch.sample( u.cc.index );
 	u.ch.widthAt( u.cc.s, &u.left, &u.right );
+	// the stretch of the route the order's members under way occupy, and their left edge
+	{
+		AI::MoveChannel *mc = u.mc;
+		const UnsignedInt now = TheGameLogic->getFrame();
+		if (mc->spanFrame != now)
+		{
+			mc->frontS = mc->frontNext; mc->tailS = mc->tailNext; mc->leftEdge = mc->leftNext; mc->rightEdge = mc->rightNext;
+			mc->frontNext = -1.0e9f; mc->tailNext = 1.0e9f; mc->leftNext = -1.0e9f; mc->rightNext = 1.0e9f;
+			mc->extLo = mc->extLoNext; mc->extHi = mc->extHiNext; mc->extLoNext = 1.0e9f; mc->extHiNext = -1.0e9f;
+			mc->overSide[0] = mc->overSideNext[0]; mc->overSide[1] = mc->overSideNext[1]; mc->overSideNext[0] = mc->overSideNext[1] = 0.0f;
+			mc->spanSide[0] = mc->spanSideNext[0]; mc->spanSide[1] = mc->spanSideNext[1]; mc->spanSideNext[0] = mc->spanSideNext[1] = 0.0f;
+			mc->memberS.swap( mc->memberSNext ); mc->memberSNext.clear();
+			mc->memberT.swap( mc->memberTNext ); mc->memberTNext.clear();
+			mc->memberHeld.swap( mc->memberHeldNext ); mc->memberHeldNext.clear();
+			mc->topSpeed = mc->topSpeedNext; mc->topSpeedNext = 0.0f;
+			mc->lowSpeed = mc->lowSpeedNext; mc->lowSpeedNext = 0.0f;
+			mc->unplaced.swap( mc->unplacedNext ); mc->unplacedNext.clear();
+			mc->spanFrame = now;
+		}
+		mc->memberSNext.push_back( u.cc.s );
+		mc->memberTNext.push_back( u.cc.t );
+		mc->memberHeldNext.push_back( (u.ai->getChannelHeldBeforeGround() || u.ai->getChannelStopped() > 15) ? 1 : 0 );
+		if (u.vmax > mc->topSpeedNext) mc->topSpeedNext = u.vmax;
+		if (u.vmax > 0.01f && (mc->lowSpeedNext <= 0.0f || u.vmax < mc->lowSpeedNext)) mc->lowSpeedNext = u.vmax;
+		if (u.ai->getChannelPoint() < 0)
+		{
+			AI::MoveChannel::Unplaced up;
+			up.s = u.cc.s; up.t = u.cc.t; up.id = u.myID;
+			mc->unplacedNext.push_back( up );
+		}
+		if (u.cc.s > mc->frontNext) mc->frontNext = u.cc.s;
+		if (u.cc.s < mc->tailNext) mc->tailNext = u.cc.s;
+		if (u.cc.t - u.myHalfWid < mc->extLoNext) mc->extLoNext = u.cc.t - u.myHalfWid;
+		if (u.cc.t + u.myHalfWid > mc->extHiNext) mc->extHiNext = u.cc.t + u.myHalfWid;
+		// (the left edge is that of the members the other order still comes against, while one does)
+		u.against = mc->oncoming && u.cc.s <= mc->oncomingToS + 2.0f * u.d;
+		if ((u.against || !mc->oncoming) && u.cc.t + u.myHalfWid > mc->leftNext) mc->leftNext = u.cc.t + u.myHalfWid;
+		if ((u.against || !mc->oncoming) && u.cc.t - u.myHalfWid < mc->rightNext) mc->rightNext = u.cc.t - u.myHalfWid;
+		mc->spanMember = u.myID;
+	}
 	// the width is measured to the first impassable cell: a body must keep its half-width inside it
 	u.left -= u.myHalfWid;  if (u.left < 0.0f) u.left = 0.0f;
 	u.right -= u.myHalfWid; if (u.right < 0.0f) u.right = 0.0f;
+	// While another order comes against this one, a member that is on the order's side of the line
+	// between the two stays there: the other side is the other order's. (How it gets there:
+	// chooseLane.) A member that has passed the last unit of the other order has nothing coming
+	// against it and the whole band.
+	{
+		static const Bool s_moveOver = channelSwitch( "GENERALS42_MOVEOVER", 1.0f ) != 0.0f;
+		const Real line = lineAt( u, u.left + u.myHalfWid, u.right + u.myHalfWid );
+		u.keepHalf = s_moveOver && u.against
+			&& (u.mc->passLeft ? u.cc.t - u.myHalfWid >= line : u.cc.t + u.myHalfWid <= line);
+		keepToSide( u, &u.left, &u.right );
+	}
+	u.wallLeft = u.left; u.wallRight = u.right;
+	if (claimRuleOn())
+	{
+		{
+			// (first, which orders pass this one side by side: they have no ground on its route)
+			TheAI->noteOncomingOrders( u.mc, leadForOncoming( u ), u.w );
+		}
+		TheAI->groundOfOrders( u.mc, u.w );
+		sideOfGround( u );
+		limitByGround( u, u.cc.s, &u.left, &u.right );
+	}
 }
 
 // Collects the ground units in range: those ahead or abreast as neighbours with everything the
@@ -1182,6 +1473,7 @@ void scanNeighbours( ChannelTick &u )
 			n.orderMate = sameChannel;
 			n.member = (sameChannel && oai->getAIStateType() == AI_CHANNEL_MOVE);
 			n.heldDepth = n.member ? oai->getChannelHeldDepth() : 0;
+			n.passing = !sameChannel && oai->isPassingOrderUnit( u.obj );
 			n.holdsPoint = n.member && sameChannel && oai->getChannelPoint() >= 0;
 			n.steer = n.holdsPoint ? oai->getChannelSteerT() : n.tgt;
 			{
@@ -1234,14 +1526,18 @@ void followLeader( ChannelTick &u )
 	u.ch.widthAt( u.cc.s + u.lookahead, &u.leftAhead, &u.rightAhead );
 	u.leftAhead -= u.myHalfWid;  if (u.leftAhead < 0.0f) u.leftAhead = 0.0f;
 	u.rightAhead -= u.myHalfWid; if (u.rightAhead < 0.0f) u.rightAhead = 0.0f;
+	keepToSide( u, &u.leftAhead, &u.rightAhead );
+	limitByGround( u, u.cc.s + u.lookahead, &u.leftAhead, &u.rightAhead );
 	// The file a unit follows is the lane it is IN (clamped to the band here), not the lane the
 	// width ahead squeezes it into: the squeeze is the flow target's business, and the lane it is
 	// entering governs its speed through the change below. Filed by the lookahead width, a unit
 	// two lanes outside the band followed a body abreast of it in a lane it had not reached, read
 	// a negative gap, and stood until pushed.
+	// (inside the terrain's limits: a unit that stands on another order's ground is in the file it
+	// stands in, not in the file at the ground's edge)
 	u.laneT = u.cc.t;
-	if (u.laneT > u.left) u.laneT = u.left;
-	if (u.laneT < -u.right) u.laneT = -u.right;
+	if (u.laneT > u.wallLeft) u.laneT = u.wallLeft;
+	if (u.laneT < -u.wallRight) u.laneT = -u.wallRight;
 	// Inside the arrival's claim window the layout's points govern: the lane law and the joins
 	// from outside the band leave a unit there alone.
 	u.nearArrival = false;
@@ -1403,12 +1699,68 @@ void claimPlace( ChannelTick &u )
 				bestS = sp.s; bestT = dt; best = (Int)k;
 			}
 		}
+		// Places are given far places first, and in the order across the route. The members that
+		// arrive together are this unit and those that hold no place and are ahead of it or less
+		// than its lookahead behind it: these are the ones whose way it can cut across. (Counting
+		// members further behind keeps places for them: where the files of one side run ahead,
+		// the other side's places are kept until the end, and the last members all have to
+		// drive into that side one behind the other.) The farthest free
+		// places, one for each of them, sorted across the route, are shared out to their files in
+		// the same order: the members clearly left of this unit have the first of them, this
+		// unit and the members in its file the next. Of its file's share the unit takes the
+		// farthest place. The ways of two files to their places then do not cross, a file fills
+		// its share from the back, and a member far behind finds the places that are left when it
+		// comes.
+		// GENERALS42_CHANOFF=orderclaim: each takes the nearest of the farthest, in update order.
+		static const Bool s_noOrderClaim = channelRuleOff( "orderclaim" );
+		if (!s_noOrderClaim && best >= 0)
+		{
+			Int n = 1, left = 0, same = 0;
+			for (size_t i = 0; i < u.mc->unplaced.size(); ++i)
+			{
+				const AI::MoveChannel::Unplaced &up = u.mc->unplaced[i];
+				if (up.id == u.myID || up.s < u.cc.s - u.lookahead) continue;
+				++n;
+				if (up.t < u.cc.t - 0.5f * u.w) ++left;
+				else if (up.t <= u.cc.t + 0.5f * u.w) ++same;
+			}
+			// (one place for each such member: far places first, in a row from the middle outwards)
+			std::vector< std::pair< std::pair<Real, Real>, Int > > freePts;
+			for (size_t k = 0; k < u.mc->points.size(); ++k)
+			{
+				const ChannelStopPoint &sp = u.mc->points[k];
+				if (sp.owner != INVALID_ID || sp.s - u.cc.s < -u.d) continue;
+				freePts.push_back( std::make_pair( std::make_pair( -sp.s, (Real)fabs( sp.t ) + (sp.t < 0.0f ? 0.001f : 0.0f) ), (Int)k ) );
+			}
+			std::sort( freePts.begin(), freePts.end() );
+			if ((Int)freePts.size() > n) freePts.resize( n );
+			std::vector< std::pair< std::pair<Real, Real>, Int > > across;
+			for (size_t i = 0; i < freePts.size(); ++i)
+				across.push_back( std::make_pair( std::make_pair( u.mc->points[freePts[i].second].t, -u.mc->points[freePts[i].second].s ), freePts[i].second ) );
+			std::sort( across.begin(), across.end() );
+			if (!across.empty())
+			{
+				Int first = left, last = left + same;
+				if (last >= (Int)across.size()) last = (Int)across.size() - 1;
+				if (first > last) first = last;
+				Int pick = across[first].second;
+				for (Int i = first + 1; i <= last; ++i)
+				{
+					const ChannelStopPoint &sp = u.mc->points[across[i].second];
+					const ChannelStopPoint &pp = u.mc->points[pick];
+					if (sp.s > pp.s + 0.5f || (sp.s > pp.s - 0.5f && (Real)fabs( sp.t - u.cc.t ) < (Real)fabs( pp.t - u.cc.t ))) pick = across[i].second;
+				}
+				best = pick;
+			}
+		}
 		if (best >= 0)
 		{
 			u.mc->points[best].owner = u.myID;
 			u.myPoint = best;
 			u.ai->setChannelPoint( best );
 			u.ai->setChannelTarget( u.mc->points[best].t );
+			for (size_t i = 0; i < u.mc->unplaced.size(); ++i)
+				if (u.mc->unplaced[i].id == u.myID) { u.mc->unplaced.erase( u.mc->unplaced.begin() + i ); break; }
 #ifdef SAGE_TEST_HOOKS
 			// GENERALS42_CHANLOG: [CLAIM] where along the route a unit takes its place
 			if (channelLogOn())
@@ -1434,7 +1786,7 @@ void claimPlace( ChannelTick &u )
 // yet taken up, and hands its own point to the member that held the deeper one.
 void fillFromBack( ChannelTick &u )
 {
-	// GENERALS42_FILLBACK=<n> (opt-in): the layout fills from the back. A point is reached through
+	// GENERALS42_FILLBACK=<n> (default 3, 0 = off): the layout fills from the back. A point is reached through
 	// others (buildPointAccess): up its own column, or sideways along its row where an obstacle
 	// closes the column behind it. A unit that parks on a point closes the way to every point
 	// reached through it. So a unit within n pitches of its point, while one of those points is
@@ -1529,7 +1881,7 @@ Bool driveToPlace( ChannelTick &u, StateReturnType &result )
 	u.ownPoint = u.myPoint >= 0;   // a point is held, whether or not the unit is steering to it yet
 	u.havePoint = u.ownPoint;
 	u.toPoint = 0.0f;
-	// GENERALS42_DIRECTPARK=1 (opt-in): the straight way to a stop point. The approach below steers
+	// GENERALS42_DIRECTPARK (default 1, 0 = off): the straight way to a stop point. The approach below steers
 	// along the route's diagonal, never steeper than the funnel slope, and its speed is governed
 	// file by file. Both fail at the end of the approach: a point further to the side than the
 	// slope reaches in the distance left cannot be reached that way, and a unit still crossing
@@ -1663,7 +2015,7 @@ Bool driveToPlace( ChannelTick &u, StateReturnType &result )
 					fprintf(stderr, "[CHANFALLBACK] f%d id=%d s=%.0f t=%.0f reason=ownpath join=(%.0f,%.0f)\n", TheGameLogic->getFrame(), (Int)u.obj->getID(), u.cc.s, u.cc.t, own.x, own.y);
 #endif
 				u.ai->setChannelStopped( 0 );
-				u.ai->aiMoveToPosition( &own, u.ai->getLastCommandSource() );
+				u.ai->friend_channelOwnMove( &own, u.ai->getLastCommandSource(), FALSE );
 				result = STATE_CONTINUE;
 				return true;
 			}
@@ -1825,6 +2177,8 @@ void chooseLane( ChannelTick &u )
 				u.ch.widthAt( u.cc.s + u.lookahead + lDiag, &leftFar, &rightFar );
 				leftFar -= u.myHalfWid;  if (leftFar < 0.0f) leftFar = 0.0f;
 				rightFar -= u.myHalfWid; if (rightFar < 0.0f) rightFar = 0.0f;
+				keepToSide( u, &leftFar, &rightFar );
+				limitByGround( u, u.cc.s + u.lookahead + lDiag, &leftFar, &rightFar );
 				Int src = 0;
 				const Real tc = laneLaw( u.nbs, u.behindMembers, u.behindGap, u.behindV, u.cc.t, u.vcmdCur, u.w, u.myHalfWid, u.d,
 					u.left, u.right, u.leftAhead, u.rightAhead, leftFar, rightFar, u.lookahead, u.remaining, u.gapMin, u.braking, u.tBrake, u.vmax, u.myID, &src );
@@ -1914,6 +2268,82 @@ void chooseLane( ChannelTick &u )
 		u.ai->setChannelTarget( worldToFrac( u.target, u.left, u.right ) );
 	}
 	if (u.latSrc == 0 && u.midChange && !u.havePoint && (Real)fabs( u.target - u.cc.t ) > 0.5f * u.w) u.latSrc = 6;
+	// The order moves over for an order coming against it (GENERALS42_MOVEOVER=0 turns this off).
+	// A member reads a body driving against it as a standing body in its lane, so two orders that
+	// meet front to front stop each other across their whole width. While another order comes
+	// against this one along the same ground, every member steers to the order's side by the same
+	// distance: the distance the edge of the order that faces the other order is from the order's
+	// side of the line between the two. All members move over together, so no member crosses
+	// another's way. The other order is looked for as far ahead as the members drive while they
+	// move over.
+	{
+		static const Bool s_moveOver = channelSwitch( "GENERALS42_MOVEOVER", 1.0f ) != 0.0f;
+		if (s_moveOver)
+		{
+			const Real over = overToMove( u );   // how far the order still has to move
+			TheAI->noteOncomingOrders( u.mc, leadForOncoming( u ), u.w );
+			// (a unit that holds a stop point moves over like any other until it has passed the last
+			// unit of the other order: steering for its point it crossed that order's waiting rear.
+			// GENERALS42_CHANOFF=pointmeets: a unit with a stop point steers for it.)
+			static const Bool s_pointExempt = channelRuleOff( "pointmeets" );
+			if (u.against && over > 0.0f && (!u.havePoint || !s_pointExempt))
+			{
+				u.target = u.mc->passLeft ? u.cc.t + over : u.cc.t - over;
+				if (u.target < -u.right) u.target = -u.right;
+				if (u.target > u.left) u.target = u.left;
+				u.ai->setChannelTarget( worldToFrac( u.target, u.left, u.right ) );
+				u.latSrc = 7;
+				// The unit has to be over when the other order's first member reaches it: after this
+				// order's first member has driven to where the two meet, and half the distance this
+				// unit is behind it. Where the usual diagonal does not take the unit over in that
+				// distance less two lengths, it steers a steeper one, up to 0.8 (the locomotor stalls
+				// at 45 degrees off its heading). (GENERALS42_CHANOFF=oversteep: the usual one.)
+				static const Bool s_steep = !channelRuleOff( "oversteep" );
+				const Real room = u.mc->oncomingAhead + 0.5f * (u.mc->frontS - u.cc.s) - 2.0f * u.d;
+				if (s_steep && over > room * GroupChannel::FUNNEL_SLOPE)
+				{
+					u.overSlope = room > 0.0f ? over / room : 0.8f;
+					if (u.overSlope > 0.8f) u.overSlope = 0.8f;
+				}
+			}
+		}
+	}
+	// Beside ground of an order that has the way, the members on one side of it move over
+	// together, by as far as the one of them that stands furthest into the ground has to go:
+	// each keeps its file, and none is sent across another's way. (Sent to the ground's edge one
+	// by one, they all had the same place to go to and left in a single file.) Where the room
+	// between the ground and the wall is less than the members on that side stand wide, their
+	// files close up in proportion, as in a narrowing of the terrain.
+	// (for ground across its route the unit's target is the file it is in; a unit that holds a
+	// place at the end steers to its place)
+	if (u.groundAcross && !u.havePoint)
+	{
+		u.target = u.cc.t;
+		if (u.target > u.wallLeft) u.target = u.wallLeft;
+		if (u.target < -u.wallRight) u.target = -u.wallRight;
+		u.ai->setChannelTarget( worldToFrac( u.target, u.left, u.right ) );
+		u.latSrc = 9;
+	}
+	if (u.groundForward)
+		u.latSrc = 9;
+	if (u.groundSide != 0 && !u.groundForward && !u.groundAcross)
+	{
+		const Int side = u.groundSide < 0 ? 0 : 1;
+		const Real over = u.mc->overSide[side];
+		if (over > 0.0f)
+		{
+			// (depth: how far out from the ground's edge the unit's centre is to stand)
+			const Real wide = u.mc->spanSide[side] + over;
+			const Real edge = u.cc.t + (Real)u.groundSide * u.groundIn;
+			const Real room = u.groundSide < 0 ? edge + u.wallRight : u.wallLeft - edge;
+			const Real scale = (wide > room && wide > 0.0f) ? (room > 0.0f ? room / wide : 0.0f) : 1.0f;
+			u.target = edge + (Real)u.groundSide * (over - u.groundIn) * scale;
+			if (u.target > u.wallLeft) u.target = u.wallLeft;
+			if (u.target < -u.wallRight) u.target = -u.wallRight;
+			u.ai->setChannelTarget( worldToFrac( u.target, u.left, u.right ) );
+			u.latSrc = 7;
+		}
+	}
 }
 
 // Clamps the lateral target to the band, decides whether the unit is changing lane, and sets
@@ -1933,7 +2363,14 @@ void setLateralAim( ChannelTick &u )
 	// A unit driving to its point follows the diagonal set below and takes its speed from its
 	// current lane only: a target-lane leader would be the neighbour beside it, who may be
 	// targeting this unit's lane in turn, and the two would wait for each other for good.
-	u.changing = !u.havePoint && (Real)fabs( u.ai->getChannelTarget() - u.fracNow ) > u.halfFileFrac;
+	// A unit steering to its point across the route answers the members in the file it is
+	// entering like any unit that changes file: the member wholly ahead there by the headway
+	// law, the member abreast that leads by the one strict order by easing back. Without it two
+	// members abreast steer into one file at the same time. (One order for both units of a pair:
+	// they cannot wait for each other.) GENERALS42_POINTEASE=0: its own file alone governs it.
+	static const Bool s_pointEase = channelSwitch( "GENERALS42_POINTEASE", 1.0f ) != 0.0f;
+	u.changing = u.havePoint ? (s_pointEase && (Real)fabs( u.target - u.cc.t ) > 1.0f)
+		: (Real)fabs( u.ai->getChannelTarget() - u.fracNow ) > u.halfFileFrac;
 	// A slot-holder whose lane leader has STOPPED — parked or merely waiting — and whose slot is
 	// in another lane is going round it: the lane it is steering into governs its speed. Two
 	// units cannot wait on each other this way: "ahead" is a strict order along the channel and
@@ -1950,6 +2387,7 @@ void setLateralAim( ChannelTick &u )
 	{
 		const Real want = u.target - u.cc.t;
 		Real step = (u.gentleChange ? 2.0f : 1.0f) * u.lookahead * GroupChannel::FUNNEL_SLOPE * (u.gentleChange ? 0.5f : 1.0f);
+		if (u.overSlope > 0.0f) step = u.lookahead * u.overSlope;   // moving over for an order that is near (chooseLane)
 		if ((Real)fabs( want ) < step) step = (Real)fabs( want );
 		u.targetAhead = u.cc.t + (want >= 0.0f ? step : -step);
 	}
@@ -2039,6 +2477,9 @@ void governSpeed( ChannelTick &u )
 			{
 				const ChannelNeighbour &n = u.nbs[i];
 				if ((Real)fabs( n.t - tNext ) >= n.across) continue;   // physically in the lane being entered
+				// (a unit steering to its place answers the members of its order this way; a body of
+				// another order beside the way to its place is not a leader of its file)
+				if (u.havePoint && !u.curParked && !n.member) continue;
 				if (n.ds > n.along)
 				{
 					if (leaderTgt == nullptr || n.ds < leaderTgt->ds || (n.ds == leaderTgt->ds && n.id < leaderTgt->id))
@@ -2184,7 +2625,7 @@ void followAhead( ChannelTick &u )
 	// assigned and the order re-forms at every narrowing. A unit already in my own lane is the file
 	// rule's; a unit behind me by that order follows me.
 	static const Bool s_followAhead = channelSwitch( "GENERALS42_FOLLOWAHEAD", 1.0f ) != 0.0f;
-	// GENERALS42_FOLLOWPOINT=1 (opt-in): the same for units that hold a stop point. Such a unit steers
+	// GENERALS42_FOLLOWPOINT (default 1, 0 = off): the same for units that hold a stop point. Such a unit steers
 	// along the diagonal to its point, and two of them crossing to their points are not steering to
 	// one place. But where the band's edge is what sets the offset of one of them, that one is
 	// entering the lane beside it as any unit does where the band narrows: it publishes the offset
@@ -2353,7 +2794,7 @@ void moveSidewaysInRow( ChannelTick &u, Bool heldByFollow, Coord3D &spot, Bool &
 				if (cl == LAYER_GROUND && wideLineClear( u.ch, u.pos, cand, cl, 0.5f * u.d ))
 				{
 					have = true; spot = cand;
-					u.ai->setChannelBypass( TRUE, cand.x, cand.y );
+					u.ai->setChannelBypass( TRUE, cand.x, cand.y, u.cc.s );
 					u.ai->setChannelSideMove( TRUE );
 					u.ai->setChannelStopped( 0 );   // the two seconds at a stand count from here
 					u.ai->setChannelTarget( worldToFrac( dest, u.left, u.right ) );
@@ -2388,7 +2829,7 @@ void joinFromOutside( ChannelTick &u )
 {
 	// held at a stand by a unit ahead that steers to the place this unit steers to
 	const Bool heldByFollow = u.vsrc == 7 && u.vcmd < 0.05f;
-	// GENERALS42_JOINDIRECT=1 (opt-in): a unit cut off from its channel drives to it as a member.
+	// GENERALS42_JOINDIRECT (default 1, 0 = off): a unit cut off from its channel drives to it as a member.
 	// No point ahead on the channel can be reached in a straight line (the unit stands beside or
 	// behind an obstacle, outside the band). The rule further down gives it an ordinary path to a
 	// point on the channel, and on that path it is no member: it answers the pathfinder's own
@@ -2421,6 +2862,7 @@ void joinFromOutside( ChannelTick &u )
 				Coord3D spot;
 				spot.x = spot.y = spot.z = 0.0f;
 				Bool have = u.ai->getChannelBypass( &spot );
+				Bool countedPast = false;
 				if (have && u.ai->getChannelSideMove())
 				{
 					// A sideways move to a place in the row (see below) ends at the place. It is given up
@@ -2465,13 +2907,46 @@ void joinFromOutside( ChannelTick &u )
 				else
 				if (have && (u.havePoint || sqr( spot.x - u.pos.x ) + sqr( spot.y - u.pos.y ) < sqr( 2.0f * u.d ) || !u.ch.lineClear( u.pos, spot, LAYER_GROUND )))
 				{
+					// At its place the unit is counted where the place lies on the route. The search
+					// that follows a unit from frame to frame looks a fixed distance ahead of where
+					// the unit was counted last, and takes the nearer of two stretches. Past an
+					// obstacle inside a turn of the route the place lies on the stretch after the
+					// turn, as far from the unit as the stretch before it or further along than the
+					// search looks: left to it, the unit stays counted before the turn, outside the
+					// band there, and is sent to the same place again every frame. So the unit is
+					// looked for round the place, and where it is inside the band there and outside
+					// it where it was counted, it is counted there from the next frame on. (For
+					// this frame it is still described from the old place, so it keeps the straight
+					// drive to its place.)
+					// (GENERALS42_CHANOFF=bypasscount: counted as before.)
+					static const Bool s_bypassCount = !channelRuleOff( "bypasscount" );
+					if (s_bypassCount && !u.havePoint && sqr( spot.x - u.pos.x ) + sqr( spot.y - u.pos.y ) < sqr( 2.0f * u.d )
+						&& (u.cc.t > u.wallLeft - u.myHalfWid + u.w || u.cc.t < -(u.wallRight - u.myHalfWid) - u.w))
+					{
+						Int hint = u.ch.indexAt( u.ai->getChannelBypassS() ) - 6;      // the search covers one sample behind its hint and twelve ahead
+						if (hint < 0) hint = 0;
+						const ChannelCoord at = u.ch.project( u.pos, hint );
+						Real al, ar;
+						u.ch.widthAt( at.s, &al, &ar );
+						if (at.index > u.cc.index && at.t <= al - u.myHalfWid + u.w && at.t >= -(ar - u.myHalfWid) - u.w)
+						{
+							u.ai->setChannelIndex( at.index );
+							countedPast = true;
+#ifdef SAGE_TEST_HOOKS
+							// GENERALS42_CHANLOG: [BYPASSAT] a unit at the end of its way past an obstacle is counted further along the route
+							if (channelLogOn())
+								fprintf(stderr, "[BYPASSAT] f%d id=%d s=%.0f t=%.0f counted at s=%.0f t=%.0f\n", TheGameLogic->getFrame(), (Int)u.obj->getID(), u.cc.s, u.cc.t, at.s, at.t);
+#endif
+						}
+					}
 					u.ai->setChannelBypass( FALSE );
-					have = false;
+					have = countedPast;
 				}
-				const Bool outsideL = u.cc.t > u.left - u.myHalfWid + u.w, outsideR = u.cc.t < -(u.right - u.myHalfWid) - u.w;
+				// (outside the band the terrain leaves: beside another order's ground the unit is in the band and steers over)
+				const Bool outsideL = u.cc.t > u.wallLeft - u.myHalfWid + u.w, outsideR = u.cc.t < -(u.wallRight - u.myHalfWid) - u.w;
 				if (!have && !u.havePoint && !u.nearArrival && (outsideL || outsideR))
 				{
-					Real narrow = outsideL ? u.left : u.right;
+					Real narrow = outsideL ? u.wallLeft : u.wallRight;
 					for (Int k = 2; k <= s_bypass && !have; ++k)
 					{
 						const Real sj = u.cc.s + (Real)k * u.d;
@@ -2489,7 +2964,7 @@ void joinFromOutside( ChannelTick &u )
 						u.ch.pointAt( sj, tj, &cand, &cl );
 						if (cl != LAYER_GROUND || !wideLineClear( u.ch, u.pos, cand, cl, 0.5f * u.d )) continue;   // with half a length to spare: a line that only just passes is lost again a frame later
 						have = true; spot = cand;
-						u.ai->setChannelBypass( TRUE, cand.x, cand.y );
+						u.ai->setChannelBypass( TRUE, cand.x, cand.y, sj );
 #ifdef SAGE_TEST_HOOKS
 						// GENERALS42_CHANLOG: [BYPASS] a unit outside the band sets off past an obstacle on its own side
 						if (channelLogOn())
@@ -2548,7 +3023,7 @@ void joinFromOutside( ChannelTick &u )
 // slows the unit for the body in front of its own nose.
 void keepRoadClear( ChannelTick &u )
 {
-	// GENERALS42_NOPUSH=1 (opt-in): clear road ahead of the nose. Every rule above measures along
+	// GENERALS42_NOPUSH (default 1, 0 = off): clear road ahead of the nose. Every rule above measures along
 	// the ROUTE and asks about bodies in the unit's file; a unit steering across the route, or
 	// one whose way to its place runs past bodies that are in no file of its own, is commanded
 	// into them, and the separation pass moves the two apart again every frame for as long as
@@ -2652,6 +3127,283 @@ void keepRoadClear( ChannelTick &u )
 		}
 	}
 }
+// The ground of an order that has the way is a stopped body where this unit's own file runs into
+// it: the unit stops one standstill gap before it. Where the ground leaves room on the unit's
+// side, the band's limits steer the unit over while it drives up, its file comes clear and it
+// does not stop; where it cannot get beside the ground in the distance it has, it waits there
+// until the other order's last member has gone by.
+// A unit that stands on the ground drives off it to its side, and stops before a stretch where
+// that side has no room. One that stands where its side has no room already drives on: its only
+// way off the ground is forward.
+// The unit's file at stretch k of the route: its own offset, brought in by the walls where the
+// band is narrower there than at the unit.
+static Real fileAtStretch( const ChannelTick &u, Int k, Int k0 )
+{
+	Real tk = u.cc.t;
+	if (k != k0)
+	{
+		Real l, r;
+		u.ch.widthAt( ((Real)k + 0.5f) * (Real)AI::MoveChannel::CLAIM_STRETCH, &l, &r );
+		if (tk > l - u.myHalfWid) tk = l - u.myHalfWid;
+		if (tk < -(r - u.myHalfWid)) tk = -(r - u.myHalfWid);
+	}
+	return tk;
+}
+
+void holdBeforeGround( ChannelTick &u )
+{
+	const AI::MoveChannel *mc = u.mc;
+	if (u.groundSide == 0 || mc == nullptr || !u.groundAcross)
+	{
+		// (A new order knows the ground on its route only once its members have reported where
+		// they are. Until then a unit keeps what it decided under its last order: one that was
+		// stopped before the ground is still stopped before it when the ground is known again.
+		// GENERALS42_CHANOFF=keepheld: the decision is dropped with the old order.)
+		static const Bool s_drop = channelRuleOff( "keepheld" );
+		if (s_drop || mc == nullptr || mc->groundKnown)
+		{
+			u.ai->setChannelHeldBeforeGround( false );
+			u.ai->setChannelCrossingGround( false );
+		}
+		else if (u.ai->getChannelHeldBeforeGround())
+		{
+			// ... and stays where it stands meanwhile
+			if (u.vcmd > 0.0f) { u.vcmd = 0.0f; u.vsrc = 11; u.heldByOrder = true; u.heldByPassing = true; u.mc->heldFrame = TheGameLogic->getFrame(); }
+			return;
+		}
+	}
+	if (u.groundSide == 0 || mc == nullptr) return;
+	const Real stretch = (Real)AI::MoveChannel::CLAIM_STRETCH;
+	const Int n = (Int)mc->groundLo.size();
+	const Int k0 = (Int)((u.cc.s > 0.0f ? u.cc.s : 0.0f) / stretch);
+	const Real reach = u.cc.s + 3.0f * u.lookahead + u.d;
+	// Ground across the route. The unit stops before the first stretch where the ground is in its
+	// file, and stays stopped while it is, also when the ground's edge comes over it. Where its
+	// file is free all the way over, it starts to cross only if it is over before the ground
+	// reaches its file: the way to the far side, against the distance the owner's members have to
+	// its file, at the part of their travel that goes across this route. Once it has started it
+	// drives to the far side whatever closes ahead of it: forward is its way off.
+	if (u.groundAcross)
+	{
+		const Bool held = u.ai->getChannelHeldBeforeGround();
+		const Bool in0 = mc->groundWay[k0] != 0;   // on the owner's way
+		// (the decision to start is kept from the frame it is made, before the unit is on the first
+		// stretch of the ground, to the frame the ground is behind it)
+		Bool crossing = u.ai->getChannelCrossingGround() && in0 && !held;
+		// (a unit on the ground or in a free interval of it that was not stopped before it is crossing)
+		if (in0 && !held && mc->groundHi[k0] >= mc->groundLo[k0] && !(u.cc.t + u.myHalfWid < mc->groundLo[k0] || u.cc.t - u.myHalfWid > mc->groundHi[k0]))
+			crossing = true;
+		if (crossing)
+		{
+			u.ai->setChannelCrossingGround( true );
+			return;
+		}
+		// The way of the owner, stretch by stretch in the unit's file. The unit crosses it only if
+		// it is over before the owner's ground reaches any part of its path: for every stretch of
+		// the way in its file, the distance it drives until it has left that stretch, against the
+		// distance the owner's members drive until the front of their ground reaches it there, each
+		// at its top speed (GENERALS42_CHANOFF=wayspeed: both taken as equal). A piece of ground with lateral room g to the unit's file at stretch j has
+		// g times the across part of the owner's travel to go to that file there, and along the
+		// file the along part of its travel brings it nearer (it comes towards the unit) or takes
+		// it away. Otherwise the unit stops before the first stretch where the way is in its file,
+		// or where it stands if it is on the way already.
+		// GENERALS42_CHANOFF=waytest: the test at a right angle only, by stretches, not by files.
+		static const Bool s_oldTest = channelRuleOff( "waytest" );
+		if (!s_oldTest)
+		{
+			const Real margin = u.myHalfWid + 0.5f * u.w;
+			Int k1 = -1, k2 = -1;
+			Bool groundInFile = false;
+			for (Int k = k0; k < n && ((Real)k * stretch < reach || k1 >= 0); ++k)
+			{
+				const Real tk = fileAtStretch( u, k, k0 );
+				const Bool wayIn = mc->groundWay[k] && !(tk + margin < mc->wayLo[k] || tk - margin > mc->wayHi[k]);
+				if (!wayIn)
+				{
+					if (k1 >= 0) break;
+					continue;
+				}
+				if (k1 < 0) k1 = k;
+				k2 = k;
+				if (mc->groundHi[k] >= mc->groundLo[k] && !(tk + margin < mc->groundLo[k] || tk - margin > mc->groundHi[k]) && !inHoleOfGround( u, k, tk ))
+					groundInFile = true;
+			}
+			if (k1 < 0)
+			{
+				u.ai->setChannelHeldBeforeGround( false );
+				u.ai->setChannelCrossingGround( false );
+				return;
+			}
+			Bool go = !groundInFile;
+			if (go)
+			{
+				const Int span = (Int)((reach - u.cc.s) / stretch) + 1;
+				const Int j0 = k0 - span > 0 ? k0 - span : 0;
+				const Int j1 = k2 + span < n - 1 ? k2 + span : n - 1;
+				for (Int j = j0; j <= j1 && go; ++j)
+				{
+					if (mc->groundHi[j] < mc->groundLo[j]) continue;
+					const Real tj = fileAtStretch( u, j, k0 );
+					const Real flow = mc->groundFlow[j], along = mc->groundAlong[j];
+					const Bool beside = tj + margin < mc->groundLo[j] || tj - margin > mc->groundHi[j];
+					// (the ground on the side the owner's members come from; ground whose members have left the file's side does not come back)
+					Real g = -1.0f;
+					if (flow > 0.0f)
+					{
+						if (!beside) g = tj - u.myHalfWid - mc->holeLo[j];
+						else if (tj > mc->groundHi[j]) g = tj - u.myHalfWid - mc->groundHi[j];
+					}
+					else
+					{
+						if (!beside) g = mc->holeHi[j] - (tj + u.myHalfWid);
+						else if (tj < mc->groundLo[j]) g = mc->groundLo[j] - (tj + u.myHalfWid);
+					}
+					if (g < 0.0f) continue;
+					// (how far the owner drives while the unit drives one length)
+					static const Bool s_equalSpeed = channelRuleOff( "wayspeed" );
+					const Real pace = (!s_equalSpeed && mc->waySpeed[j] > 0.0f && u.vmax > 0.01f) ? mc->waySpeed[j] / u.vmax : 1.0f;
+					for (Int k = k1; k <= k2 && go; ++k)
+					{
+						// (the nearest pair of points of the two stretches, as the owner travels)
+						const Real ds = along < 0.0f ? (Real)(k + 1 - j) * stretch : (Real)(k - j - 1) * stretch;
+						const Real have = ds * along + g * (Real)fabs( flow );
+						if (have < -2.0f * stretch) continue;   // the front of this ground has passed that stretch of the file
+						const Real need = (Real)(k + 1) * stretch + u.myHalfLen - u.cc.s;
+						if (need * pace > have) go = false;
+					}
+				}
+			}
+			if (go)
+			{
+				u.ai->setChannelHeldBeforeGround( false );
+				u.ai->setChannelCrossingGround( true );
+				return;
+			}
+			const Real gap = (Real)k1 * stretch - u.cc.s - u.myHalfLen;
+			Real v = hardHeadway( 0.0f, gap, u.gapMin, u.braking );
+			if (v < 0.0f) v = 0.0f;
+			if (v < u.vcmd) { u.vcmd = v; u.vsrc = 11; u.heldByOrder = true; u.heldByPassing = true; u.mc->heldFrame = TheGameLogic->getFrame(); }
+			u.ai->setChannelHeldBeforeGround( true );
+			u.ai->setChannelCrossingGround( false );
+			return;
+		}
+		if (in0 || held)
+			u.ai->setChannelCrossingGround( false );
+		Int first = -1;      // the first stretch with ground ahead of the unit
+		Real room = 1.0e9f;  // how far the owner's members have to the unit's file, over the stretches up to the far side
+		Real across = 0.0f;  // the part of their travel that goes across this route
+		for (Int k = k0; k < n && ((Real)k * stretch < reach || first >= 0); ++k)
+		{
+			if (mc->groundHi[k] < mc->groundLo[k] && mc->groundWay[k])
+			{
+				// the owner's way with no ground on it now
+				if (first < 0) first = k;
+				continue;
+			}
+			if (mc->groundHi[k] < mc->groundLo[k])
+			{
+				if (first >= 0)
+				{
+					// the file is free to the far side at stretch k
+					const Real way = (Real)k * stretch - u.cc.s + u.myHalfLen;
+					// (a unit that stands on the first stretch of the way decides like one before
+					// it; GENERALS42_CHANOFF=onwaytest: it starts whenever its file is free)
+					static const Bool s_onWayGoes = channelRuleOff( "onwaytest" );
+					if ((s_onWayGoes && in0) || way * across <= room)
+					{
+						u.ai->setChannelHeldBeforeGround( false );
+						if (!in0 || !s_onWayGoes) u.ai->setChannelCrossingGround( true );
+						return;
+					}
+					u.ai->setChannelCrossingGround( false );
+					const Real gap = (Real)first * stretch - u.cc.s - u.myHalfLen;
+					Real v = hardHeadway( 0.0f, gap, u.gapMin, u.braking );
+					if (v < 0.0f) v = 0.0f;
+					if (v < u.vcmd) { u.vcmd = v; u.vsrc = 11; u.heldByOrder = true; u.heldByPassing = true; u.mc->heldFrame = TheGameLogic->getFrame(); }
+					u.ai->setChannelHeldBeforeGround( true );
+					return;
+				}
+				continue;
+			}
+			if (first < 0) first = k;
+			Real tk = u.cc.t;
+			if (k != k0)
+			{
+				Real l, r;
+				u.ch.widthAt( ((Real)k + 0.5f) * stretch, &l, &r );
+				if (tk > l - u.myHalfWid) tk = l - u.myHalfWid;
+				if (tk < -(r - u.myHalfWid)) tk = -(r - u.myHalfWid);
+			}
+			// (half a file to spare: a unit stopped beside the ground stands clear of the file of the owner's outermost member)
+			const Bool beside = tk + u.myHalfWid + 0.5f * u.w < mc->groundLo[k] || tk - u.myHalfWid - 0.5f * u.w > mc->groundHi[k];
+			if (!beside && !inHoleOfGround( u, k, tk ))
+			{
+				const Real gap = (Real)k * stretch - u.cc.s - u.myHalfLen;
+				Real v = hardHeadway( 0.0f, gap, u.gapMin, u.braking );
+				if (v < 0.0f) v = 0.0f;
+				if (v < u.vcmd) { u.vcmd = v; u.vsrc = 11; u.heldByOrder = true; u.heldByPassing = true; u.mc->heldFrame = TheGameLogic->getFrame(); }
+				u.ai->setChannelHeldBeforeGround( true );
+				u.ai->setChannelCrossingGround( false );
+				return;
+			}
+			// the ground on the side the owner's members come from
+			const Real flow = mc->groundFlow[k];
+			if ((Real)fabs( flow ) > across) across = (Real)fabs( flow );
+			Real g = 1.0e9f;
+			if (flow > 0.0f)
+			{
+				if (!beside) g = tk - u.myHalfWid - mc->holeLo[k];
+				else if (tk > mc->groundHi[k]) g = tk - u.myHalfWid - mc->groundHi[k];
+			}
+			else
+			{
+				if (!beside) g = mc->holeHi[k] - (tk + u.myHalfWid);
+				else if (tk < mc->groundLo[k]) g = mc->groundLo[k] - (tk + u.myHalfWid);
+			}
+			if (g < room) room = g;
+		}
+		u.ai->setChannelHeldBeforeGround( false );
+		u.ai->setChannelCrossingGround( false );
+		return;
+	}
+	Bool onGround = false;
+	Bool forward = u.groundForward;
+	for (Int k = k0; k < n && (Real)k * stretch < reach; ++k)
+	{
+		if (mc->groundHi[k] < mc->groundLo[k]) continue;
+		// (its file there: where the band is narrower than here, the walls bring the unit in)
+		Real tk = u.cc.t;
+		if (k != k0)
+		{
+			Real l, r;
+			u.ch.widthAt( ((Real)k + 0.5f) * stretch, &l, &r );
+			if (tk > l - u.myHalfWid) tk = l - u.myHalfWid;
+			if (tk < -(r - u.myHalfWid)) tk = -(r - u.myHalfWid);
+		}
+		const Bool inFile = !(tk + u.myHalfWid < mc->groundLo[k] || tk - u.myHalfWid > mc->groundHi[k]) && !inHoleOfGround( u, k, tk );
+		// (a unit whose way off the ground is forward drives on to where the ground ends in its
+		// file; ground further on is ground like any)
+		if (forward)
+		{
+			if (inFile) continue;
+			forward = false;
+			continue;
+		}
+		const Bool room = roomBesideGround( u, k, u.groundSide );
+		if (k == k0)
+		{
+			if (inFile && !room) return;
+			onGround = inFile;
+			continue;
+		}
+		if (onGround ? room : !inFile) continue;
+		const Real gap = (Real)k * stretch - u.cc.s - u.myHalfLen;
+		Real v = hardHeadway( 0.0f, gap, u.gapMin, u.braking );
+		if (v < 0.0f) v = 0.0f;
+		if (v < u.vcmd) { u.vcmd = v; u.vsrc = 11; u.heldByOrder = true; }
+		return;
+	}
+}
 
 // Decides whether a standing body that is not of the order is ahead, and caps the speed at the
 // speed of such a body that the unit has touched.
@@ -2664,7 +3416,7 @@ void answerContact( ChannelTick &u )
 	// the unit never reaches it.
 	static const Bool s_noPushOut = channelSwitch( "GENERALS42_NOPUSH", 1.0f ) != 0.0f;
 	u.outsiderAhead = u.ai->getChannelContactOutsider()
-		|| (s_noPushOut && u.vcmd < 0.05f && u.governing != nullptr && !u.governing->member && !u.governing->parkedMember && !u.governing->orderMate && u.governing->v < 0.01f);
+		|| (s_noPushOut && u.vcmd < 0.05f && u.governing != nullptr && !u.governing->member && !u.governing->passing && !u.governing->parkedMember && !u.governing->orderMate && u.governing->v < 0.01f);
 	if (u.ai->getChannelContact())
 	{
 #ifdef SAGE_TEST_HOOKS
@@ -2694,6 +3446,16 @@ void answerContact( ChannelTick &u )
 		u.ai->setChannelContactOutsider( FALSE );
 	}
 }
+// Is the unit's order waiting before ground that lies across its route? True for the unit that is
+// stopped there itself, and for every member while one of them was stopped there in the last
+// `frames` frames: the lines behind the stopped members wait with them. A standstill in that time
+// is a wait for the other order to pass, not a block: the rules that take a standing unit off its
+// route (round a body, out of the order, through a standstill) all ask here first.
+static Bool orderWaits( const ChannelTick &u, Real frames = 30.0f )
+{
+	if (u.heldByPassing) return true;
+	return u.mc != nullptr && u.mc->heldFrame != 0 && (Real)(TheGameLogic->getFrame() - u.mc->heldFrame) <= frames;
+}
 
 // A unit at rest behind a stopped body that is not of the order takes an ordinary path round it
 // to its own side of the column further on, which ends the update.
@@ -2706,7 +3468,8 @@ Bool goRoundOutsider( ChannelTick &u, StateReturnType &result )
 	// ordinary path to its own file two lookaheads ahead — the pathfinder routes it round the
 	// body — and resumes the channel move there. Counted as [CHANFALLBACK] reason=outsider.
 	static const Bool s_noOutsider = channelRuleOff( "outsider" );
-	if (u.outsiderAhead && u.enclosed && !u.ai->getChannelRejoin() && !s_noOutsider)
+	// (while the order waits, the bodies the unit sees ahead are the other order's members under way)
+	if (u.outsiderAhead && u.enclosed && !orderWaits( u ) && !u.ai->getChannelRejoin() && !s_noOutsider)
 	{
 		Coord3D join;
 		PathfindLayerEnum jl;
@@ -2720,15 +3483,29 @@ Bool goRoundOutsider( ChannelTick &u, StateReturnType &result )
 		if (ramp > 2.0f * u.lookahead) sJoin = u.cc.s + ramp;
 		u.ch.widthAt( sJoin, &jl2, &jr2 );
 		if (tJoin > jl2 - u.myHalfWid) tJoin = jl2 - u.myHalfWid;
+		// while another order comes against this one the unit joins on its order's side of the line
+		// between the two: joining where it stands on the other side, it would drive down the other
+		// order's file
+		static const Bool s_noJoinHalf = channelRuleOff( "joinhalf" );
+		if (u.against && !s_noJoinHalf)
+		{
+			if (u.mc->passLeft) { if (tJoin < u.mc->passLine + u.myHalfWid) tJoin = u.mc->passLine + u.myHalfWid; }
+			else                { if (tJoin > u.mc->passLine - u.myHalfWid) tJoin = u.mc->passLine - u.myHalfWid; }
+		}
 		if (tJoin < -(jr2 - u.myHalfWid)) tJoin = -(jr2 - u.myHalfWid);
 		u.ch.pointAt( sJoin, tJoin, &join, &jl );
 		join.z = TheTerrainLogic->getLayerHeight( join.x, join.y, jl );
 #ifdef SAGE_TEST_HOOKS
 		if (channelLogOn())
-			fprintf(stderr, "[CHANFALLBACK] f%d id=%d s=%.0f t=%.0f reason=outsider join=(%.0f,%.0f)\n", TheGameLogic->getFrame(), (Int)u.obj->getID(), u.cc.s, u.cc.t, join.x, join.y);
+		{
+			// (the body: the one that governs the speed, or none when the stop came from a touch)
+			const Object *b = u.governing != nullptr ? TheGameLogic->findObjectByID( u.governing->id ) : nullptr;
+			const AIUpdateInterface *bai = b != nullptr ? b->getAI() : nullptr;
+			fprintf(stderr, "[CHANFALLBACK] f%d id=%d s=%.0f t=%.0f reason=outsider join=(%.0f,%.0f) body=%d bodyorder=%d bodystate=%d bodyidle=%d touched=%d\n", TheGameLogic->getFrame(), (Int)u.obj->getID(), u.cc.s, u.cc.t, join.x, join.y,
+				b ? (Int)b->getID() : 0, bai ? (Int)bai->getChannelID() : -1, bai ? (Int)bai->getAIStateType() : -1, bai ? (Int)bai->isIdle() : -1, (Int)u.ai->getChannelContactOutsider());
+		}
 #endif
-		u.ai->setChannelRejoin( TRUE );
-		u.ai->aiMoveToPosition( &join, CMD_FROM_AI );
+		u.ai->friend_channelOwnMove( &join, CMD_FROM_AI, TRUE );
 		result = STATE_CONTINUE;
 		return true;
 	}
@@ -2788,7 +3565,7 @@ Bool parkOrLeave( ChannelTick &u, StateReturnType &result )
 		// own queue on a path crosses the column. (GENERALS42_CHANOFF=outsiderbody: any standstill
 		// with nothing governing counts.)
 		static const Bool s_noOutsiderBody = channelRuleOff( "outsiderbody" );
-		const Bool stoppedByOutsider = standing && ((u.governing == nullptr && (s_noOutsiderBody || u.outsiderAhead)) || (u.governing != nullptr && !u.governing->member && u.governing->v < 0.01f && !u.governing->parkedMember));
+		const Bool stoppedByOutsider = standing && ((u.governing == nullptr && (s_noOutsiderBody || u.outsiderAhead)) || (u.governing != nullptr && !u.governing->member && !u.governing->passing && u.governing->v < 0.01f && !u.governing->parkedMember));
 #ifdef SAGE_TEST_HOOKS
 		// GENERALS42_CHANLOG: [OUTSIDER] the standing body, no member of the order, this unit is stopped behind
 		if (stoppedByOutsider && u.governing != nullptr && channelLogOn() && (TheGameLogic->getFrame() % 30) == 0)
@@ -2843,12 +3620,20 @@ Bool parkOrLeave( ChannelTick &u, StateReturnType &result )
 			if (govDriven) heldDepth = 2;
 			else if (u.governing->heldDepth > 0 && u.governing->heldDepth < (Int)u.mc->members) heldDepth = u.governing->heldDepth + 1;
 		}
+		// A unit stopped in its file before ground across its route is the head of such a line.
+		if (u.heldByPassing && heldDepth == 0)
+			heldDepth = 1;
 		static const Bool s_noHeldLine = channelRuleOff( "heldline" );
 		if (s_noHeldLine) heldDepth = 0;
 		u.ai->setChannelHeldDepth( heldDepth );
 		const Bool behindDriven = !stoppedByOutsider && u.governing != nullptr && u.governing->member
 			&& (s_noHeldLine ? u.governing->v >= 0.05f : (govDriven || heldDepth > 0));
-		if ((stoppedByOutsider || (standing && onApproach && !behindDriven)) && (Real)u.restFrames > tPass)
+		// While members of the order stand before ground across its route, the members standing in
+		// line behind members are waiting with them, whatever the line between them looks like.
+		// (the time a unit stood while the order waited does not count: it has the pass time again
+		// from the frame the order's last member was let go)
+		const Bool orderHeld = orderWaits( u, tPass > 30.0f ? tPass : 30.0f );
+		if (((stoppedByOutsider && !orderHeld) || (standing && onApproach && !behindDriven && !orderHeld)) && (Real)u.restFrames > tPass)
 		{
 			// Inside the accepted area (the disc plus the bounded tail) a unit blocked for the pass
 			// time is the army's tail, not a queue: it parks where it stands. Leaving the channel
@@ -2899,7 +3684,7 @@ Bool parkOrLeave( ChannelTick &u, StateReturnType &result )
 				goalP.z = TheTerrainLogic->getLayerHeight( goalP.x, goalP.y, gl );
 			}
 			u.ai->setChannelStopped( 0 );   // the give-up clock for the ordinary move starts now
-			u.ai->aiMoveToPosition( &goalP, u.ai->getLastCommandSource() );
+			u.ai->friend_channelOwnMove( &goalP, u.ai->getLastCommandSource(), FALSE );
 			result = STATE_CONTINUE;   // the state machine has already been switched by the command
 			return true;
 			}
@@ -3077,7 +3862,7 @@ Bool aimGoalPoint( ChannelTick &u, StateReturnType &result )
 					fprintf(stderr, "[CHANFALLBACK] f%d id=%d s=%.0f t=%.0f reason=ownpath join=(%.0f,%.0f)\n", TheGameLogic->getFrame(), (Int)u.obj->getID(), u.cc.s, u.cc.t, own.x, own.y);
 #endif
 				u.ai->setChannelStopped( 0 );
-				u.ai->aiMoveToPosition( &own, u.ai->getLastCommandSource() );
+				u.ai->friend_channelOwnMove( &own, u.ai->getLastCommandSource(), FALSE );
 				result = STATE_CONTINUE;
 				return true;
 			}
@@ -3109,8 +3894,7 @@ Bool aimGoalPoint( ChannelTick &u, StateReturnType &result )
 			if (channelLogOn())
 				fprintf(stderr, "[CHANFALLBACK] f%d id=%d s=%.0f t=%.0f reason=cutoff join=(%.0f,%.0f)\n", TheGameLogic->getFrame(), (Int)u.obj->getID(), u.cc.s, u.cc.t, join.x, join.y);
 #endif
-			u.ai->setChannelRejoin( TRUE );
-			u.ai->aiMoveToPosition( &join, CMD_FROM_AI );
+			u.ai->friend_channelOwnMove( &join, CMD_FROM_AI, TRUE );
 			result = STATE_CONTINUE;
 			return true;
 		}
@@ -3165,6 +3949,12 @@ void commandSpeed( ChannelTick &u )
 				}
 				// (a unit driving sideways to its place in a waiting row is moving, though not along the route)
 				if (u.ai->getChannelSideMove() && !u.atRest)
+				{
+					us.sRef = u.cc.s;
+					us.frameRef = nowU;
+				}
+				// (a wait for the other order to pass is not a standstill: the last way out is not for it)
+				if (orderWaits( u ))
 				{
 					us.sRef = u.cc.s;
 					us.frameRef = nowU;
@@ -3253,7 +4043,7 @@ void driveLocomotor( ChannelTick &u )
 			}
 		}
 	}
-	// GENERALS42_CALM=1 (opt-in): a standing unit does not turn. The goal point moves sideways with
+	// GENERALS42_CALM (default 1, 0 = off): a standing unit does not turn. The goal point moves sideways with
 	// every change of the lateral target, and a unit that is not advancing answers by pivoting toward
 	// it: a queue of hulls swinging on the spot. While the command is zero and the unit is at rest
 	// the goal is placed straight ahead of its present facing; it turns again as it starts to move.
@@ -3442,6 +4232,7 @@ StateReturnType AIChannelMoveState::update()
 	followAhead( u );
 	joinFromOutside( u );
 	keepRoadClear( u );
+	holdBeforeGround( u );
 	answerContact( u );
 
 	// the ends of the channel move

@@ -237,6 +237,7 @@ AIUpdateInterface::AIUpdateInterface( Thing *thing, const ModuleData* moduleData
 	m_pathfindGoalCell.x = m_pathfindGoalCell.y = -1;
 	m_pathfindCurCell.x = m_pathfindCurCell.y = -1;
 	m_blockedFrames = 0;
+	m_blockedBy = INVALID_ID;
 	m_curMaxBlockedSpeed = 0;
 	m_locomotorGoalDist = 0.0f;
 	m_locomotorGoalLayer = LAYER_GROUND;
@@ -245,9 +246,14 @@ AIUpdateInterface::AIUpdateInterface( Thing *thing, const ModuleData* moduleData
 	m_channelTarget = 0.0f;
 	m_channelStopped = 0;
 	m_channelRejoin = FALSE;
+	m_channelOwnPath = FALSE;
+	m_channelOwnCommand = FALSE;
+	m_channelAsideFor = 0;
 	m_channelPoint = -1;
 	m_channelContact = FALSE;
 	m_channelContactOutsider = FALSE;
+	m_channelHeldBeforeGround = FALSE;
+	m_channelCrossingGround = FALSE;
 	m_channelVcmd = 0.0f;
 	m_channelAim = 0.0f;
 	m_channelVcmdDir = 0;
@@ -259,6 +265,7 @@ AIUpdateInterface::AIUpdateInterface( Thing *thing, const ModuleData* moduleData
 	m_channelPreset = FALSE;
 	m_channelBypass = FALSE;
 	m_channelBypassX = m_channelBypassY = 0.0f;
+	m_channelBypassS = 0.0f;
 	m_channelSideMove = FALSE;
 	m_channelHeldDepth = 0;
 	m_channelSteerT = CHANNEL_NO_STEER;
@@ -1042,6 +1049,39 @@ void AIUpdateInterface::friend_notifyStateMachineChanged()
 }
 
 //-------------------------------------------------------------------------------------------------
+// Retro42 channel move: a move the unit's order gives it, as an ordinary move command: back to
+// its route (it then keeps its hold on the order and resumes the channel move when the path
+// ends), or on its own path to its place (the give-up clock then runs).
+void AIUpdateInterface::friend_channelOwnMove( const Coord3D *pos, CommandSourceType cmdSource, Bool rejoin )
+{
+	m_channelOwnCommand = TRUE;
+	if (rejoin)
+		m_channelRejoin = TRUE;
+	aiMoveToPosition( pos, cmdSource );
+	m_channelOwnCommand = FALSE;
+	m_channelOwnPath = !m_channelRejoin;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Retro42 channel move: a command from outside the unit's order ends what the unit was doing for
+// the order. One on its way back to its route gives up its hold on the order and does not resume
+// it when the new move ends; one on its own path to its place is no longer timed for giving up.
+// (It still carries the order's id, as a parked member does.) A unit that was leaving another
+// order's way is no longer doing that.
+void AIUpdateInterface::friend_channelActivityDropped()
+{
+	if (m_channelOwnCommand)
+		return;
+	m_channelOwnPath = FALSE;
+	m_channelAsideFor = 0;
+	if (m_channelRejoin)
+	{
+		m_channelRejoin = FALSE;
+		TheAI->releaseMoveChannel( m_channelID );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 /**
  * The "main loop" of the AI subsystem
  */
@@ -1163,7 +1203,7 @@ UpdateSleepTime AIUpdateInterface::update()
 	// outcome; parked, it is the army's tail and the chain behind it can park too. The clock
 	// starts at the escalation (reset there) and the threshold is the time the members still
 	// moving would need to pass in SINGLE file — conservative, from bodies and braking alone.
-	if (m_channelID != 0 && !m_channelRejoin
+	if (m_channelID != 0 && m_channelOwnPath && !m_channelRejoin
 		&& getStateMachine()->getCurrentStateID() == AI_MOVE_TO
 		&& getStateMachine()->getTemporaryState() == INVALID_STATE_ID)
 	{
@@ -1730,9 +1770,10 @@ Bool AIUpdateInterface::processCollision(PhysicsBehavior *physics, Object *other
 			m_channelContact = TRUE;
 			// a STOPPED body that is no member of my order at all (another order's unit, a
 			// civilian vehicle) will not move for my queue: it is an obstacle. A parked member
-			// is the end of the queue, not an obstacle.
+			// is the end of the queue, not an obstacle. Nor is a unit of an allied order that stands
+			// in a live line on its own route: it moves on when its line does.
 			const PhysicsBehavior *otherPhys = other->getPhysics();
-			if (!TheAI->sameMoveOrder( aiOther->getChannelID(), m_channelID ) && (otherPhys == nullptr || otherPhys->getVelocityMagnitude() < 0.05f))
+			if (!TheAI->sameMoveOrder( aiOther->getChannelID(), m_channelID ) && !aiOther->isPassingOrderUnit( getObject() ) && (otherPhys == nullptr || otherPhys->getVelocityMagnitude() < 0.05f))
 				m_channelContactOutsider = TRUE;
 		}
 #ifdef SAGE_TEST_HOOKS
@@ -1789,6 +1830,7 @@ Bool AIUpdateInterface::processCollision(PhysicsBehavior *physics, Object *other
 				}
 			}
 			m_isBlocked = TRUE; // we are blocked.
+			m_blockedBy = other->getID();
  			if (otherMoving && aiOther->isWaitingForPath())
 			{
 				return FALSE; // let them get their path;
@@ -2495,6 +2537,35 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 
 	chooseGoodLocomotorFromCurrentSet();
 
+	// Retro42: a body this unit was blocked by, and that is still within one frame's travel
+	// straight ahead of it, is still in its way. A block is reported by a contact, and the contact
+	// ends when the two bodies are moved apart (layer 0): judged by the contact alone the unit set
+	// off again on the next frame, was moved back and stopped, several times a second. So the
+	// body is answered as touched for as long as the unit would reach it within the frame.
+	// Group movement only (GENERALS42_CHANNEL=1); GENERALS42_CHANOFF=nearblock: by the contact alone.
+	if (!m_isBlocked && m_blockedFrames > 0 && m_blockedBy != INVALID_ID)
+	{
+		static const Bool s_on = getenv("GENERALS42_CHANNEL") != nullptr && atoi(getenv("GENERALS42_CHANNEL")) != 0 && !channelRuleOff( "nearblock" );
+		Object *other = s_on ? TheGameLogic->findObjectByID( m_blockedBy ) : nullptr;
+		if (other != nullptr && m_curLocomotor != nullptr && !other->isEffectivelyDead())
+		{
+			Object *me = getObject();
+			const Coord3D *dir = me->getUnitDirectionVector2D();
+			const Coord3D *od = other->getUnitDirectionVector2D();
+			const Real dx = other->getPosition()->x - me->getPosition()->x;
+			const Real dy = other->getPosition()->y - me->getPosition()->y;
+			const Real along = dir->x * dx + dir->y * dy;
+			const Real across = (Real)fabs( -dir->y * dx + dir->x * dy );
+			const Real c = (Real)fabs( dir->x * od->x + dir->y * od->y ), s = (Real)fabs( -dir->y * od->x + dir->x * od->y );
+			const GeometryInfo &g = me->getGeometryInfo(), &og = other->getGeometryInfo();
+			const Real gap = along - g.getMajorRadius() - (og.getMajorRadius() * c + og.getMinorRadius() * s);
+			const Real widths = g.getMinorRadius() + og.getMajorRadius() * s + og.getMinorRadius() * c;
+			const Real step = m_curLocomotor->getMaxSpeedForCondition( me->getBodyModule()->getDamageState() );
+			if (along > 0.0f && across < widths && gap < step)
+				processCollision( me->getPhysics(), other );
+		}
+		if (!m_isBlocked) m_blockedBy = INVALID_ID;
+	}
 	pathLog(getObject(), m_isBlocked ? "doLocomotor(blockedIn)" : "doLocomotor(clearIn)", m_blockedFrames, m_isBlockedAndStuck);
 	if (m_isBlocked)
 	{
@@ -2628,6 +2699,10 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 							}
 						}
 #endif
+						// Retro42 group movement: a vehicle on an ordinary path stops before the way
+						// of a group order while that order's members are passing (AI::freeMoverWaits)
+						if (isDoingGroundMovement() && TheAI->freeMoverWaits( getObject(), goalPos ))
+							speed = 0.0f;
 						m_curLocomotor->locoUpdate_moveTowardsPosition(getObject(), goalPos,
 							onPathDistToGoal+getPathExtraDistance(), speed, &blocked);
 
@@ -3335,10 +3410,19 @@ void AIUpdateInterface::aiMoveAlongChannel( UnsignedInt channelID, const Coord3D
 }
 
 //-------------------------------------------------------------------------------------------------
+/// Does the unit still carry out the group order whose id it has? (A parked member keeps the id.)
+Bool AIUpdateInterface::friend_carriesOutChannelOrder() const
+{
+	return getStateMachine()->getCurrentStateID() == AI_CHANNEL_MOVE || m_channelRejoin || (m_channelOwnPath && !isIdle());
+}
+
+//-------------------------------------------------------------------------------------------------
 void AIUpdateInterface::privateMoveAlongChannel( UnsignedInt channelID, const Coord3D *goal, CommandSourceType cmdSource )
 {
 	if (getObject()->isMobile() == FALSE)
 		return;
+	if (getStateMachine()->isLocked())
+		return;   // it finishes what it is doing (a transport on its way to unload)
 	getStateMachine()->clear();
 	setGoalPositionClipped( goal, cmdSource );
 	m_blockedFrames = 0;
@@ -5803,7 +5887,7 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 	// Interoperability with retail was already gone: our default-ON behaviour changes (harvester and
 	// dozer flee, auto-crush, crush-dodge, arrival, guard settle-facing, idle-scan backoff) desync a
 	// retail client within seconds regardless. See the retail-compatible-macros review note.
-	const XferVersion currentVersion = 11;
+	const XferVersion currentVersion = 13;
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
 
@@ -6087,6 +6171,18 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 		xfer->xferReal(&m_channelAim);
 	else if (xfer->getXferMode() == XFER_LOAD)
 		m_channelAim = 0.0f;
+	// v12: on an ordinary path the unit's order gave it. (A game saved before: a unit that is a
+	// member of an order, not on its way back to the route and moving on an ordinary path was
+	// on such a path, or had a command from outside the order; it is taken as the first.)
+	if (version >= 12)
+		xfer->xferBool(&m_channelOwnPath);
+	else if (xfer->getXferMode() == XFER_LOAD)
+		m_channelOwnPath = m_channelID != 0 && !m_channelRejoin;
+	// v13: the group order whose way the unit is leaving
+	if (version >= 13)
+		xfer->xferUnsignedInt(&m_channelAsideFor);
+	else if (xfer->getXferMode() == XFER_LOAD)
+		m_channelAsideFor = 0;
 	if (version < 8 && xfer->getXferMode() == XFER_LOAD)
 	{
 		m_channelID = 0;

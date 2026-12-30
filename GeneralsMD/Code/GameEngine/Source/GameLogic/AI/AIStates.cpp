@@ -1031,7 +1031,10 @@ void AIStateMachine::clear()
 
 	AIUpdateInterface* ai = getOwner()->getAI();
 	if (ai)
+	{
+		ai->friend_channelActivityDropped();
 		ai->friend_notifyStateMachineChanged();
+	}
 }
 
 //----------------------------------------------------------------------------------------------------------
@@ -2338,6 +2341,11 @@ Bool AIMoveAndTightenState::computePath()
 		//DEBUG_LOG(("AIMoveAndTightenState::computePath - stuck, failing."));
 		return false;		 // don't repath for now.  jba.
 	}
+	// Retro42 @bugfix 10/12/2026 The blocked handling of the locomotor discards the path. With no
+	// path and none requested this state had nothing to use and nothing to wait for, and the
+	// unit stood in it for good: it ends instead, and the unit is idle where it stands.
+	if (ai->getPath() == nullptr && !ai->isWaitingForPath() && !m_waitingForPath)
+		return false;
 	return true; // just use the existing path.  See above.
 }
 

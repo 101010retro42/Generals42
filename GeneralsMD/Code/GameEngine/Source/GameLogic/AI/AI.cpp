@@ -28,6 +28,8 @@
 #include "PreRTS.h"
 #include <algorithm>	// This must go first in EVERY cpp file in the GameEngine
 
+#include <set>
+
 #include "Common/CRCDebug.h"
 #include "Common/GameState.h"
 #include "Common/PerfTimer.h"
@@ -37,13 +39,19 @@
 #include "Common/Xfer.h"
 #include "Common/XferCRC.h"
 
+#include "GameLogic/UnitStance.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/DozerAIUpdate.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/SidesList.h"
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/Locomotor.h"
+#include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/AITargetScoring.h"
 #include "GameLogic/Armor.h"
@@ -368,6 +376,7 @@ void AI::reset()
  */
 void AI::update()
 {
+	freeFinishedMoveChannels();
 	issueDueMoveWaves();
 
 	// Do pathfinding.
@@ -1251,7 +1260,7 @@ void AI::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 4;
+	XferVersion currentVersion = 8;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1289,7 +1298,20 @@ void AI::xfer( Xfer *xfer )
 				delete m_moveChannels[c];
 			m_moveChannels.clear();
 			for (UnsignedShort c = 0; c < count; ++c)
-				m_moveChannels.push_back( new MoveChannel() );
+			{
+				MoveChannel *lc = new MoveChannel();
+				// not saved: collected again by the members on their next update
+				lc->frontS = lc->frontNext = -1.0e9f;
+				lc->tailS = lc->tailNext = 1.0e9f;
+				lc->leftEdge = lc->leftNext = -1.0e9f;
+				lc->rightEdge = lc->rightNext = 1.0e9f;
+				lc->spanFrame = 0;
+				lc->spanMember = INVALID_ID;
+				lc->meetCheckFrame = 0;
+				lc->oncoming = FALSE;
+				lc->oncomingToS = -1.0e9f;
+				m_moveChannels.push_back( lc );
+			}
 		}
 		for (UnsignedShort c = 0; c < count; ++c)
 		{
@@ -1316,6 +1338,47 @@ void AI::xfer( Xfer *xfer )
 				xfer->xferReal( &mc->points[k].t );
 				xfer->xferObjectID( &mc->points[k].owner );
 			}
+			// v5: which of two orders has the way, as decided when the younger one started
+			if (version >= 5)
+			{
+				UnsignedShort nw = (UnsignedShort)mc->wayOver.size();
+				xfer->xferUnsignedShort( &nw );
+				if (xfer->getXferMode() == XFER_LOAD)
+					mc->wayOver.resize( nw );
+				for (UnsignedShort k = 0; k < nw; ++k)
+				{
+					xfer->xferUnsignedInt( &mc->wayOver[k].other );
+					xfer->xferBool( &mc->wayOver[k].mine );
+				}
+			}
+			// v6: when the order was last given, and whether it is urgent
+			if (version >= 6)
+			{
+				xfer->xferUnsignedInt( &mc->orderFrame );
+				xfer->xferBool( &mc->urgent );
+				for (size_t k = 0; k < mc->wayOver.size(); ++k)
+					xfer->xferBool( &mc->wayOver[k].clearing );
+			}
+			// v7: which orders this one passes side by side, as decided when one first came against the other
+			if (version >= 7)
+			{
+				UnsignedShort nb = (UnsignedShort)mc->beside.size();
+				xfer->xferUnsignedShort( &nb );
+				if (xfer->getXferMode() == XFER_LOAD)
+					mc->beside.resize( nb );
+				for (UnsignedShort k = 0; k < nb; ++k)
+				{
+					xfer->xferUnsignedInt( &mc->beside[k].other );
+					xfer->xferBool( &mc->beside[k].yes );
+					// v8: the side the two pass on and the line between them
+					if (version >= 8)
+					{
+						xfer->xferBool( &mc->beside[k].left );
+						xfer->xferReal( &mc->beside[k].lineYoung );
+						xfer->xferReal( &mc->beside[k].lineOld );
+					}
+				}
+			}
 		}
 	}
 }
@@ -1330,14 +1393,781 @@ UnsignedInt AI::registerMoveChannel( const GroupChannel& channel, const Coord3D&
 	mc->goal = goal;
 	mc->members = members;
 	mc->refs = members;
+	mc->orderFrame = TheGameLogic->getFrame();
 	mc->parkedEdge = 0.0f;
 	mc->shift = false;
 	mc->paceVmax = 0.0f;
+	mc->frontS = mc->frontNext = -1.0e9f;
+	mc->tailS = mc->tailNext = 1.0e9f;
+	mc->leftEdge = mc->leftNext = -1.0e9f;
+	mc->rightEdge = mc->rightNext = 1.0e9f;
+	mc->spanFrame = 0;
+	mc->spanMember = INVALID_ID;
+	mc->meetCheckFrame = 0;
+	mc->oncoming = FALSE;
+	mc->oncomingToS = -1.0e9f;
 	m_moveChannels.push_back( mc );
 	return mc->id;
 }
 
 //-----------------------------------------------------------------------------
+// Where another order that comes against this one passes it, seen across this order's route:
+// the offset of the other's route at the place where the first members of the two meet (the
+// first place on the other's route ahead of its first member that lies in this order's band
+// and that its first member does not reach sooner than this order's, both taken at one speed:
+// halfway for two orders on one line, where the routes cross for two at an angle), and with it
+// the stretch across this route that the other's members stand on (its own left is this
+// order's right).
+static void otherAcrossRoute( const AI::MoveChannel *me, const AI::MoveChannel *other, Real *lo, Real *hi )
+{
+	Coord3D p;
+	other->channel.pointAt( other->frontS, 0.0f, &p );
+	Real at = me->channel.project( p, -1 ).t;
+	for (Real s = other->frontS; s <= other->channel.length(); s += 40.0f)
+	{
+		other->channel.pointAt( s, 0.0f, &p );
+		const ChannelCoord c = me->channel.project( p, -1 );
+		Real l, r;
+		me->channel.widthAt( c.s, &l, &r );
+		if (c.t > l || c.t < -r) continue;
+		const Real mine = c.s - me->frontS;
+		if (mine > 0.0f && s - other->frontS < mine) continue;
+		at = c.t;
+		break;
+	}
+	*lo = at - other->extHi;
+	*hi = at - other->extLo;
+}
+
+//-----------------------------------------------------------------------------
+// Another order comes against this one when the stretch of its route that its members occupy,
+// extended forward by the lead, lies inside this order's band between this order's rear and its
+// front extended by the lead, with the two routes pointing against each other there. Compared
+// every half second. While one does, and the two are a pair that passes side by side (below),
+// each keeps to one side of a line between them (AIChannelMove.cpp, chooseLane and lineAt) and
+// the two have no ground for each other (groundOfOrders).
+// The side and the line are decided once for the pair, when one first comes against the other,
+// and kept in the younger order's record. Each passes on the side it is on already: where this
+// order's members stand to the left of the other's by more than a quarter of the narrower
+// order's width, both pass on their left, otherwise on their right. The line lies midway between
+// the two edges that face each other, so each order moves over by half of what the two overlap,
+// and not at all where they do not.
+void AI::noteOncomingOrders( MoveChannel *mc, Real lead, Real file )
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (mc->meetCheckFrame != 0 && now - mc->meetCheckFrame < 15) return;
+	mc->meetCheckFrame = now;
+	Bool found = FALSE;
+	Real toS = -1.0e9f;
+	Real aheadMin = 1.0e9f;
+	mc->oncomingWith.clear();
+	for (size_t k = 0; k < m_moveChannels.size() && mc->frontS >= mc->tailS; ++k)
+	{
+		const MoveChannel *o = m_moveChannels[k];
+		if (o == mc || o->frontS < o->tailS) continue;
+		if (now - o->spanFrame > 1) continue;   // no member of it has moved on its route since: its stretch is out of date
+		// way is made for an order of the same player or of an ally, never for an enemy's
+		const Object *mine = TheGameLogic->findObjectByID( mc->spanMember );
+		const Object *theirs = TheGameLogic->findObjectByID( o->spanMember );
+		if (mine == nullptr || theirs == nullptr || mine->getRelationship( theirs ) != ALLIES) continue;
+		Real s1 = o->frontS + lead;
+		if (s1 > o->channel.length()) s1 = o->channel.length();
+		Bool foundO = FALSE;
+		// (Keeping right parts two routes that run along one line. The further the two are from
+		// that, the more of each order's way still crosses the other's after both have moved over,
+		// and one order going first parts them better. With the rule of the ground between
+		// orders the two count as coming against each other from 127 degrees between the routes
+		// on; without that rule, which has no order going first, from 120 degrees on.)
+		static const Bool s_claimOn = getenv("GENERALS42_CLAIM") != nullptr && atoi( getenv("GENERALS42_CLAIM") ) != 0;
+		const Real against = s_claimOn ? -0.61f : -0.5f;
+		Real toSO = -1.0e9f;
+		for (Real s = o->tailS; s <= s1; s += 40.0f)
+		{
+			Coord3D p;
+			o->channel.pointAt( s, 0.0f, &p );
+			const ChannelCoord c = mc->channel.project( p, -1 );
+			if (c.s < mc->tailS || c.s > mc->frontS + lead) continue;
+			Real l, r;
+			mc->channel.widthAt( c.s, &l, &r );
+			if (c.t > l || c.t < -r) continue;
+			const Coord2D &da = mc->channel.sample( c.index ).dir;
+			const Coord2D &db = o->channel.sample( o->channel.indexAt( s ) ).dir;
+			if (da.x * db.x + da.y * db.y >= against) continue;
+			foundO = TRUE;
+			if (c.s > toSO) toSO = c.s;
+		}
+		if (!foundO) continue;
+		// With the rule of the ground between orders (groundOfOrders) one of two orders has the way and
+		// the other keeps off its ground. That needs ground for the other to wait on or part to.
+		// Two orders against each other that stand about as wide have none: each is headed for
+		// where the other comes from, and the one that waits stands on the other's way to its end.
+		// Those two pass side by side, each on its part of the ground (lineAt in AIChannelMove.cpp),
+		// wherever the narrowest place between their first members holds a file of each. An order
+		// that stands less than half as wide as the other takes little ground: there one of them
+		// has the way, as between any two orders, and so do two at a place too narrow for two files.
+		// Decided once for the pair, when one first comes against the other, and kept in the
+		// younger order's record.
+		// (GENERALS42_CLAIM_BESIDE=0: one of two orders always has the way.
+		//  GENERALS42_CLAIM_BESIDE=2: side by side only where the ground holds both with less than a
+		//  fifth to spare and without closing up by more than a quarter, whatever their widths.)
+		static const Bool s_claim = getenv("GENERALS42_CLAIM") != nullptr && atoi( getenv("GENERALS42_CLAIM") ) != 0;
+		static const Int s_besideMode = getenv("GENERALS42_CLAIM_BESIDE") == nullptr ? 1 : atoi( getenv("GENERALS42_CLAIM_BESIDE") );
+		static const Bool s_beside = s_besideMode != 0;
+		if (s_claim && !s_beside) continue;
+		MoveChannel *young = o->id > mc->id ? const_cast<MoveChannel *>( o ) : mc;
+		const UnsignedInt oldId = young == mc ? o->id : mc->id;
+		Int rec = -1;
+		for (size_t i = 0; i < young->beside.size(); ++i)
+			if (young->beside[i].other == oldId) rec = (Int)i;
+		if (rec < 0)
+		{
+			if (mc->extHi < mc->extLo || o->extHi < o->extLo) continue;   // not known yet how wide both stand
+			Coord3D fp;
+			o->channel.pointAt( o->frontS, 0.0f, &fp );
+			const Real toFront = mc->channel.project( fp, -1 ).s;
+			Real room = 1.0e9f;
+			for (Real s = mc->frontS; ; s += 40.0f)
+			{
+				Real l, r;
+				mc->channel.widthAt( s < toFront ? s : (toFront > mc->frontS ? toFront : mc->frontS), &l, &r );
+				if (l + r < room) room = l + r;
+				if (s >= toFront) break;
+			}
+			const Real wide = (mc->extHi - mc->extLo) + (o->extHi - o->extLo);
+			MoveChannel::Beside b;
+			b.other = oldId;
+			const Real wMine = mc->extHi - mc->extLo, wTheirs = o->extHi - o->extLo;
+			const Bool alike = wMine < wTheirs ? wMine >= 0.5f * wTheirs : wTheirs >= 0.5f * wMine;
+			b.yes = !s_claim || (s_besideMode == 2 ? room >= 0.75f * wide && room < 1.2f * wide : room >= 2.0f * file && alike);
+			// (GENERALS42_PASSSIDE=0: always on the right of the own route's centre line)
+			static const Bool s_side = getenv("GENERALS42_PASSSIDE") == nullptr || atoi( getenv("GENERALS42_PASSSIDE") ) != 0;
+			Real mineLine = 0.0f, theirLine = 0.0f;
+			if (s_side)
+			{
+				Real oLo, oHi, mLo, mHi;
+				otherAcrossRoute( mc, o, &oLo, &oHi );
+				otherAcrossRoute( o, mc, &mLo, &mHi );
+				const Real narrow = (mc->extHi - mc->extLo) < (o->extHi - o->extLo) ? (mc->extHi - mc->extLo) : (o->extHi - o->extLo);
+				b.left = 0.5f * (mc->extLo + mc->extHi) - 0.5f * (oLo + oHi) > 0.25f * narrow;
+				mineLine = b.left ? 0.5f * (mc->extLo + oHi) : 0.5f * (mc->extHi + oLo);
+				theirLine = b.left ? 0.5f * (o->extLo + mHi) : 0.5f * (o->extHi + mLo);
+			}
+			b.lineYoung = young == mc ? mineLine : theirLine;
+			b.lineOld = young == mc ? theirLine : mineLine;
+			young->beside.push_back( b );
+			rec = (Int)young->beside.size() - 1;
+#ifdef SAGE_TEST_HOOKS
+			if (getenv("GENERALS42_CHANLOG") != nullptr)
+				fprintf(stderr, "[BESIDE] f%d orders %d and %d: room %.0f for %.0f: %s; each on its %s, line %.0f across the route of %d, %.0f across that of %d\n", (Int)now, (Int)mc->id, (Int)o->id, room, wide,
+					b.yes ? "side by side" : "one has the way", b.left ? "left" : "right", mineLine, (Int)mc->id, theirLine, (Int)o->id);
+#endif
+		}
+		if (!young->beside[rec].yes) continue;
+		if (!found)
+		{
+			mc->passLeft = young->beside[rec].left;
+			mc->passLine = young == mc ? young->beside[rec].lineYoung : young->beside[rec].lineOld;
+			mc->passOther = o->extHi > o->extLo ? o->extHi - o->extLo : 0.0f;
+		}
+		found = TRUE;
+		if (toSO > toS) toS = toSO;
+		mc->oncomingWith.push_back( o->id );
+		// How far this order's first member drives before it meets the other order's first member:
+		// to the first place on the other's route ahead of its first member that lies in this
+		// order's band and that the other's first member does not reach sooner than this one's
+		// (both taken at one speed): two orders on one line meet halfway. Taken only where the two
+		// routes run against each other within 10 degrees there: at a wider angle the place where
+		// the first members meet is not where the two orders' ways come clear of each other, and
+		// a steeper diagonal up to that place sends the members across each other's files.
+		for (Real s = o->frontS; s <= o->channel.length(); s += 40.0f)
+		{
+			Coord3D p;
+			o->channel.pointAt( s, 0.0f, &p );
+			const ChannelCoord c = mc->channel.project( p, -1 );
+			Real l, r;
+			mc->channel.widthAt( c.s, &l, &r );
+			if (c.t > l || c.t < -r) continue;
+			const Real mine = c.s - mc->frontS;
+			if (mine > 0.0f && s - o->frontS < mine) continue;
+			const Coord2D &da = mc->channel.sample( c.index ).dir;
+			const Coord2D &db = o->channel.sample( o->channel.indexAt( s ) ).dir;
+			if (da.x * db.x + da.y * db.y < -0.985f && mine < aheadMin) aheadMin = mine > 0.0f ? mine : 0.0f;
+			break;
+		}
+	}
+#ifdef SAGE_TEST_HOOKS
+	if (found != mc->oncoming && getenv("GENERALS42_CHANLOG") != nullptr)
+		fprintf(stderr, "[ONCOMING] f%d ch=%d %s front=%.0f tail=%.0f left=%.0f lead=%.0f\n", (Int)now, (Int)mc->id, found ? "on" : "off", mc->frontS, mc->tailS, mc->leftEdge, lead);
+#endif
+	mc->oncoming = found;
+	if (!found) { mc->passLeft = false; mc->passLine = 0.0f; mc->passOther = 0.0f; }
+	mc->oncomingToS = toS;
+	mc->oncomingAhead = found ? aheadMin : 1.0e9f;
+}
+
+//-----------------------------------------------------------------------------
+// Does a member of order m stand on the way of order o: inside the width o's members stand on,
+// between o's last member and the end of its route? (moving: where along m's route each such
+// member is that is not stopped before another order's ground and has not stood for a while)
+static Bool standsOnWay( const AI::MoveChannel *m, const AI::MoveChannel *o, Real file, std::vector<Real> *moving = nullptr )
+{
+	if (o->extHi < o->extLo || o->frontS < o->tailS) return false;
+	Bool any = false;
+	for (size_t i = 0; i < m->memberS.size() && i < m->memberT.size(); ++i)
+	{
+		Coord3D p;
+		m->channel.pointAt( m->memberS[i], m->memberT[i], &p );
+		const ChannelCoord c = o->channel.project( p, -1 );
+		if (c.s < o->tailS || c.s >= o->channel.length()) continue;
+		Real l, r;
+		o->channel.widthAt( c.s, &l, &r );
+		Real lo = o->extLo - 0.5f * file, hi = o->extHi + 0.5f * file;
+		if (lo < -r) lo = -r;
+		if (hi > l) hi = l;
+		if (c.t < lo || c.t > hi) continue;
+		if (moving == nullptr) return true;
+		any = true;
+		if (i >= m->memberHeld.size() || !m->memberHeld[i]) moving->push_back( m->memberS[i] );
+	}
+	return any;
+}
+
+//-----------------------------------------------------------------------------
+// Do the routes of two orders come as near to each other as their members reach, on the part
+// that members of both still drive? (Generous on purpose, by a stretch for each: the width the
+// members stand on changes on the way.)
+static Bool routesMeet( const AI::MoveChannel *a, const AI::MoveChannel *b )
+{
+	const Real stretch = (Real)AI::MoveChannel::CLAIM_STRETCH;
+	Real reach = 2.0f * stretch;
+	if (a->extHi >= a->extLo) reach += (Real)max( fabs( a->extLo ), fabs( a->extHi ) );
+	if (b->extHi >= b->extLo) reach += (Real)max( fabs( b->extLo ), fabs( b->extHi ) );
+	for (Real s = a->tailS; s < a->channel.length() + stretch; s += stretch)
+	{
+		Coord3D p;
+		a->channel.pointAt( s < a->channel.length() ? s : a->channel.length(), 0.0f, &p );
+		const ChannelCoord c = b->channel.project( p, -1 );
+		if (c.away <= reach && c.s >= b->tailS - reach) return true;
+	}
+	return false;
+}
+
+//-----------------------------------------------------------------------------
+// Has the first order the way over the second through others: over one that has the way over
+// another, and so on to the second? Which of two orders goes first is decided pair by pair, and
+// three such decisions can close a ring in which each order waits for the next for good. So a
+// pair is never decided against the order that already comes first in this way. (A decision
+// recorded between the two themselves is not looked at.) Two orders whose routes do not meet
+// never wait for each other, whichever has the way.
+Bool AI::orderComesBefore( const MoveChannel *first, const MoveChannel *second ) const
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	std::vector<const MoveChannel *> reached( 1, first );
+	for (size_t k = 0; k < reached.size(); ++k)
+	{
+		const MoveChannel *x = reached[k];
+		const Object *xo = TheGameLogic->findObjectByID( x->spanMember );
+		for (size_t q = 0; q < m_moveChannels.size(); ++q)
+		{
+			const MoveChannel *y = m_moveChannels[q];
+			if (y == x || (x == first && y == second) || y->frontS < y->tailS) continue;
+			if (now - y->spanFrame > 1) continue;   // none of its members is under way
+			if (std::find( reached.begin(), reached.end(), y ) != reached.end()) continue;
+			const Object *yo = TheGameLogic->findObjectByID( y->spanMember );
+			if (xo == nullptr || yo == nullptr) continue;
+			Bool before = false;
+			if (xo->getControllingPlayer() != yo->getControllingPlayer())
+				before = xo->getRelationship( yo ) == ALLIES && x->id < y->id;
+			else
+			{
+				const MoveChannel *young = x->id > y->id ? x : y;
+				const MoveChannel *old = young == x ? y : x;
+				for (size_t i = 0; i < young->wayOver.size(); ++i)
+					if (young->wayOver[i].other == old->id) before = young->wayOver[i].mine == (young == x);
+			}
+			if (!before || !routesMeet( x, y )) continue;
+			if (y == second) return true;
+			reached.push_back( y );
+		}
+	}
+	return false;
+}
+
+//-----------------------------------------------------------------------------
+// An order was given again within a short time: its player wants it through first. It gets the
+// way over every other order of that player that is under way and not urgent itself, from now
+// on. Where that takes the way from an order, the members of that order that are on the way
+// leave it first (clearing; groundOfOrders). Decided once, now, and kept like the first decision.
+// (GENERALS42_CLAIM_URGENT=0: an order given again is no different from any other.)
+void AI::orderBecameUrgent( MoveChannel *mc )
+{
+	static const Bool s_urgent = getenv("GENERALS42_CLAIM_URGENT") == nullptr || atoi( getenv("GENERALS42_CLAIM_URGENT") ) != 0;
+	const Object *mine = TheGameLogic->findObjectByID( mc->spanMember );
+	if (!s_urgent || mine == nullptr) return;
+	// (an order that comes before this one through a third keeps the way, until that third has
+	// yielded: so the orders are gone through again after one has)
+	std::vector<const MoveChannel *> yielded;
+	for (size_t q = 0; q < m_moveChannels.size(); ++q)
+	{
+		MoveChannel *o = m_moveChannels[q];
+		if (std::find( yielded.begin(), yielded.end(), o ) != yielded.end()) continue;
+		if (o == mc || o->urgent || o->frontS < o->tailS) continue;
+		const Object *theirs = TheGameLogic->findObjectByID( o->spanMember );
+		if (theirs == nullptr || theirs->getControllingPlayer() != mine->getControllingPlayer()) continue;
+		if (orderComesBefore( o, mc )) continue;
+		MoveChannel *young = o->id > mc->id ? o : mc;
+		MoveChannel *old = young == o ? mc : o;
+		size_t i = 0;
+		for (; i < young->wayOver.size(); ++i)
+			if (young->wayOver[i].other == old->id) break;
+		if (i == young->wayOver.size())
+		{
+			MoveChannel::WayOver w;
+			w.other = old->id;
+			w.mine = young != mc;
+			w.clearing = false;
+			young->wayOver.push_back( w );
+		}
+		if (young->wayOver[i].mine != (young == mc))
+		{
+			young->wayOver[i].mine = young == mc;
+			young->wayOver[i].clearing = true;
+		}
+		// (both lay their ground again now, not at their next turn)
+		o->groundFrame = 0;
+		mc->groundFrame = 0;
+#ifdef SAGE_TEST_HOOKS
+		if (getenv("GENERALS42_CHANLOG") != nullptr)
+			fprintf(stderr, "[URGENT] f%d order %d is urgent: order %d yields to it from now on\n", (Int)TheGameLogic->getFrame(), (Int)mc->id, (Int)o->id);
+#endif
+		yielded.push_back( o );
+		q = (size_t)-1;
+	}
+}
+
+//-----------------------------------------------------------------------------
+// Which of two orders that want the same ground has the way.
+// - Between orders of two different players the older one: first come, first served. A player
+//   cannot take the way from another player's order by ordering again.
+//   (GENERALS42_CLAIM_PLAYERS=0: as between orders of one player.)
+// Otherwise it is decided once, the first time both have members under way, and kept (in the
+// younger order's record; an order that becomes urgent later can change it, orderBecameUrgent):
+// - An order whose members stand on the other's way, while the other's members stand clear of its
+//   own way, has the way: it cannot keep off ground it stands on, and the other can wait before
+//   its way. (GENERALS42_CLAIM_STANDS=0: not looked at.)
+// - Otherwise the order with fewer members (it takes the least from the other), of two equal
+//   ones the older.
+// An urgent order (given again within a short time) comes before all of that against an order
+// that is not urgent.
+// None of these closes a ring of orders that wait for one another (orderComesBefore).
+Bool AI::orderHasWay( MoveChannel *o, MoveChannel *mc, Real file )
+{
+	{
+		static const Bool s_players = getenv("GENERALS42_CLAIM_PLAYERS") == nullptr || atoi( getenv("GENERALS42_CLAIM_PLAYERS") ) != 0;
+		const Object *theirs = TheGameLogic->findObjectByID( o->spanMember );
+		const Object *mine = TheGameLogic->findObjectByID( mc->spanMember );
+		const Bool onePlayer = theirs == nullptr || mine == nullptr || theirs->getControllingPlayer() == mine->getControllingPlayer();
+		if (s_players && !onePlayer) return o->id < mc->id;
+	}
+	MoveChannel *young = o->id > mc->id ? o : mc;
+	MoveChannel *old = young == o ? mc : o;
+	Int youngHas = -1;
+	for (size_t i = 0; i < young->wayOver.size(); ++i)
+		if (young->wayOver[i].other == old->id) youngHas = young->wayOver[i].mine ? 1 : 0;
+	if (youngHas < 0)
+	{
+		static const Bool s_stands = getenv("GENERALS42_CLAIM_STANDS") == nullptr || atoi( getenv("GENERALS42_CLAIM_STANDS") ) != 0;
+		const Bool youngOn = s_stands && standsOnWay( young, old, file );
+		const Bool oldOn = s_stands && standsOnWay( old, young, file );
+		MoveChannel::WayOver w;
+		w.other = old->id;
+		w.clearing = false;
+		static const Bool s_urgent = getenv("GENERALS42_CLAIM_URGENT") == nullptr || atoi( getenv("GENERALS42_CLAIM_URGENT") ) != 0;
+		w.mine = (s_urgent && young->urgent != old->urgent) ? young->urgent : (youngOn != oldOn ? youngOn : young->members < old->members);
+		if (orderComesBefore( w.mine ? old : young, w.mine ? young : old ))
+			w.mine = !w.mine;
+		young->wayOver.push_back( w );
+		youngHas = w.mine ? 1 : 0;
+#ifdef SAGE_TEST_HOOKS
+		if (getenv("GENERALS42_CHANLOG") != nullptr)
+			fprintf(stderr, "[WAYOVER] f%d young=%d (%d members, on the other's way %d) old=%d (%d members, on the other's way %d): %s has the way\n", (Int)TheGameLogic->getFrame(),
+				(Int)young->id, young->members, youngOn ? 1 : 0, (Int)old->id, old->members, oldOn ? 1 : 0, w.mine ? "young" : "old");
+#endif
+	}
+	return (young == o) == (youngHas != 0);
+}
+
+//-----------------------------------------------------------------------------
+// Two orders of one player or of allies that want the same ground: one has the way and keeps its
+// ground, the other treats that ground as a wall (which of the two: orderHasWay). Its ground runs
+// from its last member under way to the end of its route, as wide as its members stand plus half
+// a file each side, inside its own band. The rule has no sides and no angles: the ground is laid
+// onto this order's route point by point, whatever way the two routes run. What a member does
+// about ground on its route: AIChannelMove.cpp, sideOfGround and holdBeforeGround.
+// Where the way has changed hands (orderBecameUrgent), a member of the order that had it and
+// is on the other's way where the two routes cross has one way off it, forward. It keeps its
+// own ground, laid the same way, while it drives: the order that has the way now waits for it.
+// That ends for good when no such member is on the way and driving.
+// (GENERALS42_CLAIM_CLEAR=0: only the order with the way has ground.)
+void AI::groundOfOrders( MoveChannel *mc, Real file )
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (mc->groundFrame != 0 && now - mc->groundFrame < 15) return;
+	mc->groundFrame = now;
+	const Real stretch = (Real)MoveChannel::CLAIM_STRETCH;
+	const size_t n = (size_t)(mc->channel.length() / stretch) + 2;
+	mc->groundLo.assign( n, 1.0e9f );
+	mc->groundHi.assign( n, -1.0e9f );
+	mc->groundFlow.assign( n, 0.0f );
+	mc->groundWay.assign( n, 0 );
+	mc->groundAlong.assign( n, 0.0f );
+	mc->waySpeed.assign( n, 0.0f );
+	mc->wayLo.assign( n, 1.0e9f );
+	mc->wayHi.assign( n, -1.0e9f );
+	mc->holeLo.assign( n, 1.0e9f );
+	mc->holeHi.assign( n, -1.0e9f );
+	std::vector< std::vector<Real> > landed( n );
+	const Object *mine = TheGameLogic->findObjectByID( mc->spanMember );
+	// (a new order whose members have not reported where they are yet: nothing is known about
+	// the ground on its route until the next time it is laid)
+	mc->groundKnown = false;
+	if (mine == nullptr || mc->frontS < mc->tailS) return;
+	mc->groundKnown = true;
+	parkedLeaveWay( mc, file );
+	for (size_t q = 0; q < m_moveChannels.size(); ++q)
+	{
+		MoveChannel *o = m_moveChannels[q];
+		if (o == mc || o->frontS < o->tailS || o->extHi < o->extLo) continue;
+		if (now - o->spanFrame > 1) continue;   // none of its members is under way
+		const Object *theirs = TheGameLogic->findObjectByID( o->spanMember );
+		if (theirs == nullptr || mine->getRelationship( theirs ) != ALLIES) continue;
+		if (mc->extHi < mc->extLo) continue;
+		// two orders that pass side by side (noteOncomingOrders) have no ground for each other: each keeps to its right
+		if (std::find( mc->oncomingWith.begin(), mc->oncomingWith.end(), o->id ) != mc->oncomingWith.end()
+			|| std::find( o->oncomingWith.begin(), o->oncomingWith.end(), mc->id ) != o->oncomingWith.end()) continue;
+		const Bool owner = orderHasWay( o, mc, file );
+		std::vector<Real> leaving;   // the other order has no way over this one: its members that are on this order's way
+		if (!owner)
+		{
+			static const Bool s_clear = getenv("GENERALS42_CLAIM_CLEAR") == nullptr || atoi( getenv("GENERALS42_CLAIM_CLEAR") ) != 0;
+			MoveChannel *young = o->id > mc->id ? o : mc;
+			MoveChannel::WayOver *rec = nullptr;
+			for (size_t i = 0; i < young->wayOver.size(); ++i)
+				if (young->wayOver[i].other == (young == o ? mc->id : o->id)) rec = &young->wayOver[i];
+			if (!s_clear || rec == nullptr || !rec->clearing) continue;
+			standsOnWay( o, mc, file, &leaving );
+			if (leaving.empty())
+			{
+				rec->clearing = false;
+				continue;
+			}
+		}
+		const std::vector<Real> &memberS = owner ? o->memberS : leaving;
+		// A stretch of its route that no member is near is not its ground: a member's ground
+		// reaches from two files behind it to as far ahead of it as it drives while the slowest
+		// unit of the other order crosses in front of it, the width the order stands on (each at
+		// its top speed; GENERALS42_CHANOFF=wayspeed: both taken as equal). Another order
+		// crosses a strung-out order between its groups, and crosses the way of an order whose
+		// first member is still far off.
+		// (GENERALS42_CLAIM_HOLES=0: all of the route from the last member on.)
+		// (GENERALS42_CLAIM_AHEAD=0: all of the route from the first member on.)
+		static const Bool s_holes = getenv("GENERALS42_CLAIM_HOLES") == nullptr || atoi( getenv("GENERALS42_CLAIM_HOLES") ) != 0;
+		static const Bool s_ahead = getenv("GENERALS42_CLAIM_AHEAD") == nullptr || atoi( getenv("GENERALS42_CLAIM_AHEAD") ) != 0;
+		static const Bool s_equalSpeed = getenv("GENERALS42_CHANOFF") != nullptr && strstr( getenv("GENERALS42_CHANOFF"), "wayspeed" ) != nullptr;
+		const Real pace = (!s_equalSpeed && o->topSpeed > 0.0f && mc->lowSpeed > 0.0f) ? o->topSpeed / mc->lowSpeed : 1.0f;
+		const Real ahead = ((o->extHi - o->extLo + file) + 2.0f * file) * pace;
+		for (Real s = o->tailS; s <= o->channel.length(); s += 0.5f * stretch)
+		{
+			Bool lay = true;   // false: no member near, where this route crosses: the way, but not ground now
+			if (!owner || (s_holes && !memberS.empty() && (s_ahead || s < o->frontS)))
+			{
+				Bool near = false;
+				for (size_t i = 0; i < memberS.size() && !near; ++i)
+					near = s >= memberS[i] - 2.0f * file && s <= memberS[i] + ahead;
+				if (!owner)
+				{
+					// (only near a member that is leaving, and only where the routes cross)
+					if (!near) continue;
+					Coord3D p;
+					o->channel.pointAt( s, 0.0f, &p );
+					const ChannelCoord c = mc->channel.project( p, -1 );
+					const Coord2D &od = o->channel.sample( o->channel.indexAt( s ) ).dir;
+					const Coord2D &md = mc->channel.sample( c.index ).dir;
+					const Real cross = od.y * md.x - od.x * md.y;
+					if (cross <= 0.5f && cross >= -0.5f) continue;
+				}
+				else if (!near)
+				{
+					// ... where this route crosses it. On a route that runs along it, a unit in
+					// the free stretch would drive along it towards the next group.
+					Coord3D p;
+					o->channel.pointAt( s, 0.0f, &p );
+					const ChannelCoord c = mc->channel.project( p, -1 );
+					const Coord2D &od = o->channel.sample( o->channel.indexAt( s ) ).dir;
+					const Coord2D &md = mc->channel.sample( c.index ).dir;
+					// (GENERALS42_CLAIM_HOLEDEG=60: only within 30 degrees of a right angle; default:
+					// wherever the ground counts as lying across the route, more than 30 degrees off it)
+					static const Bool s_narrow = getenv("GENERALS42_CLAIM_HOLEDEG") != nullptr && atoi( getenv("GENERALS42_CLAIM_HOLEDEG") ) == 60;
+					const Real along = od.x * md.x + od.y * md.y;
+					const Real cross = od.y * md.x - od.x * md.y;
+					if (s_narrow ? (along > -0.5f && along < 0.5f) : (cross > 0.5f || cross < -0.5f)) lay = false;
+				}
+			}
+			Real l, r;
+			o->channel.widthAt( s, &l, &r );
+			Real lo = o->extLo - 0.5f * file, hi = o->extHi + 0.5f * file;
+			if (lo < -r) lo = -r;
+			if (hi > l) hi = l;
+			if (hi < lo) { lo = -r; hi = l; }
+			// Where the terrain leaves less than a file beside the ground on both sides, the order
+			// keeps right and leaves one file free along its left wall, if the place holds two
+			// files: the other order then has a file to stand in or to drive through. (Its own
+			// units keep out of that file: AIChannelMove.cpp, limitByGround.)
+			if (l - hi < file && lo + r < file && l - 1.5f * file - lo >= file) hi = l - 1.5f * file;
+			for (Real t = lo; ; t += 12.0f)
+			{
+				const Real tt = t < hi ? t : hi;
+				Coord3D p;
+				o->channel.pointAt( s, tt, &p );
+				const ChannelCoord c = mc->channel.project( p, -1 );
+				Real ml, mr;
+				mc->channel.widthAt( c.s, &ml, &mr );
+				if (c.s >= 0.0f && c.s <= mc->channel.length() && c.t <= ml && c.t >= -mr)
+				{
+					const size_t k = (size_t)(c.s / stretch);
+					if (k < n)
+					{
+						mc->groundWay[k] = 1;
+						if (o->topSpeed > mc->waySpeed[k]) mc->waySpeed[k] = o->topSpeed;
+						if (c.t < mc->wayLo[k]) mc->wayLo[k] = c.t;
+						if (c.t > mc->wayHi[k]) mc->wayHi[k] = c.t;
+						{
+							const Coord2D &od = o->channel.sample( o->channel.indexAt( s ) ).dir;
+							const Coord2D &md = mc->channel.sample( c.index ).dir;
+							if (lay || mc->groundHi[k] < mc->groundLo[k])
+							{
+								mc->groundFlow[k] = od.y * md.x - od.x * md.y;
+								mc->groundAlong[k] = od.x * md.x + od.y * md.y;
+							}
+						}
+					}
+					if (k < n && lay)
+					{
+						if (c.t < mc->groundLo[k]) mc->groundLo[k] = c.t;
+						if (c.t > mc->groundHi[k]) mc->groundHi[k] = c.t;
+						landed[k].push_back( c.t );
+						const Coord2D &od = o->channel.sample( o->channel.indexAt( s ) ).dir;
+						const Coord2D &md = mc->channel.sample( c.index ).dir;
+						mc->groundFlow[k] = od.y * md.x - od.x * md.y;
+						mc->groundAlong[k] = od.x * md.x + od.y * md.y;
+						o->sharedFrame = now;
+					}
+				}
+				if (tt >= hi) break;
+			}
+		}
+	}
+	// the widest free interval inside the ground of each stretch, where it holds a file with room
+	for (size_t k = 0; k < n; ++k)
+	{
+		std::vector<Real> &t = landed[k];
+		if (t.size() < 2) continue;
+		std::sort( t.begin(), t.end() );
+		Real best = 3.0f * file;
+		for (size_t i = 1; i < t.size(); ++i)
+			if (t[i] - t[i - 1] > best) { best = t[i] - t[i - 1]; mc->holeLo[k] = t[i - 1] + 0.5f * file; mc->holeHi[k] = t[i] - 0.5f * file; }
+	}
+#ifdef SAGE_TEST_HOOKS
+	// GENERALS42_CHANLOG: [GROUND] the stretches of this route that ground of another order lies on
+	if (getenv("GENERALS42_CHANLOG") != nullptr && now % 150 < 15)
+	{
+		Int cnt = 0, first = -1, last = -1;
+		for (size_t k = 0; k < n; ++k)
+			if (mc->groundHi[k] >= mc->groundLo[k]) { ++cnt; if (first < 0) first = (Int)k; last = (Int)k; }
+		if (cnt > 0)
+			fprintf(stderr, "[GROUND] f%d ch=%d members=%d tail=%.0f front=%.0f stretches=%d s=%d..%d\n", (Int)now, (Int)mc->id, mc->members, mc->tailS, mc->frontS,
+				cnt, first * MoveChannel::CLAIM_STRETCH, (last + 1) * MoveChannel::CLAIM_STRETCH);
+		// GENERALS42_CHANLOG_GROUND: every stretch, with the band's own limits and the free interval
+		if (cnt > 0 && getenv("GENERALS42_CHANLOG_GROUND") != nullptr)
+			for (size_t k = 0; k < n; ++k)
+			{
+				Real l, r;
+				mc->channel.widthAt( ((Real)k + 0.5f) * (Real)MoveChannel::CLAIM_STRETCH, &l, &r );
+				Coord3D at;
+				at.zero();
+				mc->channel.pointAt( (Real)k * (Real)MoveChannel::CLAIM_STRETCH, 0.0f, &at, nullptr );
+				fprintf(stderr, "[GROUNDK] f%d ch=%d s=%d ground=%.0f..%.0f band=%.0f..%.0f hole=%.0f..%.0f flow=%.2f way=%d %.0f..%.0f at=(%.0f,%.0f)\n", (Int)now, (Int)mc->id,
+					(Int)k * MoveChannel::CLAIM_STRETCH, mc->groundLo[k], mc->groundHi[k], -r, l, mc->holeLo[k], mc->holeHi[k], mc->groundFlow[k],
+					(Int)mc->groundWay[k], mc->wayLo[k], mc->wayHi[k], at.x, at.y);
+			}
+	}
+#endif
+}
+
+//-----------------------------------------------------------------------------
+// A vehicle of the order's player that stands idle on the order's way, ahead of its first
+// member, moves off it: to the nearest free place beside the way, on the side it is nearer to,
+// or on the other where that side has none within twelve files. It is told twice as far ahead
+// of the first member as that member drives while the vehicle drives across the width of the
+// way, each at its top speed: it has to turn first, and the vehicles of a block leave one
+// behind the other. A vehicle that finds no place stays (a narrow place), and is a standing
+// body to the order as before. Not asked: a parked member of this order, a unit that holds its
+// ground (stance), a dozer at work, other players' units, and vehicles where the order's members come to rest.
+// (GENERALS42_CLAIM_PARKED=0: nothing is asked to move.)
+void AI::parkedLeaveWay( MoveChannel *mc, Real file )
+{
+	static const Bool s_on = getenv("GENERALS42_CLAIM_PARKED") == nullptr || atoi( getenv("GENERALS42_CLAIM_PARKED") ) != 0;
+	const Object *mine = TheGameLogic->findObjectByID( mc->spanMember );
+	if (!s_on || mine == nullptr || mc->extHi < mc->extLo || mc->frontS < mc->tailS) return;
+	const Real width = mc->extHi - mc->extLo + file;
+	// (where the order's own members come to rest is not its way: they take their places there
+	// among whatever stands there)
+	Real restS = mc->channel.length();
+	for (size_t k = 0; k < mc->points.size(); ++k)
+		if (mc->points[k].s < restS) restS = mc->points[k].s;
+	for (Object *obj = TheGameLogic->getFirstObject(); obj != nullptr; obj = obj->getNextObject())
+	{
+		AIUpdateInterface *ai = obj->getAIUpdateInterface();
+		if (ai == nullptr || !obj->isKindOf( KINDOF_VEHICLE ) || obj->isKindOf( KINDOF_AIRCRAFT ) || obj->isKindOf( KINDOF_IMMOBILE )) continue;
+		if (obj->getControllingPlayer() != mine->getControllingPlayer()) continue;
+		if (!ai->isIdle() || ai->getChannelID() == mc->id || !obj->isMobile() || obj->isEffectivelyDead()) continue;
+		if (ai->isAiInDeadState() || ai->isUpdateFrozenByDisable() || obj->isDisabledByType( DISABLED_HELD ) || obj->getContainedBy() != nullptr) continue;
+		// (a dozer at work stands idle beside the building: sent away, it would go on building from afar)
+		if (ai->getDozerAIInterface() != nullptr && ai->getDozerAIInterface()->getCurrentTask() != DOZER_TASK_INVALID) continue;
+		if (obj->isSignificantlyAboveTerrain() || Stance::movePolicy( Stance::stanceOf( obj ) ) == MOVE_STAND_GROUND) continue;
+		const ChannelCoord c = mc->channel.project( *obj->getPosition(), -1 );
+		const Locomotor *loco = ai->getCurLocomotor();
+		const Real vmax = loco != nullptr ? loco->getMaxSpeedForCondition( obj->getBodyModule()->getDamageState() ) : 0.0f;
+		const Real pace = (vmax > 0.01f && mc->topSpeed > 0.0f) ? mc->topSpeed / vmax : 1.0f;
+		if (c.s <= mc->frontS || c.s > mc->frontS + 2.0f * (width + 2.0f * file) * pace || c.s > restS - file) continue;
+		Real l, r;
+		mc->channel.widthAt( c.s, &l, &r );
+		Real lo = mc->extLo - 0.5f * file, hi = mc->extHi + 0.5f * file;
+		if (lo < -r) lo = -r;
+		if (hi > l) hi = l;
+		const Real rad = obj->getGeometryInfo().getBoundingCircleRadius();
+		if (c.t + rad < lo || c.t - rad > hi) continue;
+		// (the place: beside the way at the vehicle's own distance along it, a file further out at each try)
+		const Int near = c.t >= 0.5f * (lo + hi) ? 1 : -1;
+		Bool found = false;
+		Coord3D dest;
+		for (Int side = 0; side < 2 && !found; ++side)
+		{
+			const Int sd = side == 0 ? near : -near;
+			for (Int step = 0; step < 12 && !found; ++step)
+			{
+				const Real t = (sd > 0 ? hi : lo) + (Real)sd * (rad + (0.5f + (Real)step) * file);
+				PathfindLayerEnum layer;
+				mc->channel.pointAt( c.s, t, &dest, &layer );
+				dest.z = TheTerrainLogic->getLayerHeight( dest.x, dest.y, layer );
+				if (!pathfinder()->validMovementPosition( obj->getCrusherLevel() > 0, layer, ai->getLocomotorSet(), &dest )) continue;
+				// (the nearest place to it that no unit stands on or is going to; that may be back on the way)
+				if (!pathfinder()->adjustDestination( obj, ai->getLocomotorSet(), &dest, nullptr )) continue;
+				const ChannelCoord d = mc->channel.project( dest, -1 );
+				if (d.t - rad > hi || d.t + rad < lo)
+					found = pathfinder()->clientSafeQuickDoesPathExist( ai->getLocomotorSet(), obj->getPosition(), &dest );
+			}
+		}
+		if (!found) continue;
+#ifdef SAGE_TEST_HOOKS
+		if (getenv("GENERALS42_CHANLOG") != nullptr)
+			fprintf(stderr, "[PARKEDLEAVE] f%d id=%d order=%d s=%.0f t=%.0f way=%.0f..%.0f to=(%.0f,%.0f)\n", (Int)TheGameLogic->getFrame(), (Int)obj->getID(), (Int)mc->id,
+				c.s, c.t, lo, hi, dest.x, dest.y);
+#endif
+		ai->aiMoveToPosition( &dest, CMD_FROM_AI );
+		ai->setChannelAsideFor( mc->id );   // (it does not wait for this order on its way out: freeMoverWaits)
+	}
+}
+
+//-----------------------------------------------------------------------------
+// A ground vehicle on an ordinary path (a single unit, a patrol, an attack-move, a team of a
+// computer player) is no member of a group order and has no way of its own. It stops before
+// the way of a group order of its own player or an ally while ground of that order lies on the
+// stretch of the way it would cross, and crosses when that stretch is free: the order's ground
+// reaches as far ahead of each member as the member drives while the vehicle crosses the
+// width of the way. A vehicle that is on the way already drives on: forward is its way off.
+// towards: the point on its path the vehicle is steering to.
+// (GENERALS42_CLAIM_FREE=0: vehicles on ordinary paths take no notice of group orders.)
+Bool AI::freeMoverWaits( const Object *obj, const Coord3D &towards )
+{
+	static const Bool s_on = getenv("GENERALS42_CLAIM") != nullptr && atoi( getenv("GENERALS42_CLAIM") ) != 0
+		&& (getenv("GENERALS42_CLAIM_FREE") == nullptr || atoi( getenv("GENERALS42_CLAIM_FREE") ) != 0);
+	if (!s_on || m_moveChannels.empty()) return false;
+	const AIUpdateInterface *ai = obj->getAIUpdateInterface();
+	if (ai == nullptr || !obj->isKindOf( KINDOF_VEHICLE ) || obj->isKindOf( KINDOF_AIRCRAFT )) return false;
+	// (a member on a path its order gave it is the order's business)
+	if (ai->getChannelRejoin() || ai->getChannelOwnPath()) return false;
+	const UnsignedInt ownOrder = ai->getChannelID();   // (the order it was last a member of: it does not wait for its own)
+	const Locomotor *loco = ai->getCurLocomotor();
+	if (loco == nullptr) return false;
+	const Coord3D pos = *obj->getPosition();
+	Coord2D dir;
+	dir.x = towards.x - pos.x;
+	dir.y = towards.y - pos.y;
+	const Real dl = (Real)sqrt( dir.x * dir.x + dir.y * dir.y );
+	if (dl < 1.0f) return false;
+	dir.x /= dl; dir.y /= dl;
+	const Real rad = obj->getGeometryInfo().getBoundingCircleRadius();
+	const Real file = 2.0f * obj->getGeometryInfo().getMinorRadius();
+	const Real vmax = loco->getMaxSpeedForCondition( obj->getBodyModule()->getDamageState() );
+	const PhysicsBehavior *phys = obj->getPhysics();
+	const Real v = phys != nullptr ? phys->getVelocityMagnitude() : 0.0f;
+	const Real brake = loco->getBraking();
+	const Real stop = brake > 0.001f ? v * v / (2.0f * brake) : 0.0f;
+	const Real step = 0.5f * (Real)MoveChannel::CLAIM_STRETCH;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for (size_t q = 0; q < m_moveChannels.size(); ++q)
+	{
+		const MoveChannel *o = m_moveChannels[q];
+		if (o->frontS < o->tailS || o->extHi < o->extLo || now - o->spanFrame > 1 || o->memberS.empty()) continue;
+		const Object *theirs = TheGameLogic->findObjectByID( o->spanMember );
+		if (theirs == nullptr || obj->getRelationship( theirs ) != ALLIES) continue;
+		if (ai->getChannelAsideFor() == o->id || ownOrder == o->id) continue;   // on its way off this order's way, at the order's request
+		const Real pace = (vmax > 0.01f && o->topSpeed > 0.0f) ? o->topSpeed / vmax : 1.0f;
+		const Real ahead = ((o->extHi - o->extLo + file) + 2.0f * file) * pace;
+		// where the vehicle's line of travel enters the way, if it does within the distance it
+		// needs to stop before it; then the stretch of that line that lies on the way
+		Bool wasOn = false, entered = false, waits = false;
+		const Real decide = stop + rad + file;
+		const Real reach = decide + (Real)max( fabs( o->extLo ), fabs( o->extHi ) ) + 0.5f * file + rad;
+		for (Real d = 0.0f; d <= decide + 2.0f * (o->extHi - o->extLo + 2.0f * file) && !waits; d += step)
+		{
+			if (d > decide && !entered) break;   // too far off to decide
+			Coord3D p = pos;
+			p.x += dir.x * d;
+			p.y += dir.y * d;
+			const ChannelCoord c = o->channel.project( p, -1 );
+			Real l, r;
+			o->channel.widthAt( c.s, &l, &r );
+			Real lo = o->extLo - 0.5f * file - rad, hi = o->extHi + 0.5f * file + rad;
+			if (lo < -r) lo = -r;
+			if (hi > l) hi = l;
+			const Bool on = c.s >= o->tailS && c.s < o->channel.length() && c.t >= lo && c.t <= hi;
+			if (d == 0.0f)
+			{
+				if (on || c.away > reach) break;   // on the way already, or nowhere near it
+				continue;
+			}
+			if (on) entered = true;
+			if (entered && !on && wasOn) break;   // across
+			wasOn = on;
+			if (!on) continue;
+			for (size_t i = 0; i < o->memberS.size() && !waits; ++i)
+				waits = c.s >= o->memberS[i] - 2.0f * file && c.s <= o->memberS[i] + ahead;
+		}
+		if (waits)
+		{
+#ifdef SAGE_TEST_HOOKS
+			// GENERALS42_CHANLOG: [FREEWAIT] a vehicle on an ordinary path waits before an order's way
+			if (getenv("GENERALS42_CHANLOG") != nullptr && now % 30 == 0)
+				fprintf(stderr, "[FREEWAIT] f%d id=%d order=%d pos=(%.0f,%.0f) state=%d\n", (Int)now, (Int)obj->getID(), (Int)o->id, pos.x, pos.y, (Int)ai->getAIStateType());
+#endif
+			return true;
+		}
+	}
+	return false;
+}
+
 Bool AI::sameMoveOrder( UnsignedInt a, UnsignedInt b )
 {
 	if (a == 0 || b == 0) return FALSE;
@@ -1357,38 +2187,45 @@ AI::MoveChannel* AI::findMoveChannel( UnsignedInt id )
 //-----------------------------------------------------------------------------
 void AI::releaseMoveChannel( UnsignedInt id )
 {
-	if (id == 0) return;
-	for (size_t c = 0; c < m_moveChannels.size(); ++c)
-	{
-		MoveChannel *mc = m_moveChannels[c];
-		if (mc->id != id) continue;
-		--mc->refs;
+	MoveChannel *mc = findMoveChannel( id );
+	if (mc == nullptr) return;
+	--mc->refs;
 #ifdef SAGE_TEST_HOOKS
-		if (getenv("GENERALS42_CHANLOG"))
-			fprintf(stderr, "[CHANREF] f%d ch=%u refs=%d\n", TheGameLogic->getFrame(), id, mc->refs);
+	if (getenv("GENERALS42_CHANLOG"))
+		fprintf(stderr, "[CHANREF] f%d ch=%u refs=%d\n", TheGameLogic->getFrame(), id, mc->refs);
 #endif
-		if (mc->refs <= 0)
-		{
-			// The count is bookkeeping; the truth is the objects. A channel is destroyed only when
-			// no unit is still moving or rejoining on it (a unit whose channel vanishes under it
-			// fails its move and goes idle in the open). Once per order, over the object list.
-			Int still = 0;
-			for (Object *o = TheGameLogic->getFirstObject(); o != nullptr; o = o->getNextObject())
-			{
-				AIUpdateInterface *oai = o->getAI();
-				if (oai == nullptr || oai->getChannelID() != id) continue;
-				if (oai->getAIStateType() == AI_CHANNEL_MOVE || oai->getChannelRejoin())
-					++still;
-			}
-			if (still > 0)
-			{
-				mc->refs = still;
-				return;
-			}
-			delete mc;
-			m_moveChannels.erase( m_moveChannels.begin() + c );
-		}
-		return;
+	if (mc->refs > 0) return;
+	// The count is bookkeeping; the truth is the objects. (The unit that calls this from the end
+	// of its move is still counted. The order itself is deleted by freeFinishedMoveChannels.)
+	mc->refs = 0;
+	for (Object *o = TheGameLogic->getFirstObject(); o != nullptr; o = o->getNextObject())
+	{
+		AIUpdateInterface *oai = o->getAI();
+		if (oai != nullptr && oai->getChannelID() == id && (oai->getAIStateType() == AI_CHANNEL_MOVE || oai->getChannelRejoin()))
+			++mc->refs;
+	}
+}
+
+//-----------------------------------------------------------------------------
+// An order is finished when no unit drives on its channel, is on its way back to it, or is on an
+// ordinary path to its place. (A parked member keeps the order's id, and needs nothing else of
+// it.) Looked at once a second, between the updates of the units: none of them holds a pointer
+// to an order then.
+void AI::freeFinishedMoveChannels()
+{
+	if (m_moveChannels.empty() || TheGameLogic->getFrame() % LOGICFRAMES_PER_SECOND != 0) return;
+	std::set<UnsignedInt> inUse;
+	for (Object *o = TheGameLogic->getFirstObject(); o != nullptr; o = o->getNextObject())
+	{
+		AIUpdateInterface *oai = o->getAI();
+		if (oai == nullptr || oai->getChannelID() == 0) continue;
+		if (oai->friend_carriesOutChannelOrder()) inUse.insert( oai->getChannelID() );
+	}
+	for (size_t c = m_moveChannels.size(); c-- > 0; )
+	{
+		if (inUse.find( m_moveChannels[c]->id ) != inUse.end()) continue;
+		delete m_moveChannels[c];
+		m_moveChannels.erase( m_moveChannels.begin() + c );
 	}
 }
 

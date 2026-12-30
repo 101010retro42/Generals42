@@ -430,6 +430,11 @@ public:
 	Bool getChannelContact() const { return m_channelContact; }
 	void setChannelContact( Bool b ) { m_channelContact = b; }
 	Bool getChannelContactOutsider() const { return m_channelContactOutsider; }
+	Bool getChannelHeldBeforeGround() const { return m_channelHeldBeforeGround; }
+	void setChannelHeldBeforeGround( Bool b ) { m_channelHeldBeforeGround = b; }
+	Bool getChannelCrossingGround() const { return m_channelCrossingGround; }
+	void setChannelCrossingGround( Bool b ) { m_channelCrossingGround = b; }
+	Bool isPassingOrderUnit( const Object *viewer ) const;   ///< on another order's route and going to move on (see AIChannelMove.cpp)
 	Real getChannelContactSpeed() const { return m_channelContactSpeed; }
 	Real getChannelVcmd() const { return m_channelVcmd; }
 	Int  getChannelVcmdDir() const { return m_channelVcmdDir; }
@@ -442,6 +447,12 @@ public:
 	void setChannelPoint( Int i ) { m_channelPoint = i; }
 	Bool getChannelRejoin() const { return m_channelRejoin; }
 	void setChannelRejoin( Bool b ) { m_channelRejoin = b; }
+	Bool getChannelOwnPath() const { return m_channelOwnPath; }
+	Bool friend_carriesOutChannelOrder() const;		///< Retro42 channel move: the unit has not finished the group order whose id it has
+	UnsignedInt getChannelAsideFor() const { return m_channelAsideFor; }	///< the group order whose way this unit was told to leave (0: none)
+	void setChannelAsideFor( UnsignedInt id ) { m_channelAsideFor = id; }
+	void friend_channelOwnMove( const Coord3D *pos, CommandSourceType cmdSource, Bool rejoin );	///< a move the unit's order gives it: back to its route, or on its own path to its place
+	void friend_channelActivityDropped();	///< the unit's current activity is dropped (a new command)
 	UnsignedInt getChannelStopped() const { return m_channelStopped; }
 	void setChannelStopped( UnsignedInt f ) { m_channelStopped = f; }
 	UnsignedInt getChannelLaneFrame() const { return m_channelLaneFrame; }
@@ -455,7 +466,8 @@ public:
 	void setChannelHeldDepth( Int n ) { m_channelHeldDepth = n; }
 	static constexpr Real CHANNEL_NO_STEER = 1.0e9f;   ///< getChannelSteerT: no offset published
 	Bool getChannelBypass( Coord3D *spot ) const { if (m_channelBypass) { spot->x = m_channelBypassX; spot->y = m_channelBypassY; } return m_channelBypass; }   ///< the place beyond an obstacle this unit is driving to on its own side of it
-	void setChannelBypass( Bool on, Real x = 0.0f, Real y = 0.0f ) { m_channelBypass = on; m_channelBypassX = x; m_channelBypassY = y; m_channelSideMove = FALSE; }
+	void setChannelBypass( Bool on, Real x = 0.0f, Real y = 0.0f, Real s = 0.0f ) { m_channelBypass = on; m_channelBypassX = x; m_channelBypassY = y; m_channelBypassS = s; m_channelSideMove = FALSE; }
+	Real getChannelBypassS() const { return m_channelBypassS; }   ///< where along the route that place lies
 	Bool getChannelSideMove() const { return m_channelBypass && m_channelSideMove; }   ///< the place it is driving to is one abreast of it (a waiting row closing up)
 	void setChannelSideMove( Bool on ) { m_channelSideMove = on; }
 
@@ -835,6 +847,7 @@ private:
 	ICoord2D		m_pathfindGoalCell;					///< Cell we are moving towards.
 	ICoord2D		m_pathfindCurCell;					///< Cell we are currently occupying.
 	Int					m_blockedFrames;						///< Number of frames we've been blocked.
+	ObjectID		m_blockedBy;								///< Retro42: the body the last block was reported against (derived, not saved)
 	Real				m_curMaxBlockedSpeed;				///< Max speed we can have and not run into blocking things.
 	Real				m_bumpSpeedLimit;						///< Max speed after bumping a unit.
 	UnsignedInt	m_ignoreCollisionsUntil;		///< Timer to cheat if we get stuck.
@@ -876,6 +889,7 @@ private:
 	Int					m_channelHeldDepth;						///< Retro42 channel move: place in a live line, 1 = driven (recomputed every update; not saved)
 	Bool				m_channelBypass;						///< Retro42 channel move: driving past an obstacle on the far side of it from the band (not saved)
 	Real				m_channelBypassX, m_channelBypassY;		///< ... to this place, where the band takes it in again
+	Real				m_channelBypassS;						///< ... which lies this far along the route
 	Bool				m_channelSideMove;						///< Retro42 channel move: that place is abreast of the unit, in a waiting row closing up (not saved)
 	Bool				m_channelPreset;						///< Retro42 channel move: the lateral target was assigned at dispatch; onEnter keeps it (not saved)
 	Int					m_channelRow;								///< Retro42 channel move: dispatch row (0 = front), -1 once released; a row leaves when the row ahead has moved one length
@@ -886,11 +900,16 @@ private:
 	Real				m_channelVcmd;								///< Retro42 channel move: last commanded speed, for the rate limit (saved with the unit)
 	Real				m_channelAim;								///< Retro42 channel move: last frame's aim distance along the route, for its rate limit (0: none yet)
 	Real				m_channelContactSpeed;						///< Retro42 channel move: the touched body's speed along my heading (derived each frame, not saved)
+	Bool				m_channelCrossingGround;		///< Retro42 channel move: crossing such ground, to its far side whatever closes ahead
+	Bool				m_channelHeldBeforeGround;	///< Retro42 channel move: stopped in my file before ground of another order that lies across my route
 	Bool				m_channelContactOutsider;		///< Retro42 channel move: the body I stop for is a STOPPED non-member — an obstacle to path round, not a queue to wait in (derived each frame, not saved)
 	Bool				m_channelContact;						///< Retro42 channel move: this frame my body touches a body ahead of me; I stop for it (derived each frame, not saved)
 	Int					m_channelPoint;							///< Retro42 channel move: index of the claimed stop point, -1 while none
 	Bool				m_channelRejoin;						///< Retro42 channel move: on a short path back to the channel; re-enter the channel move when it ends
 	UnsignedInt			m_channelStopped;						///< Retro42 channel move: frames stopped behind something that is not a moving member
+	Bool				m_channelOwnPath;						///< Retro42 channel move: the unit is on an ordinary path its order gave it, to its place
+	UnsignedInt			m_channelAsideFor;					///< Retro42 channel move: the group order whose way this unit is leaving on that order's request
+	Bool				m_channelOwnCommand;				///< Retro42 channel move: the command being given now comes from the unit's order (not saved)
 	Real				m_channelS;								///< Retro42 channel move: own arc length this frame (derived, not saved)
 	Real				m_channelT;								///< Retro42 channel move: own lateral offset this frame (derived, not saved)
 	Coord3D						m_locomotorGoalData;

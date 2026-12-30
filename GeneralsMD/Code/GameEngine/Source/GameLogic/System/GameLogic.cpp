@@ -4613,6 +4613,39 @@ void GameLogic::update()
 							else
 								fprintf(stderr, "[SCENARIO] bad hostile spec %d,%d\n", pA, pB);
 						}
+						else if (strcmp(buf, "allied") == 0)
+						{
+							// allied=<pA>,<pB> — the units of two players treat each other as ALLIES (two
+							// armies of different players that are friends). Set between the teams the
+							// units are on, not between the players: a match in which all players left
+							// are allies of each other ends at once.
+							char* tok = strtok(val, ",");
+							Int pA = tok ? atoi(tok) : -1;
+							tok = strtok(nullptr, ",");
+							Int pB = tok ? atoi(tok) : -1;
+							Player* plA = (pA >= 0 && pA < ThePlayerList->getPlayerCount())
+								? ThePlayerList->getNthPlayer(pA) : nullptr;
+							Player* plB = (pB >= 0 && pB < ThePlayerList->getPlayerCount())
+								? ThePlayerList->getNthPlayer(pB) : nullptr;
+							Object* oA = nullptr; Object* oB = nullptr;
+							for (Object* o = TheGameLogic->getFirstObject(); o && plA && plB; o = o->getNextObject())
+							{
+								Player* op = o->getControllingPlayer();
+								if (!op || o->getTeam() == nullptr || o->isKindOf(KINDOF_STRUCTURE)) continue;
+								if (!oA && op == plA) oA = o;
+								if (!oB && op == plB) oB = o;
+							}
+							if (oA && oB)
+							{
+								oA->getTeam()->setOverrideTeamRelationship(oB->getTeam()->getID(), ALLIES);
+								oB->getTeam()->setOverrideTeamRelationship(oA->getTeam()->getID(), ALLIES);
+								fprintf(stderr, "[SCENARIO] units of players %d (%s) and %d (%s) set ALLIED: relation A->B=%d B->A=%d (ALLIES=%d)\n",
+									pA, plA->getSide().str(), pB, plB->getSide().str(),
+									(Int)oA->getRelationship(oB), (Int)oB->getRelationship(oA), (Int)ALLIES);
+							}
+							else
+								fprintf(stderr, "[SCENARIO] bad allied spec %d,%d (a player has no units)\n", pA, pB);
+						}
 						else if (strcmp(buf, "gate") == 0)
 						{
 							char* tok = strtok(val, ",");

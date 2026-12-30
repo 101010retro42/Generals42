@@ -970,7 +970,7 @@ Bool AIGroup::friend_computeGroundPath( const Coord3D *pos, CommandSourceType cm
 						 centerVehicle->getCrusherLevel() > 0,
 						 2.0f * centerVehicle->getGeometryInfo().getBoundingCircleRadius(),
 						 numVehicles + numInfantry );
-		// GENERALS42_LEADBACK=1 (opt-in): a member standing BEHIND the route's first node has no
+		// GENERALS42_LEADBACK (default 1, 0 = off): a member standing BEHIND the route's first node has no
 		// channel under it. The channel is carried back along the first segment's direction, but
 		// where that segment is a short jog round an obstacle the direction does not point at the
 		// army's rear and the extension stops at the obstacle. When a ground vehicle of the order
@@ -1052,10 +1052,6 @@ static Bool channelMoveOn()
 
 Bool AIGroup::friend_moveAlongChannel( const Coord3D *pos, CommandSourceType cmdSource, std::set<Object *>& handled )
 {
-	if (!friend_computeGroundPath( pos, cmdSource ))
-		return false;
-	if (!m_channel.isValid())
-		return false;
 	std::vector<Object *> movers;
 	for (std::list<Object *>::iterator i = m_memberList.begin(); i != m_memberList.end(); ++i)
 	{
@@ -1068,6 +1064,54 @@ Bool AIGroup::friend_moveAlongChannel( const Coord3D *pos, CommandSourceType cmd
 		movers.push_back( obj );
 	}
 	if (movers.size() < 2)
+		return false;
+	// The same order again: every mover is a member of one order that is still under way (it
+	// moves on it, is on its way back to it, or stands parked as its member), that order has no
+	// other members, and its goal is within one place of the new one. Then nothing is new: the
+	// route, the places and what each member has decided stay as they are. An order that is laid
+	// again deals its places out again, and members already steering to a place get another.
+	// (GENERALS42_SAMEORDER=0: every order is a new order.)
+	{
+		static const Bool s_same = getenv("GENERALS42_SAMEORDER") == nullptr || atoi( getenv("GENERALS42_SAMEORDER") ) != 0;
+		const UnsignedInt id = movers[0]->getAIUpdateInterface()->getChannelID();
+		Bool same = s_same && id != 0;
+		Int underWay = 0;
+		Real pitch = 0.0f;
+		for (size_t m = 0; same && m < movers.size(); ++m)
+		{
+			AIUpdateInterface *ai = movers[m]->getAIUpdateInterface();
+			if (ai->getChannelID() != id) same = false;
+			else if (ai->getAIStateType() == AI_CHANNEL_MOVE || ai->getChannelRejoin()) ++underWay;
+			else if (!ai->isIdle()) same = false;
+			const Real dia = 2.0f * movers[m]->getGeometryInfo().getBoundingCircleRadius();
+			if (dia > pitch) pitch = dia;
+		}
+		AI::MoveChannel *mc = (same && underWay > 0) ? TheAI->findMoveChannel( id ) : nullptr;
+		if (mc != nullptr && mc->members == (Int)movers.size()
+				&& sqr( mc->goal.x - pos->x ) + sqr( mc->goal.y - pos->y ) <= sqr( pitch ))
+		{
+			// Given again within a second, the order is urgent (AI.cpp, orderHasWay).
+			// (GENERALS42_URGENT_FRAMES: the time, in logic frames; default 30.)
+			static const Int s_urgentFrames = getenv("GENERALS42_URGENT_FRAMES") != nullptr ? atoi( getenv("GENERALS42_URGENT_FRAMES") ) : 30;
+			const UnsignedInt now = TheGameLogic->getFrame();
+			if ((Int)(now - mc->orderFrame) <= s_urgentFrames && !mc->urgent)
+			{
+				mc->urgent = true;
+				TheAI->orderBecameUrgent( mc );
+			}
+			mc->orderFrame = now;
+#ifdef SAGE_TEST_HOOKS
+			if (getenv("GENERALS42_CHANLOG") != nullptr)
+				fprintf(stderr, "[SAMEORDER] f%d ch=%u members=%d under way %d urgent %d\n", (Int)now, id, mc->members, underWay, mc->urgent ? 1 : 0);
+#endif
+			for (size_t m = 0; m < movers.size(); ++m)
+				handled.insert( movers[m] );
+			return true;
+		}
+	}
+	if (!friend_computeGroundPath( pos, cmdSource ))
+		return false;
+	if (!m_channel.isValid())
 		return false;
 	const UnsignedInt id = TheAI->registerMoveChannel( m_channel, *pos, (Int)movers.size() );
 	{
@@ -1130,6 +1174,8 @@ Bool AIGroup::friend_moveAlongChannel( const Coord3D *pos, CommandSourceType cmd
 		TheAI->pathfinder()->removeGoal( obj );
 		obj->setFormationID( NO_FORMATION_ID );
 		obj->getAIUpdateInterface()->aiMoveAlongChannel( id, pos, cmdSource, frac, TRUE );
+		if (obj->getAIUpdateInterface()->getChannelID() != id)
+			continue;   // it did not take the order
 		// where it starts: the exit rule holds a tank that has not yet moved a length from here
 		obj->getAIUpdateInterface()->setChannelStartS( m_channel.project( *obj->getPosition(), -1 ).s );
 	}
@@ -1217,6 +1263,7 @@ Bool AIGroup::friend_moveAlongChannel( const Coord3D *pos, CommandSourceType cmd
 				for (Int j = 1; j <= n; ++j)
 				{
 					Object *obj = byT[match[j] - 1].second;
+					if (obj->getAIUpdateInterface()->getChannelID() != id) continue;
 					if (s_shiftClaim && std::find( m_shiftWalled.begin(), m_shiftWalled.end(), obj->getID() ) != m_shiftWalled.end())
 						continue;
 					++kept;

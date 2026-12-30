@@ -346,18 +346,83 @@ public:
 		GroupChannel channel;
 		Coord3D      goal;      ///< the clicked destination
 		Int          members;   ///< units dispatched on it
-		Int          refs;      ///< members still moving on it; freed at zero
+		Int          refs;      ///< members still moving on it
 		std::vector<ChannelStopPoint> points;   ///< where the members come to rest (see GroupChannel::buildStopPoints)
 		std::vector<Int> pointVia;   ///< per stop point, the point a unit passes to reach it (-1: reached from open ground); derived from the layout on first use, not saved
 		std::vector<Int> pointDepth; ///< per stop point, how many points lie on the way in to it
 		Bool         shift;      ///< the order is a shift: the whole group stood within reach of its layout at dispatch and every member got its stop point then (not saved)
 		Real         parkedEdge; ///< farthest distance from the click at which a member has parked: the army's real edge
+		// The stretch of the route the members under way occupy and their left and right edge, collected over one
+		// frame and read in the next, so every member reads one value whatever the update order. Not saved.
+		Real         frontS, tailS, leftEdge;
+		Real         frontNext, tailNext, leftNext;
+		Real         rightEdge = 1.0e9f, rightNext = 1.0e9f;
+		UnsignedInt  spanFrame;
+		ObjectID     spanMember;          ///< one of those members: whose order this is
+		UnsignedInt  meetCheckFrame;      ///< the last frame the routes of other orders were compared with this one
+		Bool         oncoming;            ///< another order comes against this one along the same ground
+		Real         oncomingToS;         ///< ... and how far along this route the last of it is: a member past that has nothing coming against it
+		std::vector<UnsignedInt> oncomingWith;	///< the orders that come against this one now and pass it side by side (not saved)
+		Real         oncomingAhead = 1.0e9f; ///< ... and how far this order's first member drives before it meets the first member of such an order (not saved)
+		Bool         passLeft = false;    ///< ... and the side this order passes them on: false right, true left (not saved, read from the record below)
+		Real         passLine = 0.0f;     ///< ... and the line across this route that its members keep on that side of (not saved, read from the record below)
+		Real         passOther = 0.0f;    ///< ... and how wide that order's members stand now (not saved, read from the registry)
+		struct Beside
+		{
+			UnsignedInt other;
+			Bool yes;                ///< the two pass side by side (with the rule of the ground between orders; without it always)
+			Bool left = false;       ///< each passes on its left (false: on its right)
+			Real lineYoung = 0.0f;   ///< the line between the two, as an offset across the younger order's route
+			Real lineOld = 0.0f;     ///< ... and across the older order's route
+		};
+		std::vector<Beside> beside;       ///< against each order that came against this one: how the two pass (decided once, kept in the younger order's record)
 		Real         paceVmax;   ///< the slowest member's top speed at dispatch (GENERALS42_GROUPPACE=1 caps everyone to it)
+		// Ground shared with other orders (AI::groundOfOrders). The members under way give the
+		// order's extent across its route; from its last member to the end of its route, that wide,
+		// is the order's ground. For an order that does not have the way, the ground of those that
+		// do is a wall inside its band: per CLAIM_STRETCH of this route, the part of the band's
+		// width that ground covers (Lo > Hi: none). Collected each frame, not saved.
+		enum { CLAIM_STRETCH = 40 };
+		Real         extLo = 1.0e9f, extHi = -1.0e9f, extLoNext = 1.0e9f, extHiNext = -1.0e9f;
+		std::vector<Real> groundLo, groundHi;
+		UnsignedInt  groundFrame = 0;
+		Bool         groundKnown = false;         ///< the ground on this route has been laid with this order's own members known
+		struct Unplaced { Real s, t; ObjectID id; };
+		std::vector<Unplaced> unplaced, unplacedNext;   ///< the members under way that hold no place at the end yet (collected each frame)
+		std::vector<Real> memberS, memberSNext;   ///< where along the route each member under way is (collected each frame)
+		std::vector<Real> memberT, memberTNext;   ///< ... and where across it
+		std::vector<char> memberHeld, memberHeldNext; ///< ... and whether it is stopped before another order's ground, or has stood for half a second
+		Real topSpeed = 0.0f, topSpeedNext = 0.0f; ///< the top speed of the fastest member under way (collected each frame)
+		Real lowSpeed = 0.0f, lowSpeedNext = 0.0f; ///< ... and of the slowest
+		UnsignedInt orderFrame = 0;               ///< the frame this order was last given
+		Bool urgent = false;                      ///< the order was given again within a short time (AI::orderBecameUrgent)
+		struct WayOver { UnsignedInt other; Bool mine; Bool clearing; };   ///< clearing: the way changed hands, and members of the order that had it are still leaving it
+		std::vector<WayOver> wayOver;             ///< against each order that was under way when this one started: which of the two has the way (decided once)
+		std::vector<Real> groundFlow;             ///< per stretch: how much of its owner's direction of travel points to this route's left (-1..1)
+		std::vector<Real> groundAlong;            ///< per stretch: how much of its owner's direction of travel points along this route (-1 against it .. 1 with it)
+		std::vector<Real> waySpeed;               ///< per stretch: the top speed of the order whose way lies on it
+		std::vector<Real> wayLo, wayHi;           ///< per stretch: the part of this route's width the way of such an order lies on (wayHi < wayLo: none)
+		std::vector<UnsignedByte> groundWay;      ///< per stretch: the way of such an order lies on it, from its last member on, also between its groups
+		std::vector<Real> holeLo, holeHi;         ///< per stretch: the widest free interval inside groundLo..groundHi (holeHi < holeLo: none)
+		UnsignedInt  heldFrame = 0;     ///< the last frame a member of this order stood before ground of another order that lies across its route
+		UnsignedInt  sharedFrame = 0;   ///< the last frame this order's ground was laid onto another order's route
+		// How far this order's members still stand into such ground, on its right side [0] and on its
+		// left side [1]: the members of a side move over by that much together (collected each frame).
+		Real         overSide[2] = { 0.0f, 0.0f }, overSideNext[2] = { 0.0f, 0.0f };
+		Real         spanSide[2] = { 0.0f, 0.0f }, spanSideNext[2] = { 0.0f, 0.0f };   ///< how far out from the ground the outermost member on each side stands
 	};
 	Bool sameMoveOrder( UnsignedInt a, UnsignedInt b );   ///< two channel ids of one order
 	UnsignedInt registerMoveChannel( const GroupChannel& channel, const Coord3D& goal, Int members );
 	MoveChannel* findMoveChannel( UnsignedInt id );
-	void releaseMoveChannel( UnsignedInt id );
+	void orderBecameUrgent( MoveChannel *mc );                       ///< an order was given again within a short time: it gets the way over the same player's other orders
+	Bool orderHasWay( MoveChannel *o, MoveChannel *mc, Real file );
+	Bool orderComesBefore( const MoveChannel *first, const MoveChannel *second ) const;   ///< does first have the way over second through other orders between them?
+	Bool freeMoverWaits( const Object *obj, const Coord3D &towards );  ///< a vehicle on an ordinary path stops before the way of a group order while ground of it lies where the vehicle would cross
+	void parkedLeaveWay( MoveChannel *mc, Real file );               ///< idle vehicles of the order's player on its way ahead of it move off it   ///< of two orders that want the same ground, does o have the way?
+	void groundOfOrders( MoveChannel *mc, Real file );   ///< fills mc->groundLo/groundHi: the ground of the orders that have the way, on this order's route
+	void noteOncomingOrders( MoveChannel *mc, Real lead, Real file );   ///< sets mc->oncoming: another order comes against it along the same ground
+	void releaseMoveChannel( UnsignedInt id );      ///< a member no longer moves on it
+	void freeFinishedMoveChannels();                ///< deletes the orders that no unit is carrying out any more
 	Bool hasPendingMoveWaves() const { return !m_moveWaves.empty(); }
 
 protected:
