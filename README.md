@@ -9,8 +9,10 @@ groundwork this fork stands on — we expect to keep syncing from it.
 
 ## Goals
 
-- A native, Vulkan-only graphics backend — and cleaning out everything non-Vulkan that
-  remains from the porting era.
+- One and the same backend on Windows and Linux, and on mobile devices in the future: Vulkan
+  for graphics, SDL3 for window and input, SDL3_mixer for sound. No separate version of the
+  game for each system.
+- Cleaning out everything non-Vulkan that remains from the porting era.
 - Fun quality-of-life upgrades.
 - Unit AI upgrades — judged by play-testing: a behavior has to feel right in a real match.
 
@@ -92,8 +94,8 @@ every machine.
 - Make sure the campaigns still play through cleanly.
 - Finish the non-Vulkan cleanup: the remaining D3D8-era compatibility scaffolding goes away
   once nothing needs it.
-- It should even work on an Android tablet some day; the code should not care what
-  architecture it runs on.
+- Prepare for mobile: the same backend should run on an Android tablet some day, so the code
+  should not care what processor it runs on. Touch controls would come with that.
 - Localization for the new interface pages.
 
 ## Longer term — where we're going
