@@ -3496,7 +3496,7 @@ IDirect3DTexture8 * DX8Wrapper::_Create_DX8_Texture
 	if (!SUCCEEDED(ret)) {
 		StringClass format_name(0, true);
 		Get_WW3D_Format_Name(static_cast<WW3DFormat>(format), format_name);
-		fprintf(stderr, "[GeneralsX] _Create_DX8_Texture FAILED: hresult=0x%08X %dx%d fmt=%s mips=%d pool=%d rendertarget=%d\n",
+		fprintf(stderr, "[Generals42] _Create_DX8_Texture FAILED: hresult=0x%08X %dx%d fmt=%s mips=%d pool=%d rendertarget=%d\n",
 			ret, (int)width, (int)height, format_name.str(), (int)mip_level_count, (int)pool, (int)rendertarget);
 	}
 #endif

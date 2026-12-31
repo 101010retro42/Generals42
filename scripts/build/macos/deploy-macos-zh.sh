@@ -1,6 +1,6 @@
 #!/bin/bash
 # GeneralsX @build BenderAI 24/02/2026 Deploy macOS build to runtime directory
-# Copies GeneralsXZH binary and required dylibs to ~/GeneralsX/GeneralsZH (legacy fallback: ~/GeneralsX/GeneralsMD)
+# Copies Generals42ZH binary and required dylibs to ~/Generals42/GeneralsZH (legacy fallback: ~/Generals42/GeneralsMD)
 
 set -e
 
@@ -13,8 +13,11 @@ SDL3_IMAGE_LIB_DIR="${BUILD_DIR}/_deps/sdl3_image-build"
 FONTCONFIG_ETC_DIR="${BUILD_DIR}/vcpkg_installed/arm64-osx/etc/fonts"
 GAMESPY_LIB="${BUILD_DIR}/libgamespy.dylib"
 # GeneralsX @bugfix BenderAI 01/04/2026 Align deploy runtime selection with launcher logic by preferring the directory that contains .big assets.
-PREFERRED_RUNTIME_DIR="${HOME}/GeneralsX/GeneralsZH"
-LEGACY_RUNTIME_DIR="${HOME}/GeneralsX/GeneralsMD"
+# Retro42: the game folder; an existing ~/GeneralsX (the earlier name) keeps being used.
+GAME_ROOT="${HOME}/Generals42"
+if [[ ! -d "${GAME_ROOT}" && -d "${HOME}/GeneralsX" ]]; then GAME_ROOT="${HOME}/GeneralsX"; fi
+PREFERRED_RUNTIME_DIR="${GAME_ROOT}/GeneralsZH"
+LEGACY_RUNTIME_DIR="${GAME_ROOT}/GeneralsMD"
 RUNTIME_DIR="${PREFERRED_RUNTIME_DIR}"
 
 if [[ -d "${PREFERRED_RUNTIME_DIR}" && -n "$(compgen -G "${PREFERRED_RUNTIME_DIR}/*.big" 2>/dev/null)" ]]; then
@@ -37,9 +40,9 @@ for sdk_candidate in "${HOME}/VulkanSDK"/*/macOS; do
         VULKAN_SDK_ROOT="${sdk_candidate}"
     fi
 done
-BINARY_SRC="${BUILD_DIR}/GeneralsMD/GeneralsXZH"
+BINARY_SRC="${BUILD_DIR}/GeneralsMD/Generals42ZH"
 
-echo "Deploying GeneralsXZH (macOS) to ${RUNTIME_DIR}"
+echo "Deploying Generals42ZH (macOS) to ${RUNTIME_DIR}"
 
 if [[ ! -f "${BINARY_SRC}" ]]; then
     echo "ERROR: Binary not found at ${BINARY_SRC}"
@@ -53,9 +56,9 @@ fi
 
 mkdir -p "${RUNTIME_DIR}"
 
-echo "  Copying GeneralsXZH..."
-cp -v "${BINARY_SRC}" "${RUNTIME_DIR}/GeneralsXZH"
-chmod +x "${RUNTIME_DIR}/GeneralsXZH"
+echo "  Copying Generals42ZH..."
+cp -v "${BINARY_SRC}" "${RUNTIME_DIR}/Generals42ZH"
+chmod +x "${RUNTIME_DIR}/Generals42ZH"
 
 echo "  Copying SDL3 libraries..."
 cp -v "${SDL3_LIB_DIR}"/libSDL3.0.dylib "${RUNTIME_DIR}/"
@@ -192,7 +195,8 @@ fi
 
 # GeneralsX @bugfix felipebraz 12/07/2026 Default CNC_GENERALS_PATH to ~/GeneralsX/Generals if empty (Issue #205)
 if [[ -z "\${CNC_GENERALS_PATH:-}" ]]; then
-    export CNC_GENERALS_PATH="\${HOME}/GeneralsX/Generals"
+    export CNC_GENERALS_PATH="\${HOME}/Generals42/Generals"
+    if [[ ! -d "\${CNC_GENERALS_PATH}" ]]; then export CNC_GENERALS_PATH="\${HOME}/GeneralsX/Generals"; fi   # the earlier name
 fi
 
 # Auto-detect base Generals install path
@@ -206,14 +210,14 @@ fi
 # every loose INI / asset and only sees what is bundled inside the BIG files.
 cd "\${SCRIPT_DIR}"
 
-"./GeneralsXZH" "\$@" 2>&1 | grep --line-buffered -v "Unimplemented render state D3DRS_PATCHSEGMENTS" | grep --line-buffered -v "No accelerated colorspace conversion"
+"./Generals42ZH" "\$@" 2>&1 | grep --line-buffered -v "Unimplemented render state D3DRS_PATCHSEGMENTS" | grep --line-buffered -v "No accelerated colorspace conversion"
 exit \${PIPESTATUS[0]}
 WRAPPER
 chmod +x "${RUNTIME_DIR}/run.sh"
 
 echo ""
 echo "Deploy complete"
-echo "   Executable: ${RUNTIME_DIR}/GeneralsXZH"
+echo "   Executable: ${RUNTIME_DIR}/Generals42ZH"
 echo "   SDL3 libs:  ${RUNTIME_DIR}/libSDL3*.dylib"
 echo "   GameSpy:    ${RUNTIME_DIR}/libgamespy.dylib"
 echo "   Vulkan:     ${RUNTIME_DIR}/libvulkan.dylib"
@@ -229,4 +233,4 @@ echo "   Wrapper:    ${RUNTIME_DIR}/run.sh"
 echo ""
 echo "Run with:"
 echo "  ${PROJECT_ROOT}/scripts/build/macos/run-macos-zh.sh -win"
-echo "  or: cd ~/GeneralsX/GeneralsZH && ./run.sh -win"
+echo "  or: cd ~/Generals42/GeneralsZH && ./run.sh -win"

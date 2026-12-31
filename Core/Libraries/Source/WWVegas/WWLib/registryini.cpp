@@ -1,4 +1,5 @@
 #include "registryini.h"
+#include "userfolder.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -58,32 +59,35 @@ namespace {
 	#ifdef _WIN32
 		const char *appData = getenv("APPDATA");
 		if (appData != nullptr && appData[0] != '\0') {
-			return std::string(appData) + "\\GeneralsX";
+			return std::string(appData) + "\\" + UserFolderName(appData);
 		}
 
 		const char *userProfile = getenv("USERPROFILE");
 		if (userProfile != nullptr && userProfile[0] != '\0') {
-			return std::string(userProfile) + "\\AppData\\Roaming\\GeneralsX";
+			const std::string roaming = std::string(userProfile) + "\\AppData\\Roaming\\";
+			return roaming + UserFolderName(roaming);
 		}
 	#else
 		const char *home = getenv("HOME");
 		#ifdef __APPLE__
 			if (home != nullptr && home[0] != '\0') {
-				return std::string(home) + "/Library/Application Support/GeneralsX";
+				const std::string support = std::string(home) + "/Library/Application Support/";
+				return support + UserFolderName(support);
 			}
 		#else
 			const char *xdgConfigHome = getenv("XDG_CONFIG_HOME");
 			if (xdgConfigHome != nullptr && xdgConfigHome[0] != '\0') {
-				return std::string(xdgConfigHome) + "/GeneralsX";
+				return std::string(xdgConfigHome) + "/" + UserFolderName(xdgConfigHome);
 			}
 
 			if (home != nullptr && home[0] != '\0') {
-				return std::string(home) + "/.config/GeneralsX";
+				const std::string config = std::string(home) + "/.config/";
+				return config + UserFolderName(config);
 			}
 		#endif
 	#endif
 
-		return "GeneralsX";
+		return "Generals42";
 	}
 
 	std::string GetRegistryIniPath()

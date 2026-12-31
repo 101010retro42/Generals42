@@ -50,7 +50,7 @@ static char          s_latestTag[128] = {0};
 // ---------------------------------------------------------------------------
 const char* UpdateChecker::getReleasesUrl()
 {
-    return "https://api.github.com/repos/fbraz3/GeneralsX/releases/latest";
+    return "https://api.github.com/repos/101010retro42/Generals42/releases/latest";
 }
 
 // ---------------------------------------------------------------------------
@@ -160,7 +160,7 @@ static int SDLCALL threadFunc(void* /*userData*/)
     }
 
     curl_easy_setopt(curl, CURLOPT_URL, UpdateChecker::getReleasesUrl());
-    curl_easy_setopt(curl, CURLOPT_USERAGENT, "GeneralsX/update-checker");
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, "Generals42/update-checker");
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curlWriteCallback);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &responseBody);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 8L);         // total timeout (s)
@@ -206,7 +206,7 @@ static int SDLCALL threadFunc(void* /*userData*/)
 
     // Compare publication date of the remote release against the local build's
     // commit timestamp. Date comparison is tag-format-agnostic: it works for
-    // "GeneralsX-Beta-3", "v1.0.0", or any future scheme without modification.
+    // "Generals42-Beta-3", "v1.0.0", or any future scheme without modification.
     // In force mode: any non-empty response is treated as "update available".
     const bool forceCheck = SDL_getenv("GENERALS_FORCE_UPDATE_CHECK") != nullptr;
 

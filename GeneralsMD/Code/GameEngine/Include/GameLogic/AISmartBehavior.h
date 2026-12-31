@@ -57,7 +57,7 @@ namespace SmartAI
 	};
 	Bool isFeatureEnabled( SmartFeature f );
 
-	// ⚠️⚠️ ONE answer to "may a GeneralsX behaviour change act here at all", for every such change --
+	// ⚠️⚠️ ONE answer to "may a Generals42 behaviour change act here at all", for every such change --
 	// the SmartAI features, the unit stances, the long-range standoff, guard settle-facing, and
 	// anything added later. Today it means "not in the menu background".
 	//

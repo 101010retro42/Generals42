@@ -1,7 +1,7 @@
-# SagePatch — Casual QoL Extras for GeneralsX
+# SagePatch — Casual QoL Extras for Generals42
 
 SagePatch is an optional, drop-in patch that adds quality-of-life features to
-GeneralsX without modifying the game source. Inspired by the casual subset of
+Generals42 without modifying the game source. Inspired by the casual subset of
 GenTool, it ships as a separate shared library that is loaded via the platform's
 preload mechanism plus a small `GameData` INI override that the engine picks up
 at startup.
@@ -24,7 +24,7 @@ the original GenTool available.
 
 | Feature | Trigger | Notes |
 |---|---|---|
-| Screenshot | `F11` | PNG saved to `~/Pictures/GeneralsX/`. macOS: `screencapture`. Linux: ImageMagick `import` (X11) or `gnome-screenshot`. |
+| Screenshot | `F11` | PNG saved to `~/Pictures/Generals42/`. macOS: `screencapture`. Linux: ImageMagick `import` (X11) or `gnome-screenshot`. |
 | Cursor lock toggle | `Scroll Lock` | Confines mouse to the game window. SDL3 — works on every platform. |
 | Brightness up | `Ctrl + Page Up` | +8 step on the gamma curve, range −128…+128. |
 | Brightness down | `Ctrl + Page Down` | −8 step. macOS: CoreGraphics. Linux: XF86VidMode (X11 only — no-op under Wayland). |
@@ -62,7 +62,7 @@ upstream MoltenVK ships the DrawIndex emulation patch.
 cmake --preset macos-vulkan -DRTS_BUILD_OPTION_SAGE_PATCH=ON
 cmake --build build/macos-vulkan --target z_generals -j$(sysctl -n hw.logicalcpu)
 ./scripts/build/macos/deploy-macos-zh.sh
-~/GeneralsX/GeneralsZH/run.sh -win
+~/Generals42/GeneralsZH/run.sh -win
 ```
 
 (The `macos-vulkan` preset already sets the flag `ON`.)
@@ -73,7 +73,7 @@ cmake --build build/macos-vulkan --target z_generals -j$(sysctl -n hw.logicalcpu
 cmake --preset linux64-deploy -DRTS_BUILD_OPTION_SAGE_PATCH=ON
 cmake --build build/linux64-deploy --target z_generals -j$(nproc)
 ./scripts/build/linux/deploy-linux-zh.sh
-~/GeneralsX/GeneralsZH/run.sh -win
+~/Generals42/GeneralsZH/run.sh -win
 ```
 
 (The `linux64-deploy` preset does **not** set the flag automatically — opt in
@@ -82,7 +82,7 @@ explicitly.)
 ### Disabling at runtime (no rebuild)
 
 ```bash
-SAGE_PATCH_DISABLED=1 ~/GeneralsX/GeneralsZH/run.sh -win
+SAGE_PATCH_DISABLED=1 ~/Generals42/GeneralsZH/run.sh -win
 ```
 
 This skips the preload step. The INI override remains active — delete
@@ -91,7 +91,7 @@ This skips the preload step. The INI override remains active — delete
 ## Architecture
 
 ```
-Game process (GeneralsXZH)
+Game process (Generals42ZH)
     │
     ├── DYLD_INSERT_LIBRARIES (macOS) / LD_PRELOAD (Linux) → libsage_patch.{dylib,so}
     │       │
@@ -118,7 +118,7 @@ era exposed no other plugin surface. On macOS and Linux we have:
   touching the host SDL3 library.
 - **OS-native window capture** — both platforms expose tools that snapshot
   a single window without graphics-pipeline hooks.
-- **Engine INI overrides** — the GeneralsX INI loader merges files in
+- **Engine INI overrides** — the Generals42 INI loader merges files in
   `Data/INI/Default/<Subsystem>/`, so parameter tweaks need zero code.
 
 This keeps SagePatch ~600 lines instead of the ~3000-line full COM proxy
@@ -127,7 +127,7 @@ that a Windows-style implementation would require.
 ## Already in the engine — no patch needed
 
 These GenTool-era options are already first-class engine command-line flags
-in GeneralsX/TheSuperHackers (see `Common/CommandLine.cpp`). Use them
+in Generals42/TheSuperHackers (see `Common/CommandLine.cpp`). Use them
 directly with `run.sh`:
 
 | Flag | Effect |
@@ -143,11 +143,11 @@ directly with `run.sh`:
 
 Game-engine bug fixes from the GenTool changelog (Scud bug, Tunnel bug,
 Building bug, multiplayer movement crash, etc.) are handled **upstream by
-TheSuperHackers/GeneralsGameCode**, which is the parent of GeneralsX and
+TheSuperHackers/GeneralsGameCode**, which is the parent of Generals42 and
 maintained by the same author who wrote GenTool (xezon). The codebase
 already carries 170+ `@bugfix` annotations including the Tunnel System
 fixes by xezon. SagePatch does **not** duplicate those — duplicating fixes
-would only create merge conflicts when GeneralsX next syncs with upstream.
+would only create merge conflicts when Generals42 next syncs with upstream.
 
 ## Limits / what's *not* in scope
 

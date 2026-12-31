@@ -427,7 +427,7 @@ void GameEngine::init()
 			{
 				fprintf(f,
 					"; -----------------------------------------------------------------------------\n"
-					"; SagePatch - Casual QoL overrides for GeneralsX\n"
+					"; SagePatch - Casual QoL overrides for Generals42\n"
 					";\n"
 					"; Loaded by the engine after the BIG-archived Data/INI/GameData.ini, so values\n"
 					"; here override (not append to) the originals.\n"

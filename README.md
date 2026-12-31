@@ -123,7 +123,7 @@ and base Generals). This repository contains no game content.
 
 ```
 cmake --preset linux64-deploy
-cmake --build build/linux64-deploy --target GeneralsXZH
+cmake --build build/linux64-deploy --target Generals42ZH
 scripts/build/linux/deploy-linux-zh.sh
 ```
 

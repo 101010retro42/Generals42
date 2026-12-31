@@ -1,6 +1,6 @@
 # Getting the Game Files
 
-GeneralsX is an open-source engine port — it provides the launcher and runtime, but **cannot distribute the original game assets** due to copyright. You must own a legitimate copy of *Command & Conquer: Generals - Zero Hour* (or the base game) to play.
+Generals42 is an open-source engine port — it provides the launcher and runtime, but **cannot distribute the original game assets** due to copyright. You must own a legitimate copy of *Command & Conquer: Generals - Zero Hour* (or the base game) to play.
 
 We build and test against the [Steam version](https://store.steampowered.com/app/2732960/Command__Conquer_Generals_Zero_Hour/). Other retail releases may work, but are not officially supported.
 
@@ -30,14 +30,14 @@ If you already installed the game on Linux via Steam + Proton, you can use that 
    - `~/.local/share/Steam/steamapps/common/Command and Conquer Generals`
 2. Choose one of the following:
    - Copy the folder(s) to the recommended layout:
-     - `$HOME/GeneralsX/GeneralsZH` for Zero Hour
-     - `$HOME/GeneralsX/Generals` for the base game
+     - `$HOME/Generals42/GeneralsZH` for Zero Hour
+     - `$HOME/Generals42/Generals` for the base game
    - Keep files in the Steam directory and provide paths via environment variables when launching (advanced):
 
    ```bash
    CNC_GENERALS_ZH_PATH="$HOME/.steam/steam/steamapps/common/Command and Conquer Generals Zero Hour" \
    CNC_GENERALS_PATH="$HOME/.steam/steam/steamapps/common/Command and Conquer Generals" \
-   ./GeneralsXZH -win
+   ./Generals42ZH -win
    ```
 
    You can set these variables permanently in your shell profile if desired.
@@ -54,8 +54,8 @@ If you have access to a Windows PC or a Windows virtual machine:
    - `C:\Program Files (x86)\Steam\steamapps\common\Command and Conquer Generals`
 3. Copy the folder(s) to your Mac or Linux system via USB drive, network share, or cloud storage.
 4. Place them in the expected locations:
-   - `$HOME/GeneralsX/GeneralsZH` for Zero Hour
-   - `$HOME/GeneralsX/Generals` for the base game
+   - `$HOME/Generals42/GeneralsZH` for Zero Hour
+   - `$HOME/Generals42/Generals` for the base game
 
 ---
 
@@ -69,7 +69,7 @@ If you have access to a Windows PC or a Windows virtual machine:
 4. Locate the installed game files inside the CrossOver bottle (usually under `~/Library/Application Support/CrossOver/Bottles/<bottle-name>/drive_c/Program Files (x86)/Steam/steamapps/common/` on macOS).
 5. Copy the game folder(s) to the expected locations described above.
 
-> **Note**: CrossOver is only needed to download the game files. You do not need it to run GeneralsX — the GeneralsX engine runs natively on macOS and Linux.
+> **Note**: CrossOver is only needed to download the game files. You do not need it to run Generals42 — the Generals42 engine runs natively on macOS and Linux.
 
 ---
 
@@ -99,7 +99,7 @@ If you have access to a Windows PC or a Windows virtual machine:
 
 3. After the download completes, move the game folder to the expected location:
    ```bash
-   mv ./zh_files "$HOME/GeneralsX/GeneralsZH"
+   mv ./zh_files "$HOME/Generals42/GeneralsZH"
    ```
 
 ---

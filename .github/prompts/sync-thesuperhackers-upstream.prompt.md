@@ -7,16 +7,16 @@ agent: Bender
 
 # Sync TheSuperHackers Upstream
 
-Perform a full upstream sync from the `thesuperhackers` remote into this repository while preserving the working cross-platform nature of `GeneralsX`.
+Perform a full upstream sync from the `thesuperhackers` remote into this repository while preserving the working cross-platform nature of `Generals42`.
 
 ## Briefing
 
-`TheSuperHackers` and `GeneralsX` have different goals and this must drive every merge decision:
+`TheSuperHackers` and `Generals42` have different goals and this must drive every merge decision:
 
 - `TheSuperHackers` focuses on bug fixes, stability, optimizations, and merging the `Generals` and `GeneralsMD` codebases while preserving compatibility with the original Windows binaries.
-- `GeneralsX` focuses on making the game truly cross-platform with a modern stack based on SDL3 + Vulkan + MiniAudio + FFmpeg, without prioritizing original binary compatibility.
+- `Generals42` focuses on making the game truly cross-platform with a modern stack based on SDL3 + Vulkan + MiniAudio + FFmpeg, without prioritizing original binary compatibility.
 
-The repository is significantly behind upstream `TheSuperHackers`. The purpose of this sync is to import useful upstream improvements without regressing or dismantling the already functional cross-platform architecture in `GeneralsX`.
+The repository is significantly behind upstream `TheSuperHackers`. The purpose of this sync is to import useful upstream improvements without regressing or dismantling the already functional cross-platform architecture in `Generals42`.
 
 ## Required Workflow
 
@@ -30,12 +30,12 @@ The repository is significantly behind upstream `TheSuperHackers`. The purpose o
   - The document must include a list of the most important conflicts, the reasoning behind how they will be resolved, and any special considerations or constraints that will be applied during resolution.
   - For large or complex conflicts, outline the specific steps that will be taken to analyze and resolve them, including any reference materials or repository documentation that will be consulted.
   - The plan should also identify any areas of the codebase that are expected to be particularly risky or contentious during the merge, and how those risks will be mitigated.
-  - The upstream could be moved some files into a unified `Core/` directory, we need to follow the upstream structure but also preserve the cross-platform architecture of `GeneralsX`, so carefcul analysis will be required to reconcile these changes.
+  - The upstream could be moved some files into a unified `Core/` directory, we need to follow the upstream structure but also preserve the cross-platform architecture of `Generals42`, so carefcul analysis will be required to reconcile these changes.
   - Split the plan into sections if necessary to cover different subsystems or types of conflicts (for example: build system conflicts, platform abstraction conflicts, gameplay code conflicts, etc.).
 8. Load the plan into working memory and execute it step by step, documenting the outcome of each major decision and conflict resolution in detail.
 9. Ensure no unresolved merge markers remain anywhere in the tree before validation (`<<<<<<<`, `=======`, `>>>>>>>`).
 10. Ensure the repository remains buildable and configurable after conflict resolution.
-11. Validate runtime smoke for both products on validated platforms: `GeneralsXZH` and `GeneralsX` should at minimum enter and exit the main loop cleanly.
+11. Validate runtime smoke for both products on validated platforms: `Generals42ZH` and `Generals42` should at minimum enter and exit the main loop cleanly.
 12. Remove generated runtime/build artifacts from the working tree before commit (for example local shader caches).
 13. Commit the final merge result.
 14. Push the branch `thesuperhackers-sync-MM-DD-YYYY` to origin.
@@ -45,13 +45,13 @@ The repository is significantly behind upstream `TheSuperHackers`. The purpose o
 Expect many conflicts because the projects intentionally diverged. Every conflict must be analyzed individually and in detail.
 
 - Expect many files moved from `Generals/` and `GeneralsMD/` into a unified `Core/` directory. 
-- **IMPORTANT:** never ever assume that all conflicts in those areas should be resolved by keeping the `TheSuperHackers` version or the `GeneralsX` version, analyze each conflict carefully and find the real resolution.
+- **IMPORTANT:** never ever assume that all conflicts in those areas should be resolved by keeping the `TheSuperHackers` version or the `Generals42` version, analyze each conflict carefully and find the real resolution.
 - Do not use blanket conflict strategies for large areas of the tree.
-- Do not sacrifice the cross-platform architecture of `GeneralsX` just to make the merge easy.
-- Do not blindly keep either side. Reconcile changes so that useful `TheSuperHackers` bug fixes, stability work, and optimizations are preserved whenever they do not break the `GeneralsX` platform strategy.
-- Preserve the functional cross-platform stack already established in `GeneralsX`: SDL3 for platform/windowing/input, a native Vulkan backend for graphics, MiniAudio for audio, and FFmpeg where applicable.
+- Do not sacrifice the cross-platform architecture of `Generals42` just to make the merge easy.
+- Do not blindly keep either side. Reconcile changes so that useful `TheSuperHackers` bug fixes, stability work, and optimizations are preserved whenever they do not break the `Generals42` platform strategy.
+- Preserve the functional cross-platform stack already established in `Generals42`: SDL3 for platform/windowing/input, a native Vulkan backend for graphics, MiniAudio for audio, and FFmpeg where applicable.
 - Preserve platform isolation. Do not allow platform-specific code to leak into gameplay logic.
-- Keep legacy compatibility paths only where they are still intentionally maintained by this repository, but do not let original-binary compatibility override the `GeneralsX` cross-platform objective.
+- Keep legacy compatibility paths only where they are still intentionally maintained by this repository, but do not let original-binary compatibility override the `Generals42` cross-platform objective.
 - Treat INI parser changes as high risk on macOS: upstream numeric parsing optimizations may require platform-specific compatibility handling for Apple deployment targets.
 - **Never replace our CI/CD infrastructure with upstream versions.** Our `.github/workflows/`, `.github/ISSUE_TEMPLATE/`, `.github/copilot-instructions.md` and all CI configuration must be kept intact. Reject any upstream additions or modifications to these paths.
 - Review conflicts with extra care in these areas:
@@ -113,4 +113,4 @@ The final response must include a checklist covering at least:
 
 - Work carefully and deliberately. This is not a mechanical merge.
 - Read relevant repository instructions and reference material before resolving difficult conflicts.
-- Keep the final result aligned with the `GeneralsX` mission: a functional, modern, cross-platform codebase.
+- Keep the final result aligned with the `Generals42` mission: a functional, modern, cross-platform codebase.

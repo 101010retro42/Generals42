@@ -435,7 +435,7 @@ static void initLabelVersion()
 	if (TheVersion) {
 		creditText = TheVersion->getUnicodeProjectWatermark();
 	} else {
-		creditText.translate("GeneralsX - Multiplatform C&C Generals");
+		creditText.translate("Generals42 - Multiplatform C&C Generals");
 	}
 
 	if (labelVersion)
@@ -455,7 +455,7 @@ static void initLabelVersion()
 			textData.centered = 0;
 
 			instData.m_style = GWS_STATIC_TEXT | GWS_MOUSE_TRACK;
-			instData.m_textLabelString = "GeneralsXCreditLabel";
+			instData.m_textLabelString = "Generals42CreditLabel";
 
 			const Int width = 560;
 			const Int height = 28;
@@ -926,7 +926,7 @@ void MainMenuUpdate( WindowLayout *layout, void *userData )
 			btnText.format(L"Update available: %hs - click to download", latestTag);
 			instData.setTooltipText(btnText);
 
-			AsciiString labelKey = "GeneralsXUpdateNotify";
+			AsciiString labelKey = "Generals42UpdateNotify";
 			instData.m_textLabelString = labelKey;
 
 			updateNotifyButton = TheWindowManager->gogoGadgetPushButton(
@@ -1652,7 +1652,7 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 			{
 #ifdef SAGE_UPDATE_CHECK
 				// GeneralsX @feature BenderAI 21/04/2026 Open GitHub releases page instead of legacy GameSpy patch download
-				SDL_OpenURL("https://github.com/fbraz3/GeneralsX/releases");
+				SDL_OpenURL("https://github.com/101010retro42/Generals42/releases");
 #else
 				StartDownloadingPatches();
 #endif
@@ -1661,7 +1661,7 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 			else if( updateNotifyButton != nullptr && control == updateNotifyButton )
 			{
 				// GeneralsX @feature BenderAI 21/04/2026 Dynamic update button click -> open releases page
-				SDL_OpenURL("https://github.com/fbraz3/GeneralsX/releases");
+				SDL_OpenURL("https://github.com/101010retro42/Generals42/releases");
 			}
 #endif
 			else if( controlID == exitID )

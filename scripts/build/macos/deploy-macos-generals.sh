@@ -1,6 +1,6 @@
 #!/bin/bash
 # GeneralsX @build BenderAI 15/03/2026 Deploy macOS base-game build to runtime directory
-# Copies GeneralsX binary and required dylibs to ~/GeneralsX/Generals
+# Copies Generals42 binary and required dylibs to ~/Generals42/Generals
 
 set -e
 
@@ -11,8 +11,11 @@ BUILD_DIR="${PROJECT_ROOT}/build/macos-vulkan"
 SDL3_LIB_DIR="${BUILD_DIR}/_deps/sdl3-build"
 SDL3_IMAGE_LIB_DIR="${BUILD_DIR}/_deps/sdl3_image-build"
 GAMESPY_LIB="${BUILD_DIR}/libgamespy.dylib"
-RUNTIME_DIR="${HOME}/GeneralsX/Generals"
-BINARY_SRC="${BUILD_DIR}/Generals/GeneralsX"
+# Retro42: the game folder; an existing ~/GeneralsX (the earlier name) keeps being used.
+GAME_ROOT="${HOME}/Generals42"
+if [[ ! -d "${GAME_ROOT}" && -d "${HOME}/GeneralsX" ]]; then GAME_ROOT="${HOME}/GeneralsX"; fi
+RUNTIME_DIR="${GAME_ROOT}/Generals"
+BINARY_SRC="${BUILD_DIR}/Generals/Generals42"
 
 VULKAN_SDK_ROOT=""
 for sdk_candidate in "${HOME}/VulkanSDK"/*/macOS; do
@@ -21,7 +24,7 @@ for sdk_candidate in "${HOME}/VulkanSDK"/*/macOS; do
     fi
 done
 
-echo "Deploying GeneralsX (macOS) to ${RUNTIME_DIR}"
+echo "Deploying Generals42 (macOS) to ${RUNTIME_DIR}"
 
 if [[ ! -f "${BINARY_SRC}" ]]; then
     echo "ERROR: Binary not found at ${BINARY_SRC}"
@@ -35,9 +38,9 @@ fi
 
 mkdir -p "${RUNTIME_DIR}"
 
-echo "  Copying GeneralsX..."
-cp -v "${BINARY_SRC}" "${RUNTIME_DIR}/GeneralsX"
-chmod +x "${RUNTIME_DIR}/GeneralsX"
+echo "  Copying Generals42..."
+cp -v "${BINARY_SRC}" "${RUNTIME_DIR}/Generals42"
+chmod +x "${RUNTIME_DIR}/Generals42"
 
 echo "  Copying SDL3 libraries..."
 cp -v "${SDL3_LIB_DIR}"/libSDL3.0.dylib "${RUNTIME_DIR}/"
@@ -84,14 +87,14 @@ if [[ -f "${SCRIPT_DIR}/MoltenVK_icd.json" ]]; then
     export VK_DRIVER_FILES="${SCRIPT_DIR}/MoltenVK_icd.json"
 fi
 
-"${SCRIPT_DIR}/GeneralsX" "$@" 2>&1 | grep --line-buffered -v "Unimplemented render state D3DRS_PATCHSEGMENTS" | grep --line-buffered -v "No accelerated colorspace conversion"
+"${SCRIPT_DIR}/Generals42" "$@" 2>&1 | grep --line-buffered -v "Unimplemented render state D3DRS_PATCHSEGMENTS" | grep --line-buffered -v "No accelerated colorspace conversion"
 exit ${PIPESTATUS[0]}
 WRAPPER
 chmod +x "${RUNTIME_DIR}/run.sh"
 
 echo ""
 echo "Deploy complete"
-echo "   Executable: ${RUNTIME_DIR}/GeneralsX"
+echo "   Executable: ${RUNTIME_DIR}/Generals42"
 echo "   SDL3 libs:  ${RUNTIME_DIR}/libSDL3*.dylib"
 echo "   GameSpy:    ${RUNTIME_DIR}/libgamespy.dylib"
 echo "   Vulkan:     ${RUNTIME_DIR}/libvulkan.dylib"
@@ -101,5 +104,5 @@ echo "   Wrapper:    ${RUNTIME_DIR}/run.sh"
 echo ""
 # GeneralsX @tweak BenderAI 28/04/2026 Print post-deploy run instructions for base game like Zero Hour deploy flow.
 echo "Run with:"
-echo "  cd ~/GeneralsX/Generals && ./run.sh -win"
+echo "  cd ~/Generals42/Generals && ./run.sh -win"
 echo "  or: ${RUNTIME_DIR}/run.sh -win"

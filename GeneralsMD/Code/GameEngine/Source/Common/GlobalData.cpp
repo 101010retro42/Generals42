@@ -69,6 +69,7 @@
 #include <sys/stat.h>   // mkdir()
 #include <cstdlib>      // getenv()
 #include <filesystem>   // std::filesystem::create_directories()
+#include "userfolder.h"
 
 // GeneralsX @feature BenderAI 24/02/2026 Phase 5 macOS cross-platform exe path detection
 #ifdef __APPLE__
@@ -1454,7 +1455,8 @@ AsciiString GlobalData::BuildUserDataPathFromRegistry()
 	{
 		const char* home = getenv("HOME");
 		if (home) {
-			std::filesystem::path path = std::filesystem::path(home) / "Library" / "Application Support" / "GeneralsX" / "GeneralsZH" / "";
+			const std::filesystem::path support = std::filesystem::path(home) / "Library" / "Application Support";
+			std::filesystem::path path = support / UserFolderName(support) / "GeneralsZH" / "";
 			std::filesystem::create_directories(path);
 			userDataDir = path.string().c_str();
 		} else {
@@ -1478,7 +1480,7 @@ AsciiString GlobalData::BuildUserDataPathFromRegistry()
 			path = "./";
 		}
 
-		path = path / "GeneralsX" / "GeneralsZH" / "";
+		path = path / UserFolderName(path) / "GeneralsZH" / "";
 		std::filesystem::create_directories(path);
 		userDataDir = path.string().c_str();
 	}

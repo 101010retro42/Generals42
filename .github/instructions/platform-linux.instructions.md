@@ -26,7 +26,7 @@ cmake --build build/linux64-deploy --target z_generals
 
 # GDB backtrace
 mkdir -p logs && gdb -batch -ex "run -win" -ex "bt full" -ex "thread apply all bt" \
-  ./build/linux64-deploy/GeneralsMD/GeneralsXZH 2>&1 | tee logs/gdb.log
+  ./build/linux64-deploy/GeneralsMD/Generals42ZH 2>&1 | tee logs/gdb.log
 ```
 
 ## Linux-Specific Notes
@@ -41,6 +41,6 @@ mkdir -p logs && gdb -batch -ex "run -win" -ex "bt full" -ex "thread apply all b
 
 ```bash
 # Recommended debug run
-cd ~/GeneralsX/GeneralsMD
-./run.sh -win -logToCon 2>&1 | grep -v "D3DRS_PATCHSEGMENTS" | tee ~/GeneralsX/logs/manual_run.log
+cd ~/Generals42/GeneralsMD
+./run.sh -win -logToCon 2>&1 | grep -v "D3DRS_PATCHSEGMENTS" | tee ~/Generals42/logs/manual_run.log
 ```

@@ -1,4 +1,4 @@
-# GeneralsX - macOS Build Instructions (Apple Silicon)
+# Generals42 - macOS Build Instructions (Apple Silicon)
 
 ## Prerequisites
 
@@ -50,13 +50,13 @@ ls ~/VulkanSDK/*/macOS/lib/libMoltenVK.dylib # should list one file
 Copy your retail Command & Conquer: Generals Zero Hour installation to:
 
 ```
-~/GeneralsX/GeneralsZH/
+~/Generals42/GeneralsZH/
 ```
 
 Legacy fallback during migration is still supported:
 
 ```
-~/GeneralsX/GeneralsMD/
+~/Generals42/GeneralsMD/
 ```
 
 Required files from the retail install:
@@ -71,8 +71,8 @@ Required files from the retail install:
 ### Clone the Repository
 
 ```bash
-git clone https://github.com/fbraz3/GeneralsX.git
-cd GeneralsX
+git clone https://github.com/101010retro42/Generals42.git
+cd Generals42
 ```
 
 ### Configure and Build
@@ -116,7 +116,7 @@ After a successful build, deploy the binary and Vulkan runtime to the game direc
 
 This script:
 
-- Copies `build/macos-vulkan/GeneralsMD/GeneralsXZH` to `~/GeneralsX/GeneralsZH/` (or `~/GeneralsX/GeneralsMD/` when legacy assets are detected)
+- Copies `build/macos-vulkan/GeneralsMD/Generals42ZH` to `~/Generals42/GeneralsZH/` (or `~/Generals42/GeneralsMD/` when legacy assets are detected)
 - Detects the Vulkan SDK in `~/VulkanSDK/` and copies:
   - `libvulkan.dylib`, `libvulkan.1.dylib`
   - `libMoltenVK.dylib`
@@ -134,13 +134,13 @@ This script:
 Or use the generated wrapper in the deploy directory:
 
 ```bash
-~/GeneralsX/GeneralsZH/run.sh -win -noshellmap
+~/Generals42/GeneralsZH/run.sh -win -noshellmap
 ```
 
 Legacy fallback path also works:
 
 ```bash
-~/GeneralsX/GeneralsMD/run.sh -win -noshellmap
+~/Generals42/GeneralsMD/run.sh -win -noshellmap
 ```
 
 Common flags:
@@ -224,8 +224,8 @@ redeploy:
 Run with verbose MoltenVK output:
 
 ```bash
-cd ~/GeneralsX/GeneralsZH
-VK_ICD_FILENAMES=./MoltenVK_icd.json MVK_CONFIG_LOG_LEVEL=4 ./GeneralsXZH -win
+cd ~/Generals42/GeneralsZH
+VK_ICD_FILENAMES=./MoltenVK_icd.json MVK_CONFIG_LOG_LEVEL=4 ./Generals42ZH -win
 ```
 
 ### "Feature not present" Vulkan validation error
@@ -244,7 +244,7 @@ new `libMoltenVK.dylib` to the runtime dir.
 |---------|--------|
 | CMake configure | Working |
 | DXVK compile via Meson | Working (fork-pinned source model) |
-| GeneralsXZH binary | Builds successfully |
+| Generals42ZH binary | Builds successfully |
 | Vulkan device init | Working (MoltenVK -> Metal) |
 | 3D rendering | Under active testing |
 | Audio (OpenAL) | In progress (Phase 2) |
@@ -256,7 +256,7 @@ new `libMoltenVK.dylib` to the runtime dir.
 
 | Script | Purpose |
 |--------|---------|
-| `scripts/build/macos/build-macos-zh.sh` | Configure + build `GeneralsXZH` |
+| `scripts/build/macos/build-macos-zh.sh` | Configure + build `Generals42ZH` |
 | `scripts/build/macos/deploy-macos-zh.sh` | Deploy binary + Vulkan runtime to game dir |
 | `scripts/build/macos/run-macos-zh.sh` | Launch with correct environment |
 | `cmake/dx8.cmake` | DXVK ExternalProject build (pinned fork commit) |

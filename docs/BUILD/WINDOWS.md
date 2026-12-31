@@ -1,10 +1,7 @@
-# GeneralsX - Windows Build (Vulkan + SDL3 + SDL3_mixer)
+# Generals42 - Windows Build (Vulkan + SDL3 + SDL3_mixer)
 
-Status (16/08/2026): **landed, not yet compiled on Windows.** The preset, the CMake changes and the
-source changes are in the tree and were verified NOT to change the Linux build (both games rebuilt,
-both boot to their main menus). The first Windows compile has not happened yet; expect compiler
-fallout in the code that only ever met GCC (the SDL3 layer, the Vulkan RHI, SDL3_mixer, CompatLib's
-D3DX). This file will be updated when it does.
+Both games compile and start on Windows x64 with this preset. It has had far less play time than Linux.
+The compile check in `.github/workflows/compile-check.yml` builds both games there on every push.
 
 This is the **same stack as Linux, and the only one this fork builds**: the SDL3 platform layer
 (`Core/Main/SDL3Main.cpp`, `SDL3GameEngine`, `SDL3Mouse`, `SDL3Keyboard`), the native Vulkan RHI as
@@ -38,7 +35,7 @@ cmake --build --preset windows-vulkan
 ```
 
 Outputs: `build\windows-vulkan\GeneralsMD\generalszh.exe` and `build\windows-vulkan\Generals\generalsv.exe`
-(the exe names of the retail-compatible layout; the same binaries are called `GeneralsXZH` / `GeneralsX`
+(the exe names of the retail-compatible layout; the same binaries are called `Generals42ZH` / `Generals42`
 on Linux). Both need the game's `Data\` and `.big` files next to them, exactly like the retail exe.
 
 What the preset pins (`CMakePresets.json`, `windows-vulkan`): `SAGE_USE_VULKAN=ON`, `SAGE_USE_GLM=ON`,

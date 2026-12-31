@@ -308,7 +308,7 @@ void ControlBar::attachStanceBadges( GameWindow* cameoWin )
 											 TheMappedImageCollection->findImageByName( AsciiString(kNames[i]) ) != nullptr;
 		if (!found)
 			DEBUG_LOG(("stance badges: MappedImage '%s' is MISSING -- is "
-								 "Data/INI/MappedImages/HandCreated/zz_generalsx_stance.ini deployed, with "
+								 "Data/INI/MappedImages/HandCreated/zz_generals42_stance.ini deployed, with "
 								 "Art/Textures/gx_stance.tga alongside it?", kNames[i]));
 		if (getenv("GENERALS42_STANCELOG") != nullptr)
 			fprintf(stderr, "[STANCE] image %-22s %s\n", kNames[i], found ? "ok" : "MISSING");

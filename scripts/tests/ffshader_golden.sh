@@ -10,7 +10,7 @@
 # Golden test for the fixed-function shader mapping (rhi/common/ffshader_gen.cpp).
 #
 # Compiles the standalone dump tool, runs it with a scrubbed environment (the generator reads
-# GENERALSX_* tuning envs once at first use), and diffs the desc -> shader/spec-constant mapping
+# GENERALS42_* tuning envs once at first use), and diffs the desc -> shader/spec-constant mapping
 # for a fixed matrix of PipelineDescs against the checked-in reference. The engine ships only
 # precompiled SPIR-V, so this mapping IS the shader selection — an unintentional diff here is
 # exactly the regression this guards.

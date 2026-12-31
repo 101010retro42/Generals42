@@ -1,11 +1,11 @@
 #!/bin/bash
-# Setup ccache for GeneralsX with time_macros sloppiness
+# Setup ccache for Generals42 with time_macros sloppiness
 # Prints the recommended config and optionally writes it to the user config file.
 
 set -e
 
 echo "========================================"
-echo "SETUP: CCCache GeneralsX"
+echo "SETUP: CCCache Generals42"
 echo "========================================"
 echo ""
 
@@ -13,7 +13,7 @@ CCACHE_CONF_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/ccache"
 CCACHE_CONF_FILE="${CCACHE_CONF_DIR}/ccache.conf"
 MACOS_CONF_DIR="${HOME}/Library/Preferences/ccache"
 
-RECOMMENDED_CONF="# GeneralsX ccache configuration
+RECOMMENDED_CONF="# Generals42 ccache configuration
 # Fix for ~62% uncacheable calls due to __TIME__ and __DATE__
 
 max_size = 20.0G

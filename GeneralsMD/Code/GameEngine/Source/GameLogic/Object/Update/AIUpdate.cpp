@@ -1099,7 +1099,7 @@ UpdateSleepTime AIUpdateInterface::update()
 
 	m_isInUpdate = TRUE;
 
-	// GENERALSX crush-evade: a crushable infantry sidesteps an enemy crusher bearing down on
+	// GENERALS42 crush-evade: a crushable infantry sidesteps an enemy crusher bearing down on
 	// it (opt-in, GENERALS42_CRUSHDODGE / menu; cooldown-gated so a persistent tank still catches it).
 	// Cheap early-out when disabled / not crushable infantry.
 	SmartAI::updateCrushEvade( getObject(), m_smartEvadeReadyFrame );
@@ -5398,7 +5398,7 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 		flags |= AI::UNFOGGED;
 	}
 
-	// GENERALSX self-harm avoidance: for a splash-weapon unit AUTO-acquiring, drop targets
+	// GENERALS42 self-harm avoidance: for a splash-weapon unit AUTO-acquiring, drop targets
 	// whose blast would hit our own structures/units, so it won't autonomously nuke near allies. It
 	// then picks the nearest SAFE enemy (holds only if all are unsafe). Inactive (NULL) for non-splash
 	// units or when the feature is off -> no change. Explicit force-fire uses a different path -> the
@@ -5407,7 +5407,7 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 	PartitionFilter* selfHarmFilter = s_splashFilter.isActive() ? &s_splashFilter : nullptr;
 	Object *newVictim = TheAI->findClosestEnemy(obj, rangeToFindWithin, flags, getAttackInfo(), selfHarmFilter);
 
-	// GENERALSX: nothing in my own range -- but is the unit next to me already fighting something I
+	// GENERALS42: nothing in my own range -- but is the unit next to me already fighting something I
 	// could help with? Retail leaves the rest of the line standing idle a few world-units short while
 	// one unit does all the shooting. Bounded and long-range-exempt; see findAllyEngagement().
 	//

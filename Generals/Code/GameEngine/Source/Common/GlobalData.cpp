@@ -34,6 +34,7 @@
 
 #ifndef _WIN32
 #include <filesystem>
+#include "userfolder.h"
 #endif
 #include "WW3D2/ww3d.h"
 #include "WW3D2/texturefilter.h"
@@ -1403,7 +1404,8 @@ AsciiString GlobalData::BuildUserDataPathFromIni()
 	{
 		const char* home = getenv("HOME");
 		if (home) {
-			std::filesystem::path path = std::filesystem::path(home) / "Library" / "Application Support" / "GeneralsX" / "Generals" / "";
+			const std::filesystem::path support = std::filesystem::path(home) / "Library" / "Application Support";
+			std::filesystem::path path = support / UserFolderName(support) / "Generals" / "";
 			std::filesystem::create_directories(path);
 			userDataDir = path.string().c_str();
 		} else {
@@ -1427,7 +1429,7 @@ AsciiString GlobalData::BuildUserDataPathFromIni()
 			path = ".";
 		}
 
-		path = path / "GeneralsX" / "Generals" / "";
+		path = path / UserFolderName(path) / "Generals" / "";
 		std::filesystem::create_directories(path);
 		userDataDir = path.string().c_str();
 	}

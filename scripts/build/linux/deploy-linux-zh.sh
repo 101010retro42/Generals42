@@ -21,8 +21,11 @@ if [[ -d "/lib64" ]]; then
     FFMPEG_DEP_LIB_DIR="/lib64"
 fi
 # GeneralsX @bugfix BenderAI 01/04/2026 Align deploy runtime selection with launcher logic by preferring the directory that contains .big assets.
-PREFERRED_RUNTIME_DIR="${HOME}/GeneralsX/GeneralsZH"
-LEGACY_RUNTIME_DIR="${HOME}/GeneralsX/GeneralsMD"
+# Retro42: the game folder; an existing ~/GeneralsX (the earlier name) keeps being used.
+GAME_ROOT="${HOME}/Generals42"
+if [[ ! -d "${GAME_ROOT}" && -d "${HOME}/GeneralsX" ]]; then GAME_ROOT="${HOME}/GeneralsX"; fi
+PREFERRED_RUNTIME_DIR="${GAME_ROOT}/GeneralsZH"
+LEGACY_RUNTIME_DIR="${GAME_ROOT}/GeneralsMD"
 # Retro42: RUNTIME_DIR=<dir> overrides the auto-detection (e.g. a clean test deploy).
 if [[ -n "${RUNTIME_DIR:-}" ]]; then
     echo "INFO: RUNTIME_DIR override: ${RUNTIME_DIR}"
@@ -38,10 +41,10 @@ elif [[ -d "${LEGACY_RUNTIME_DIR}" ]]; then
 else
     RUNTIME_DIR="${PREFERRED_RUNTIME_DIR}"
 fi
-# Note: CMakeLists.txt uses OUTPUT_NAME GeneralsXZH on Linux (see GeneralsMD/Code/Main/CMakeLists.txt)
-BINARY_SRC="${BUILD_DIR}/GeneralsMD/GeneralsXZH"
+# Note: CMakeLists.txt uses OUTPUT_NAME Generals42ZH on Linux (see GeneralsMD/Code/Main/CMakeLists.txt)
+BINARY_SRC="${BUILD_DIR}/GeneralsMD/Generals42ZH"
 
-echo "Deploying GeneralsXZH (Linux) to ${RUNTIME_DIR}"
+echo "Deploying Generals42ZH (Linux) to ${RUNTIME_DIR}"
 
 # Check if binary exists and is non-zero (CMake creates a 0-byte placeholder before the link step)
 if [[ ! -f "${BINARY_SRC}" ]]; then
@@ -69,10 +72,10 @@ fi
 # Create runtime directory if needed
 mkdir -p "${RUNTIME_DIR}"
 
-# Copy executable (deploy as GeneralsXZH for run script compatibility)
-echo "  Copying GeneralsXZH..."
-cp -v "${BINARY_SRC}" "${RUNTIME_DIR}/GeneralsXZH"
-chmod +x "${RUNTIME_DIR}/GeneralsXZH"
+# Copy executable (deploy as Generals42ZH for run script compatibility)
+echo "  Copying Generals42ZH..."
+cp -v "${BINARY_SRC}" "${RUNTIME_DIR}/Generals42ZH"
+chmod +x "${RUNTIME_DIR}/Generals42ZH"
 
 # Copy SDL3 and SDL3_image libraries (for cursor loading and window management)
 if compgen -G "${SDL3_LIB_DIR}/libSDL3.so*" > /dev/null; then
@@ -146,7 +149,7 @@ fi
 
 # Set RPATH so executable finds libraries in same directory
 echo "  Setting RPATH to \$ORIGIN..."
-patchelf --set-rpath '$ORIGIN' "${RUNTIME_DIR}/GeneralsXZH" 2>/dev/null || {
+patchelf --set-rpath '$ORIGIN' "${RUNTIME_DIR}/Generals42ZH" 2>/dev/null || {
     echo "WARNING: patchelf not found. Install with: sudo apt install patchelf"
     echo "    Libraries will need LD_LIBRARY_PATH or manual RPATH setting"
 }
@@ -201,11 +204,13 @@ if [[ -f "${APPLY_PY}" && "${DATA_IS_LOCAL}" -eq 1 ]]; then
 fi
 
 # Retro42: deploy the Art overlay (loose files override BIG archives): the unit-stance badge atlas that
-# Data/INI/MappedImages/HandCreated/zz_generalsx_stance.ini points at.
+# Data/INI/MappedImages/HandCreated/zz_generals42_stance.ini points at.
 ART_SRC="${PROJECT_ROOT}/GeneralsZH/Art"
 if [[ -d "${ART_SRC}" ]]; then
     cp -av "${ART_SRC}" "${RUNTIME_DIR}/"
 fi
+# the two generated image lists under their earlier names
+rm -f "${RUNTIME_DIR}"/Data/INI/MappedImages/{HandCreated/zz_generalsx_stance,TextureSize_512/zz_generalsx_cameohd}.ini
 
 # Copy run wrapper script
 echo "  Copying run.sh wrapper..."
@@ -230,7 +235,8 @@ fi
 
 # GeneralsX @bugfix felipebraz 12/07/2026 Default CNC_GENERALS_PATH to ~/GeneralsX/Generals if empty (Issue #205)
 if [[ -z "${CNC_GENERALS_PATH:-}" ]]; then
-    export CNC_GENERALS_PATH="${HOME}/GeneralsX/Generals"
+    export CNC_GENERALS_PATH="${HOME}/Generals42/Generals"
+    if [[ ! -d "${CNC_GENERALS_PATH}" ]]; then export CNC_GENERALS_PATH="${HOME}/GeneralsX/Generals"; fi   # the earlier name
 fi
 
 # GeneralsX @feature felipebraz 25/02/2026 Auto-detect base Generals install path
@@ -274,14 +280,14 @@ fi
 cd "${SCRIPT_DIR}"
 
 # Run game with all arguments
-"./GeneralsXZH" "$@" 2>&1 | grep --line-buffered -v "Unimplemented render state D3DRS_PATCHSEGMENTS" | grep --line-buffered -v "No accelerated colorspace conversion"
+"./Generals42ZH" "$@" 2>&1 | grep --line-buffered -v "Unimplemented render state D3DRS_PATCHSEGMENTS" | grep --line-buffered -v "No accelerated colorspace conversion"
 exit ${PIPESTATUS[0]}
 EOF
 chmod +x "${RUNTIME_DIR}/run.sh"
 
 echo ""
 echo "Deploy complete"
-echo "   Executable: ${RUNTIME_DIR}/GeneralsXZH"
+echo "   Executable: ${RUNTIME_DIR}/Generals42ZH"
 echo "   SDL3 libs:  ${RUNTIME_DIR}/libSDL3*.so* + ${RUNTIME_DIR}/libSDL3_image*.so*"
 echo "   GameSpy:    ${RUNTIME_DIR}/libgamespy.so"
 echo "   FFmpeg:     ${RUNTIME_DIR}/libavcodec*.so* + libavformat*.so* + libavutil*.so*"

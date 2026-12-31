@@ -1340,7 +1340,7 @@ public:
 		FILE* f = fopen(m_rlPath.c_str(), "w");
 		if (!f) return;
 		const RenameMode mode = GetRenameMode();
-		fprintf(f, "GeneralsX rename/in-flight-hazard telemetry  (%s)\n", isFinal ? "final" : "in progress");
+		fprintf(f, "Generals42 rename/in-flight-hazard telemetry  (%s)\n", isFinal ? "final" : "in progress");
 		fprintf(f, "mode=%s  pool=%s  frames=%llu\n\n",
 		        mode == kRenameOld ? "old(pre-fix)" : mode == kRenameOff ? "off" : "full(default)",
 		        getenv("GENERALS42_NORENAMEPOOL") ? "off" : "on", (unsigned long long)m_rlFrames);
@@ -2090,7 +2090,7 @@ private:
 	bool CreateInstance()
 	{
 		VkApplicationInfo app{ VK_STRUCTURE_TYPE_APPLICATION_INFO };
-		app.pApplicationName = "GeneralsX"; app.pEngineName = "SAGE-RHI";
+		app.pApplicationName = "Generals42"; app.pEngineName = "SAGE-RHI";
 		app.apiVersion = VK_API_VERSION_1_1;   // widest modern desktop+mobile baseline
 
 		std::vector<const char*> layers;

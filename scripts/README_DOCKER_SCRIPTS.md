@@ -5,9 +5,6 @@
 For all Docker build documentation, quick start guides, troubleshooting, and usage examples, see:
 - **[scripts/README.md](README.md)** - Complete and current documentation
 
-For detailed Docker workflow insights, see:
-- **[docs/WORKDIR/support/DOCKER_WORKFLOW.md](../docs/WORKDIR/support/DOCKER_WORKFLOW.md)**
-
 ---
 
 ## Quick Navigation (Legacy Content Below)
@@ -55,8 +52,8 @@ The content below is kept for reference but please use the resources above for c
 - **Purpose**: Build pre-configured Docker images with all dependencies
 - **When**: First time setup, or when updating toolchain/CMake/vcpkg
 - **Images**:
-  - `generalsx/linux-builder:latest` - Native Linux builds (GCC, CMake, vcpkg)
-  - `generalsx/mingw-builder:latest` - MinGW cross-compilation (MinGW-w64, CMake)
+  - `generals42/linux-builder:latest` - Native Linux builds (GCC, CMake, vcpkg)
+  - `generals42/mingw-builder:latest` - MinGW cross-compilation (MinGW-w64, CMake)
 - **Time**: ~5-10 minutes (one-time)
 
 ```bash
@@ -91,9 +88,9 @@ The content below is kept for reference but please use the resources above for c
 ### Build Linux (Native ELF)
 
 **`docker-build-linux-zh.sh [preset]`**
-- Builds GeneralsXZH (Zero Hour) for Linux
+- Builds Generals42ZH (Zero Hour) for Linux
 - Native ELF binary (not Windows .exe)
-- Output: `build/linux64-deploy/GeneralsMD/GeneralsXZH`
+- Output: `build/linux64-deploy/GeneralsMD/Generals42ZH`
 - Log: `logs/build_zh_linux64-deploy_docker.log`
 
 ```bash
@@ -101,8 +98,8 @@ The content below is kept for reference but please use the resources above for c
 ```
 
 **`docker-build-linux-generals.sh [preset]`**
-- Builds GeneralsX (base game) for Linux
-- Output: `build/linux64-deploy/Generals/GeneralsX`
+- Builds Generals42 (base game) for Linux
+- Output: `build/linux64-deploy/Generals/Generals42`
 - Log: `logs/build_generals_linux64-deploy_docker.log`
 
 ```bash
@@ -113,7 +110,7 @@ The content below is kept for reference but please use the resources above for c
 
 **`docker-build-mingw-zh.sh [preset]`**
 - Cross-compiles Windows .exe using MinGW in Docker
-- Output: `build/mingw-w64-i686/GeneralsMD/GeneralsXZH.exe`
+- Output: `build/mingw-w64-i686/GeneralsMD/Generals42ZH.exe`
 - Log: `logs/build_zh_mingw-w64-i686_docker.log`
 - **Testing**: Run in Windows VM or Wine
 
@@ -140,10 +137,10 @@ All scripts are integrated into VS Code tasks (Cmd+Shift+P → "Tasks: Run Task"
 | Task | Script | Description |
 |------|--------|-------------|
 | Configure (Linux Docker) | `docker-configure-linux.sh` | Configure CMake |
-| Build GeneralsXZH (Linux Docker) | `docker-build-linux-zh.sh` | Build Zero Hour (default) |
-| Build GeneralsX (Linux Docker) | `docker-build-linux-generals.sh` | Build base game |
+| Build Generals42ZH (Linux Docker) | `docker-build-linux-zh.sh` | Build Zero Hour (default) |
+| Build Generals42 (Linux Docker) | `docker-build-linux-generals.sh` | Build base game |
 | Build Windows (MinGW Docker) | `docker-build-mingw-zh.sh` | Cross-compile Windows .exe |
-| Test: Smoke Test GeneralsXZH | `docker-smoke-test-zh.sh` | Launch test (expects crash) |
+| Test: Smoke Test Generals42ZH | `docker-smoke-test-zh.sh` | Launch test (expects crash) |
 
 ## Workflow
 
@@ -173,7 +170,7 @@ All scripts are integrated into VS Code tasks (Cmd+Shift+P → "Tasks: Run Task"
 # Build Windows .exe on macOS/Linux using MinGW
 ./scripts/docker-build-mingw-zh.sh
 
-# Result: build/mingw-w64-i686/GeneralsMD/GeneralsXZH.exe
+# Result: build/mingw-w64-i686/GeneralsMD/Generals42ZH.exe
 # Test in Windows VM or Wine
 ```
 
@@ -239,4 +236,3 @@ rm -rf build/linux64-deploy
 **Status**: 70% complete (code written, NOT yet compiled)
 **Next**: First Docker build test
 
-See: `docs/WORKDIR/phases/PHASE01_IMPLEMENTATION_PLAN.md`

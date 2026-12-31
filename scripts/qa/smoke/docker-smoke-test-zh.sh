@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# Smoke test GeneralsXZH Linux binary (launch and check output)
+# Smoke test Generals42ZH Linux binary (launch and check output)
 # Usage: ./scripts/qa/smoke/docker-smoke-test-zh.sh [preset]
 
 set -e
 
 PRESET="${1:-linux64-deploy}"
-BINARY="build/${PRESET}/GeneralsMD/GeneralsXZH"
+BINARY="build/${PRESET}/GeneralsMD/Generals42ZH"
 LOG_FILE="logs/smoke_test_zh_${PRESET}.log"
-DOCKER_IMAGE="generalsx/linux-builder:latest"
-CONTAINER_NAME="generalsx-smoke-test-zh-${PRESET}"
+DOCKER_IMAGE="generals42/linux-builder:latest"
+CONTAINER_NAME="generals42-smoke-test-zh-${PRESET}"
 
 # GeneralsX @build BenderAI 24/03/2026 Preserve host file ownership for smoke-test logs and artifacts.
 HOST_UID="$(id -u)"
 HOST_GID="$(id -g)"
 
-echo "🧪 Smoke testing GeneralsXZH (Linux)..."
+echo "🧪 Smoke testing Generals42ZH (Linux)..."
 mkdir -p logs
 
 # Check if container is already running
@@ -47,14 +47,14 @@ fi
 docker run --rm \
     --name "$CONTAINER_NAME" \
     --user "${HOST_UID}:${HOST_GID}" \
-    -e HOME=/tmp/generalsx-home \
-    -e XDG_CACHE_HOME=/tmp/generalsx-cache \
+    -e HOME=/tmp/generals42-home \
+    -e XDG_CACHE_HOME=/tmp/generals42-cache \
     -v "$PWD:/work" \
     -w /work \
     "$DOCKER_IMAGE" \
     bash -c "
         mkdir -p \"\$HOME\" \"\$XDG_CACHE_HOME\"
-        echo '🚀 Launching GeneralsXZH...'
+        echo '🚀 Launching Generals42ZH...'
         echo '   (Expect crash, we want to see initialization output)'
         echo ''
         

@@ -23,7 +23,7 @@ brew install cmake ninja meson
 # + LunarG Vulkan SDK: https://vulkan.lunarg.com/sdk/home#mac
 
 ./scripts/build/macos/build-macos-zh.sh      # configure + build
-./scripts/build/macos/deploy-macos-zh.sh     # copy to ~/GeneralsX/GeneralsMD/
+./scripts/build/macos/deploy-macos-zh.sh     # copy to ~/Generals42/GeneralsMD/
 ./scripts/build/macos/run-macos-zh.sh -win   # launch windowed
 ```
 

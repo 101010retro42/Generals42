@@ -4,7 +4,7 @@ applyTo: '**'
 
 # Git Commit Message Instructions
 
-Commit message standards based on [Conventional Commits](https://www.conventionalcommits.org/) specification, adapted for GeneralsX project needs.
+Commit message standards based on [Conventional Commits](https://www.conventionalcommits.org/) specification, adapted for Generals42 project needs.
 
 ## Commit Message Format
 
@@ -130,7 +130,7 @@ docs: update macOS build instructions for Vulkan SDK setup
 
 - PR title should follow the same format as commit messages
 - the PR description should provide context and link to related issues
-- PR targets must be against main branch of `fbraz3/GeneralsX` repo, unless it's a user instruction to do otherwise (e.g., "Merge to `develop` branch" or "Merge to `feature/xyz` branch")
+- PR targets must be against main branch of `101010retro42/Generals42` repo, unless it's a user instruction to do otherwise (e.g., "Merge to `develop` branch" or "Merge to `feature/xyz` branch")
 
 ---
 

@@ -27,7 +27,7 @@
 			"problemMatcher": []
 		},
 		{
-			"label": "[Platform] Build GeneralsXZH",
+			"label": "[Platform] Build Generals42ZH",
 			"type": "shell",
 			"command": "echo 'Unsupported platform for this task'",
 			"linux": {
@@ -55,7 +55,7 @@
 			"problemMatcher": []
 		},
 		{
-			"label": "[Platform] Build GeneralsX",
+			"label": "[Platform] Build Generals42",
 			"type": "shell",
 			"command": "echo 'Unsupported platform for this task'",
 			"linux": {
@@ -80,7 +80,7 @@
 			"problemMatcher": []
 		},
 		{
-			"label": "[Platform] Deploy GeneralsX",
+			"label": "[Platform] Deploy Generals42",
 			"type": "shell",
 			"command": "echo 'Unsupported platform for this task'",
 			"linux": {
@@ -105,7 +105,7 @@
 			"problemMatcher": []
 		},
 		{
-			"label": "[Platform] Deploy GeneralsXZH",
+			"label": "[Platform] Deploy Generals42ZH",
 			"type": "shell",
 			"command": "echo 'Unsupported platform for this task'",
 			"linux": {
@@ -237,7 +237,7 @@
 			"problemMatcher": []
 		},
 		{
-			"label": "[Linux] Smoke Test GeneralsXZH",
+			"label": "[Linux] Smoke Test Generals42ZH",
 			"type": "shell",
 			"command": "./scripts/qa/smoke/docker-smoke-test-zh.sh linux64-deploy",
 			"isBackground": false,
@@ -256,7 +256,7 @@
 			"problemMatcher": []
 		},
 		{
-			"label": "[Linux] Run GeneralsX",
+			"label": "[Linux] Run Generals42",
 			"type": "shell",
 			"command": "./scripts/build/linux/run-linux.sh -win",
 			"isBackground": false,
@@ -275,7 +275,7 @@
 			"problemMatcher": []
 		},
 		{
-			"label": "[Linux] Run GeneralsXZH",
+			"label": "[Linux] Run Generals42ZH",
 			"type": "shell",
 			"command": "./scripts/build/linux/run-linux-zh.sh -win",
 			"isBackground": false,
@@ -294,7 +294,7 @@
 			"problemMatcher": []
 		},
 		{
-			"label": "[macOS] Run GeneralsXZH",
+			"label": "[macOS] Run Generals42ZH",
 			"type": "shell",
 			"command": "./scripts/build/macos/run-macos-zh.sh -win",
 			"isBackground": false,
@@ -329,9 +329,9 @@
 			"problemMatcher": []
 		},
 		{
-			"label": "[Linux] Debug GeneralsXZH (GDB)",
+			"label": "[Linux] Debug Generals42ZH (GDB)",
 			"type": "shell",
-			"command": "mkdir -p logs && gdb -batch -ex \"run -win\" -ex \"bt full\" -ex \"info locals\" -ex \"frame 0\" -ex \"list\" -ex \"thread apply all bt\" ./build/linux64-deploy/GeneralsMD/GeneralsXZH 2>&1 | tee logs/gdb.log",
+			"command": "mkdir -p logs && gdb -batch -ex \"run -win\" -ex \"bt full\" -ex \"info locals\" -ex \"frame 0\" -ex \"list\" -ex \"thread apply all bt\" ./build/linux64-deploy/GeneralsMD/Generals42ZH 2>&1 | tee logs/gdb.log",
 			"isBackground": false,
 			"group": "test",
 			"icon": {

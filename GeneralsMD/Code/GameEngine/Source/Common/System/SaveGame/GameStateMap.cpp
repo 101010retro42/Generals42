@@ -580,7 +580,7 @@ void GameStateMap::clearScratchPadMaps()
 		if( !(item.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) )
 		{
 
-			// see if there is a ".map" (or its GeneralsX .wak sidecar) at end of this filename
+			// see if there is a ".map" (or its Generals42 .wak sidecar) at end of this filename
 			Char *c = strrchr( item.cFileName, '.' );
 			if( c && ( stricmp( c, ".map" ) == 0 || stricmp( c, ".wak" ) == 0 ) )
 				fileToDelete.set( item.cFileName );  // we want to delete this one

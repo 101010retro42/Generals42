@@ -14,11 +14,14 @@ SDL3_IMAGE_LIB_DIR="${BUILD_DIR}/_deps/sdl3_image-build"
 GAMESPY_LIB="${BUILD_DIR}/libgamespy.so"
 FFMPEG_LIB_DIR="/usr/lib/x86_64-linux-gnu"
 FFMPEG_DEP_LIB_DIR="/lib/x86_64-linux-gnu"
-RUNTIME_DIR="${HOME}/GeneralsX/Generals"
-# Note: CMakeLists.txt uses OUTPUT_NAME GeneralsX on Linux (see Generals/Code/Main/CMakeLists.txt)
-BINARY_SRC="${BUILD_DIR}/Generals/GeneralsX"
+# Retro42: the game folder; an existing ~/GeneralsX (the earlier name) keeps being used.
+GAME_ROOT="${HOME}/Generals42"
+if [[ ! -d "${GAME_ROOT}" && -d "${HOME}/GeneralsX" ]]; then GAME_ROOT="${HOME}/GeneralsX"; fi
+RUNTIME_DIR="${GAME_ROOT}/Generals"
+# Note: CMakeLists.txt uses OUTPUT_NAME Generals42 on Linux (see Generals/Code/Main/CMakeLists.txt)
+BINARY_SRC="${BUILD_DIR}/Generals/Generals42"
 
-echo "Deploying GeneralsX (Linux) to ${RUNTIME_DIR}"
+echo "Deploying Generals42 (Linux) to ${RUNTIME_DIR}"
 
 # Check if binary exists and is non-zero (CMake creates a 0-byte placeholder before the link step)
 if [[ ! -f "${BINARY_SRC}" ]]; then
@@ -55,10 +58,10 @@ fi
 # Create runtime directory if needed
 mkdir -p "${RUNTIME_DIR}"
 
-# Copy executable (deploy as GeneralsX for run script compatibility)
-echo "  Copying GeneralsX..."
-cp -v "${BINARY_SRC}" "${RUNTIME_DIR}/GeneralsX"
-chmod +x "${RUNTIME_DIR}/GeneralsX"
+# Copy executable (deploy as Generals42 for run script compatibility)
+echo "  Copying Generals42..."
+cp -v "${BINARY_SRC}" "${RUNTIME_DIR}/Generals42"
+chmod +x "${RUNTIME_DIR}/Generals42"
 
 # Copy SDL3 and SDL3_image libraries (for cursor loading and window management)
 echo "  Copying SDL3 libraries..."
@@ -125,7 +128,7 @@ fi
 
 # Set RPATH so executable finds libraries in same directory
 echo "  Setting RPATH to \$ORIGIN..."
-patchelf --set-rpath '$ORIGIN' "${RUNTIME_DIR}/GeneralsX" 2>/dev/null || {
+patchelf --set-rpath '$ORIGIN' "${RUNTIME_DIR}/Generals42" 2>/dev/null || {
     echo "WARNING: patchelf not found. Install with: sudo apt install patchelf"
     echo "    Libraries will need LD_LIBRARY_PATH or manual RPATH setting"
 }
@@ -164,11 +167,13 @@ if [[ -f "${APPLY_PY}" && "${DATA_IS_LOCAL}" -eq 1 ]]; then
 fi
 
 # Retro42 14/08/2026: deploy the Art overlay (loose files override BIG archives): the unit-stance
-# badge atlas that Data/INI/MappedImages/HandCreated/zz_generalsx_stance.ini points at.
+# badge atlas that Data/INI/MappedImages/HandCreated/zz_generals42_stance.ini points at.
 ART_SRC="${PROJECT_ROOT}/GeneralsBase/Art"
 if [[ -d "${ART_SRC}" ]]; then
     cp -av "${ART_SRC}" "${RUNTIME_DIR}/"
 fi
+# the two generated image lists under their earlier names
+rm -f "${RUNTIME_DIR}"/Data/INI/MappedImages/{HandCreated/zz_generalsx_stance,TextureSize_512/zz_generalsx_cameohd}.ini
 
 # Retro42 14/08/2026: deploy ExtrasMenu.wnd (the Camera Settings overlay) so the engine can load
 # it via TheFileSystem — loose files override BIG archives. Mirrors deploy-linux-zh.sh.
@@ -224,14 +229,14 @@ fi
 
 
 # Run game with all arguments
-"${SCRIPT_DIR}/GeneralsX" "$@" 2>&1 | grep --line-buffered -v "Unimplemented render state D3DRS_PATCHSEGMENTS" | grep --line-buffered -v "No accelerated colorspace conversion"
+"${SCRIPT_DIR}/Generals42" "$@" 2>&1 | grep --line-buffered -v "Unimplemented render state D3DRS_PATCHSEGMENTS" | grep --line-buffered -v "No accelerated colorspace conversion"
 exit ${PIPESTATUS[0]}
 EOF
 chmod +x "${RUNTIME_DIR}/run.sh"
 
 echo ""
 echo "Deploy complete"
-echo "   Executable: ${RUNTIME_DIR}/GeneralsX"
+echo "   Executable: ${RUNTIME_DIR}/Generals42"
 echo "   SDL3 libs:  ${RUNTIME_DIR}/libSDL3*.so* + ${RUNTIME_DIR}/libSDL3_image*.so*"
 echo "   GameSpy:    ${RUNTIME_DIR}/libgamespy.so"
 echo "   FFmpeg:     ${RUNTIME_DIR}/libavcodec*.so* + libavformat*.so* + libavutil*.so*"
@@ -244,4 +249,4 @@ echo ""
 # GeneralsX @tweak BenderAI 28/04/2026 Keep Linux deploy run instructions aligned across Generals and Zero Hour scripts.
 echo "Run with:"
 echo "  ${PROJECT_ROOT}/scripts/build/linux/run-linux.sh -win"
-echo "  or: cd ~/GeneralsX/Generals && ./run.sh -win"
+echo "  or: cd ~/Generals42/Generals && ./run.sh -win"

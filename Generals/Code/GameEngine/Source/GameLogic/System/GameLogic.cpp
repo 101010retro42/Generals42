@@ -5726,20 +5726,20 @@ void GameLogic::storeCRCBuffer(size_t size)
 void GameLogic::writeCRCBuffersToDisk(UnsignedInt frame) const
 {
 	AsciiString str;
-	// GeneralsX: Generate OS/Arch header
+	// Generals42: Generate OS/Arch header
 	AsciiString headerStr;
 #ifndef _WIN32
 	struct utsname sysInfo;
 	if (uname(&sysInfo) == 0) {
-		headerStr.format("GeneralsX: %s %s (%s)\nArch: %s\nCPU Cores: %d\nRAM: %d MB\n\n",
+		headerStr.format("Generals42: %s %s (%s)\nArch: %s\nCPU Cores: %d\nRAM: %d MB\n\n",
 						 sysInfo.sysname, sysInfo.release, sysInfo.version, sysInfo.machine,
 						 SDL_GetNumLogicalCPUCores(), SDL_GetSystemRAM());
 	} else {
-		headerStr = "GeneralsX: Unknown OS/Arch\n\n";
+		headerStr = "Generals42: Unknown OS/Arch\n\n";
 	}
 #else
 	// Retro42 @build 19/08/2026 no uname() on Windows; keep the same shape
-	headerStr.format("GeneralsX: Windows\nCPU Cores: %d\nRAM: %d MB\n\n",
+	headerStr.format("Generals42: Windows\nCPU Cores: %d\nRAM: %d MB\n\n",
 					 SDL_GetNumLogicalCPUCores(), SDL_GetSystemRAM());
 #endif
 

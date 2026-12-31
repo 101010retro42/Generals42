@@ -323,7 +323,7 @@ UnicodeString Version::getUnicodeBuildUserOrGitCommitAuthorName() const
 UnicodeString Version::getUnicodeProductTitle() const
 {
 	// @todo Make configurable
-	return L"GeneralsX";
+	return L"Generals42";
 }
 
 UnicodeString Version::getUnicodeProductVersion() const
@@ -459,7 +459,7 @@ UnicodeString Version::getUnicodeProjectWatermark() const
 	char finalCredit[256];
 	if (GitTag && GitTag[0] != '\0')
 	{
-		const char* prefix = "generalsx-";
+		const char* prefix = "generals42-";
 		const char* tagBase = GitTag;
 
 		if (strncmp(tagBase, prefix, strlen(prefix)) == 0)
@@ -476,11 +476,11 @@ UnicodeString Version::getUnicodeProjectWatermark() const
 			formattedTag[0] = toupper((unsigned char)formattedTag[0]);
 		}
 
-		snprintf(finalCredit, sizeof(finalCredit), "GeneralsX %s - Multiplatform C&C Generals", formattedTag);
+		snprintf(finalCredit, sizeof(finalCredit), "Generals42 %s - Multiplatform C&C Generals", formattedTag);
 	}
 	else
 	{
-		strncpy(finalCredit, "GeneralsX - Multiplatform C&C Generals", sizeof(finalCredit));
+		strncpy(finalCredit, "Generals42 - Multiplatform C&C Generals", sizeof(finalCredit));
 	}
 
 	UnicodeString watermark;

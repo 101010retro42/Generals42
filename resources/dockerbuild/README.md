@@ -1,12 +1,12 @@
 # Docker Build Images
 
-This directory contains Dockerfiles for GeneralsX development environments.
+This directory contains Dockerfiles for Generals42 development environments.
 
 ## Images
 
 ### `Dockerfile.linux`
-**Image**: `generalsx/linux-builder:latest`  
-**Purpose**: Linux native ELF builds (GeneralsX, GeneralsXZH)  
+**Image**: `generals42/linux-builder:latest`  
+**Purpose**: Linux native ELF builds (Generals42, Generals42ZH)  
 **Base**: Ubuntu 22.04 (linux/amd64)  
 **Size**: ~90MB (vcpkg is mounted as volume, not included)
 
@@ -16,16 +16,16 @@ This directory contains Dockerfiles for GeneralsX development environments.
 - Python3 + pip
 - pkg-config, curl, zip, unzip
 
-**Note**: vcpkg is mounted from `~/.generalsx/vcpkg` at runtime (auto-initialized on first run)
+**Note**: vcpkg is mounted from `~/.generals42/vcpkg` at runtime (auto-initialized on first run)
 
 **Build**:
 ```bash
-docker build -t generalsx/linux-builder:latest -f Dockerfile.linux .
+docker build -t generals42/linux-builder:latest -f Dockerfile.linux .
 # Or use: ./scripts/docker-build-images.sh linux
 ```
 
 ### `Dockerfile.mingw`
-**Image**: `generalsx/mingw-builder:latest`  
+**Image**: `generals42/mingw-builder:latest`  
 **Purpose**: Windows .exe cross-compilation (MinGW-w64)  
 **Base**: Ubuntu 22.04 (linux/amd64)  
 **Size**: ~660MB
@@ -40,13 +40,13 @@ docker build -t generalsx/linux-builder:latest -f Dockerfile.linux .
 
 **Build**:
 ```bash
-docker build -t generalsx/mingw-builder:latest -f Dockerfile.mingw .
+docker build -t generals42/mingw-builder:latest -f Dockerfile.mingw .
 # Or use: ./scripts/docker-build-images.sh mingw
 ```
 
 ## UFirst-Time Setup
 
-vcpkg is stored locally at `~/.generalsx/vcpkg` and mounted into containers:
+vcpkg is stored locally at `~/.generals42/vcpkg` and mounted into containers:
 
 ```bash
 # Option 1: Automatic (recommended)
@@ -58,17 +58,17 @@ vcpkg is stored locally at `~/.generalsx/vcpkg` and mounted into containers:
 ```
 
 **What happens**:
-- vcpkg is cloned to `~/.generalsx/vcpkg` (full clone for baseline commits)
+- vcpkg is cloned to `~/.generals42/vcpkg` (full clone for baseline commits)
 - Bootstrap script runs (compiles vcpkg binary)
 - Subsequent builds mount this directory as volume at `/opt/vcpkg` in container
 
 **Benefits**:
 - ✅ Image stays small (~90MB vs ~328MB)
 - ✅ vcpkg shared across all builds (no duplication)
-- ✅ Easy to update: `cd ~/.generalsx/vcpkg && git pull && ./bootstrap-vcpkg.sh`
+- ✅ Easy to update: `cd ~/.generals42/vcpkg && git pull && ./bootstrap-vcpkg.sh`
 - ✅ vcpkg Location
 
-Default location: `~/.generalsx/vcpkg`
+Default location: `~/.generals42/vcpkg`
 
 To change:
 ```bash
@@ -79,14 +79,14 @@ export VCPKG_DIR="/custom/path/to/vcpkg"
 ### Updating vcpkg
 
 ```bash
-cd ~/.generalsx/vcpkg
+cd ~/.generals42/vcpkg
 git pull
 ./bootstrap-vcpkg.sh -disableMetrics
 ```
 
 Or re-run init script:
 ```bash
-rm -rf ~/.generalsx/vcpkg
+rm -rf ~/.generals42/vcpkg
 ./scripts/docker-vcpkg-init.sh
 ```
 
@@ -97,8 +97,8 @@ Build scripts automatically check for images and vcpkg, build/initialize
 ### Automated (Recommended)
 Build scripts automatically check for images and build if missing:
 ```bash
-./scripts/docker-build-linux-zh.sh  # Auto-uses generalsx/linux-builder
-./scripts/docker-build-mingw-zh.sh  # Auto-uses generalsx/mingw-builder
+./scripts/docker-build-linux-zh.sh  # Auto-uses generals42/linux-builder
+./scripts/docker-build-mingw-zh.sh  # Auto-uses generals42/mingw-builder
 ```
 
 ### Manual
@@ -135,7 +135,7 @@ vcpkg is cloned from GitHub at build time (always latest). To update:
 ./scripts/docker-build-images.sh linux
 
 # Or manually update in running container
-docker run --rm -it generalsx/linux-builder:latest bash
+docker run --rm -it generals42/linux-builder:latest bash
 cd /opt/vcpkg
 git pull
 ./bootstrap-vcpkg.sh -disableMetrics
@@ -152,8 +152,8 @@ If build scripts complain about missing image:
 ### Image Taking Too Much Space
 ```bash
 # Remove old images
-docker rmi generalsx/linux-builder:latest
-docker rmi generalsx/mingw-builder:latest
+docker rmi generals42/linux-builder:latest
+docker rmi generals42/mingw-builder:latest
 
 # Rebuild
 ./scvcpkg Not Found
@@ -164,14 +164,14 @@ If build scripts complain about vcpkg:
 
 Or check if it exists:
 ```bash
-ls -la ~/.generalsx/vcpkg
+ls -la ~/.generals42/vcpkg
 ```
 
 ### vcpkg Baseline Errors
 If you see git baseline errors, vcpkg might be corrupted:
 ```bash
 # Re-initialize
-rm -rf ~/.generalsx/vcpkg
+rm -rf ~/.generals42/vcpkg
 ./scripts/docker-vcpkg-init.sh
 ```
 
@@ -183,7 +183,7 @@ rm -rf ~/.generalsx/vcpkg
 # WARNING: Removes ALL unused Docker data
 docker system prune --all --volumes
 
-# Rebuild GeneralsX images
+# Rebuild Generals42 images
 ./scripts/docker-build-images.sh all
 ```
 
@@ -196,7 +196,6 @@ Tasks available in VS Code (Cmd+Shift+P → "Tasks: Run Task"):
 
 ## References
 
-- Documentation: `docs/WORKDIR/support/DOCKER_WORKFLOW.md`
 - Build scripts: `scripts/docker-*.sh`
 - Tasks: `.vscode/tasks.json`
 

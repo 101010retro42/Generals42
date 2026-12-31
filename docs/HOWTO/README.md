@@ -1,6 +1,6 @@
 # HOWTO Tutorials
 
-Step-by-step guides for common tasks in GeneralsX.
+Step-by-step guides for common tasks in Generals42.
 
 ## Available Tutorials
 

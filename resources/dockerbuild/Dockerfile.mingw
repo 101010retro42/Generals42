@@ -1,11 +1,11 @@
-# GeneralsX MinGW Cross-Compiler Builder
-# Base image for cross-compiling GeneralsX/GeneralsXZH Windows binaries
+# Generals42 MinGW Cross-Compiler Builder
+# Base image for cross-compiling Generals42/Generals42ZH Windows binaries
 # Platform: MinGW-w64 (i686 and x86_64 targets)
 
 FROM ubuntu:22.04
 
-LABEL maintainer="GeneralsX Project"
-LABEL description="MinGW cross-compile environment for GeneralsX (Windows .exe on Linux)"
+LABEL maintainer="Generals42 Project"
+LABEL description="MinGW cross-compile environment for Generals42 (Windows .exe on Linux)"
 LABEL version="1.0"
 
 # Prevent interactive prompts during package installation

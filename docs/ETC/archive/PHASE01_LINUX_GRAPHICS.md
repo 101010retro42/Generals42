@@ -11,7 +11,7 @@
 
 ## Objective
 
-Port fighter19's DXVK graphics layer to GeneralsXZH, enabling native Linux rendering via Vulkan translation. This phase focuses ONLY on graphics - audio will be silent/stubbed.
+Port fighter19's DXVK graphics layer to Generals42ZH, enabling native Linux rendering via Vulkan translation. This phase focuses ONLY on graphics - audio will be silent/stubbed.
 
 ## Scope
 
@@ -74,7 +74,7 @@ Port fighter19's DXVK graphics layer to GeneralsXZH, enabling native Linux rende
 ## Acceptance Criteria
 
 Phase 1 is **COMPLETE** when:
-- [ ] GeneralsXZH builds with `linux64-deploy` preset
+- [ ] Generals42ZH builds with `linux64-deploy` preset
 - [ ] Native Linux ELF binary launches
 - [ ] Main menu renders correctly
 - [ ] Can load and play skirmish map
@@ -132,8 +132,6 @@ Phase 1 is **COMPLETE** when:
 ## Reference Materials
 
 - fighter19 DXVK integration: `references/old-refs/fighter19-dxvk-port/`
-- Phase 0 analysis: `docs/WORKDIR/support/phase0-fighter19-analysis.md`
-- Platform abstraction design: `docs/WORKDIR/support/phase0-platform-abstraction.md`
 
 ## Known Risks
 

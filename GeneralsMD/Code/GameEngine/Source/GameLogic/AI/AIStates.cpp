@@ -1207,7 +1207,7 @@ Bool wantToSquishTarget( State *thisState, void* userData )
 					}
 				}
 			}
-			// GENERALSX AUTOCRUSH (crush-pursuit for human players): extend the same crush-attack to HUMAN players (opt-in,
+			// GENERALS42 AUTOCRUSH (crush-pursuit for human players): extend the same crush-attack to HUMAN players (opt-in,
 			// GENERALS42_AUTOCRUSH / menu). Player tanks drive over crushable infantry instead of
 			// plinking. Same crushable/allowed guards; does not require the AI-crush INI flag.
 			if (SmartAI::shouldAutoCrush(obj, victim)) {
@@ -2474,7 +2474,7 @@ static Bool canPursue(Object *source, Weapon *weapon, Object *victim)
 			return true;	// Always pursue if we can squish.
 		}
 	}
-	// GENERALSX AUTOCRUSH: human players pursue-to-crush too (opt-in).
+	// GENERALS42 AUTOCRUSH: human players pursue-to-crush too (opt-in).
 	if (SmartAI::shouldAutoCrush(source, victim)) {
 		return true;	// pursue to squish
 	}
@@ -5902,7 +5902,7 @@ StateReturnType AIAttackFireWeaponState::onEnter()
 	}
 	Object *victim = getMachineGoalObject();
 
-	// GENERALSX self-harm avoidance: don't AUTO-fire a splash weapon if the blast would hit
+	// GENERALS42 self-harm avoidance: don't AUTO-fire a splash weapon if the blast would hit
 	// our own base/units (the nuke-cannon / Aurora "don't blow up your own base" case). This is the
 	// universal fire gate, so it covers artillery/aircraft that bypass normal target acquisition.
 	// Aborting the shot makes the unit hold until the target is clear of allies. EXEMPT: an explicit

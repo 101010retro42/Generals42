@@ -3,7 +3,7 @@
 **⚠️ ARCHIVED DIRECTORY**
 
 This directory is **DEPRECATED**. All issue tracking is now centralized in **GitHub Issues**:  
-👉 [`github.com/fbraz3/GeneralsX/issues`](https://github.com/fbraz3/GeneralsX/issues/)
+👉 [`github.com/101010retro42/Generals42/issues`](https://github.com/101010retro42/Generals42/issues/)
 
 ## Migration Policy
 

@@ -32,8 +32,7 @@ if(WIN32 AND SAGE_USE_SDL3 AND NOT RTS_BUILD_OPTION_FFMPEG)
 endif()
 
 # GeneralsX @feature BenderAI 21/04/2026 In-game update checker via GitHub Releases API (SDL3+libcurl builds only)
-# Retro42 31/12/2026: OFF by default. The checker asks for the releases of GeneralsX (UpdateChecker.cpp), which are
-# not updates of this fork. An explicit -DSAGE_UPDATE_CHECK=ON on the cmake command line is respected.
+# Retro42 31/12/2026: OFF by default: this project publishes no releases to check for. An explicit -DSAGE_UPDATE_CHECK=ON on the cmake command line is respected.
 if(NOT DEFINED CACHE{SAGE_UPDATE_CHECK})
     set(SAGE_UPDATE_CHECK OFF CACHE BOOL "Enable in-game update check via GitHub Releases API")
 endif()

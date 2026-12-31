@@ -1,5 +1,5 @@
 #!/bin/bash
-# GeneralsX Determinism Harness
+# Generals42 Determinism Harness
 # Runs the game with a specified replay file to capture sync logs for diffing.
 
 if [ -z "$1" ]; then
@@ -17,7 +17,7 @@ echo "Running determinism harness on replay: $REPLAY_FILE"
 
 # Run the game in a controlled, quickstart mode to force replay playback
 # and generate SyncCrash or crc logs.
-cd ~/GeneralsX/GeneralsZH && \
+cd ~/Generals42/GeneralsZH && \
 ./run.sh -win -xres 800 -yres 600 -quickstart -replay "$REPLAY_FILE" 2>&1 | tee "$LOG_DIR/harness_run.log"
 
 echo "Harness run complete. Check $LOG_DIR and the generated SyncCrash files."

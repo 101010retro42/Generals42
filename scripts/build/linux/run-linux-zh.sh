@@ -6,8 +6,11 @@ LOG_FILE="logs/run_zh.log"
 
 # Runtime directory
 # GeneralsX @feature BenderAI 01/04/2026 Prefer GeneralsZH for user-facing Zero Hour runtime path with GeneralsMD fallback.
-PREFERRED_GAME_DIR="${HOME}/GeneralsX/GeneralsZH"
-LEGACY_GAME_DIR="${HOME}/GeneralsX/GeneralsMD"
+# Retro42: the game folder; an existing ~/GeneralsX (the earlier name) keeps being used.
+GAME_ROOT="${HOME}/Generals42"
+if [[ ! -d "${GAME_ROOT}" && -d "${HOME}/GeneralsX" ]]; then GAME_ROOT="${HOME}/GeneralsX"; fi
+PREFERRED_GAME_DIR="${GAME_ROOT}/GeneralsZH"
+LEGACY_GAME_DIR="${GAME_ROOT}/GeneralsMD"
 GAME_DIR="${PREFERRED_GAME_DIR}"
 
 if [[ -d "${PREFERRED_GAME_DIR}" && -n "$(compgen -G "${PREFERRED_GAME_DIR}/*.big" 2>/dev/null)" ]]; then
@@ -22,7 +25,7 @@ elif [[ -d "${LEGACY_GAME_DIR}" ]]; then
     echo "INFO: Using legacy runtime path ${LEGACY_GAME_DIR}"
 fi
 
-GAME_BINARY="${GAME_DIR}/GeneralsXZH"
+GAME_BINARY="${GAME_DIR}/Generals42ZH"
 
 # Check if binary exists
 if [[ ! -f "${GAME_BINARY}" ]]; then
@@ -64,14 +67,14 @@ fi
 
 # GeneralsX @bugfix felipebraz 12/07/2026 Default CNC_GENERALS_PATH to ~/GeneralsX/Generals if empty (Issue #205)
 if [[ -z "${CNC_GENERALS_PATH:-}" ]]; then
-    export CNC_GENERALS_PATH="${HOME}/GeneralsX/Generals"
+    export CNC_GENERALS_PATH="${GAME_ROOT}/Generals"
 fi
 
 # GeneralsX @feature felipebraz 18/02/2026 - Base Generals path and language are
 # auto-detected by the game from filesystem (ZH_Generals/ or ../Generals/).
 # Override by setting CNC_GENERALS_INSTALLPATH and/or CNC_ZH_LANGUAGE explicitly.
 
-echo "🚀 Launching GeneralsXZH (Linux)"
+echo "🚀 Launching Generals42ZH (Linux)"
 echo "   Game: ${GAME_BINARY}"
 echo ""
 

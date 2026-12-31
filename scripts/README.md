@@ -9,15 +9,15 @@ This folder is organized by function for easier maintenance and discovery.
 #### `build/linux/` - Linux & Docker Build
 Scripts for Linux native and Docker-based builds:
 - `docker-configure-linux.sh` - Configure CMake for Linux build
-- `docker-build-linux-zh.sh` - Build GeneralsXZH (Zero Hour) for Linux
-- `docker-build-linux-generals.sh` - Build GeneralsX (base game) for Linux
+- `docker-build-linux-zh.sh` - Build Generals42ZH (Zero Hour) for Linux
+- `docker-build-linux-generals.sh` - Build Generals42 (base game) for Linux
 - `docker-build-mingw-zh.sh` - Cross-compile Windows .exe via MinGW in Docker
 - `deploy-linux-zh.sh` - Deploy to runtime directory
 - `run-linux-zh.sh` - Launch the game windowed
 
 #### `build/macos/` - macOS Build
-- `build-macos-zh.sh` - Configure + build GeneralsXZH
-- `build-macos-generals.sh` - Configure + build GeneralsX
+- `build-macos-zh.sh` - Configure + build Generals42ZH
+- `build-macos-generals.sh` - Configure + build Generals42
 - `deploy-macos-zh.sh` - Deploy binaries
 - `deploy-macos-generals.sh` - Deploy binaries
 - `run-macos-zh.sh` - Launch the game
@@ -119,7 +119,7 @@ brew install --cask docker
 # Build Windows .exe via MinGW in Docker
 ./scripts/build/linux/docker-build-mingw-zh.sh
 
-# Output: build/mingw-w64-i686/GeneralsMD/GeneralsXZH.exe
+# Output: build/mingw-w64-i686/GeneralsMD/Generals42ZH.exe
 # Test in Windows VM or Wine
 ```
 
@@ -144,7 +144,7 @@ Builds pre-configured Docker images with all dependencies pre-installed (vcpkg, 
 
 **Benefits**:
 - ✅ 40-50% faster builds (no package installation per build)
-- ✅ vcpkg shared volume (`~/.generalsx/vcpkg`)
+- ✅ vcpkg shared volume (`~/.generals42/vcpkg`)
 - ✅ Image sizes: ~90MB (Linux), ~660MB (MinGW)
 - ✅ Auto-detection (all build scripts check/build images if missing)
 
@@ -174,14 +174,14 @@ All scripts are integrated into VS Code tasks (Cmd+Shift+P → "Tasks: Run Task"
 | Task | Script | Description |
 |------|--------|-------------|
 | [Linux] Configure (Docker) | `build/linux/docker-configure-linux.sh` | Configure CMake |
-| [Linux] Build GeneralsXZH | `build/linux/docker-build-linux-zh.sh` | Build Zero Hour |
-| [Linux] Build GeneralsX | `build/linux/docker-build-linux-generals.sh` | Build base game |
-| [Linux] Deploy GeneralsXZH | `build/linux/deploy-linux-zh.sh` | Deploy binaries |
-| [Linux] Run GeneralsXZH | `build/linux/run-linux-zh.sh -win` | Launch game |
-| [macOS] Build GeneralsXZH | `build/macos/build-macos-zh.sh` | Build + deploy + run |
-| [macOS] Build GeneralsX | `build/macos/build-macos-generals.sh` | Build base game |
-| [macOS] Deploy GeneralsXZH | `build/macos/deploy-macos-zh.sh` | Deploy binaries |
-| [macOS] Deploy GeneralsX | `build/macos/deploy-macos-generals.sh` | Deploy binaries |
+| [Linux] Build Generals42ZH | `build/linux/docker-build-linux-zh.sh` | Build Zero Hour |
+| [Linux] Build Generals42 | `build/linux/docker-build-linux-generals.sh` | Build base game |
+| [Linux] Deploy Generals42ZH | `build/linux/deploy-linux-zh.sh` | Deploy binaries |
+| [Linux] Run Generals42ZH | `build/linux/run-linux-zh.sh -win` | Launch game |
+| [macOS] Build Generals42ZH | `build/macos/build-macos-zh.sh` | Build + deploy + run |
+| [macOS] Build Generals42 | `build/macos/build-macos-generals.sh` | Build base game |
+| [macOS] Deploy Generals42ZH | `build/macos/deploy-macos-zh.sh` | Deploy binaries |
+| [macOS] Deploy Generals42 | `build/macos/deploy-macos-generals.sh` | Deploy binaries |
 | Validate: Check Docker Prerequisites | Verify Docker works | Pre-flight check |
 
 ---
@@ -223,10 +223,10 @@ rm -rf build/linux64-deploy
 ### Docker image issues
 ```bash
 # List Docker images
-docker images | grep generalsx
+docker images | grep generals42
 
 # Remove and rebuild images
-docker rmi generalsx/linux-builder:latest generalsx/mingw-builder:latest
+docker rmi generals42/linux-builder:latest generals42/mingw-builder:latest
 ./scripts/env/docker/docker-build-images.sh all
 ```
 
@@ -245,6 +245,4 @@ docker rmi generalsx/linux-builder:latest generalsx/mingw-builder:latest
 ## For More Information
 
 - **Build System**: See [CMakePresets.json](../CMakePresets.json)
-- **Phase 1 Details**: See [docs/WORKDIR/phases/PHASE01_IMPLEMENTATION_PLAN.md](../docs/WORKDIR/phases/PHASE01_IMPLEMENTATION_PLAN.md)
-- **Docker Workflow**: See [docs/WORKDIR/support/DOCKER_WORKFLOW.md](../docs/WORKDIR/support/DOCKER_WORKFLOW.md)
 - **Instructions**: See [.github/instructions/scripts.instructions.md](../.github/instructions/scripts.instructions.md)

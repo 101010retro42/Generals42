@@ -6,7 +6,7 @@ if("${CMAKE_SYSTEM}" MATCHES "Windows")
     set_target_properties(z_generals PROPERTIES OUTPUT_NAME "generalszh${RTS_BUILD_OUTPUT_SUFFIX}")
 else()
     # GeneralsX @build BenderAI 15/02/2026 Linux branding update
-    set_target_properties(z_generals PROPERTIES OUTPUT_NAME GeneralsXZH)
+    set_target_properties(z_generals PROPERTIES OUTPUT_NAME Generals42ZH)
 endif()
 
 # GeneralsX @build BenderAI 13/02/2026 Windows-specific libraries

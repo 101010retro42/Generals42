@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build Docker images for GeneralsX development
+# Build Docker images for Generals42 development
 # Usage: ./scripts/env/docker/docker-build-images.sh [linux|mingw|all]
 
 set -e
@@ -10,10 +10,10 @@ PROJECT_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 DOCKERFILES_DIR="$PROJECT_ROOT/resources/dockerbuild"
 
 # Image names
-LINUX_IMAGE="generalsx/linux-builder:latest"
-MINGW_IMAGE="generalsx/mingw-builder:latest"
+LINUX_IMAGE="generals42/linux-builder:latest"
+MINGW_IMAGE="generals42/mingw-builder:latest"
 
-echo "🐳 GeneralsX Docker Image Builder"
+echo "🐳 Generals42 Docker Image Builder"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
 build_linux_image() {
@@ -50,7 +50,7 @@ show_summary() {
     echo ""
     echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
     echo "📋 Available Docker images:"
-    docker images | grep -E "generalsx|REPOSITORY"
+    docker images | grep -E "generals42|REPOSITORY"
     echo ""
     echo "💡 Usage:"
     echo "   Linux builds:  Use image '$LINUX_IMAGE'"

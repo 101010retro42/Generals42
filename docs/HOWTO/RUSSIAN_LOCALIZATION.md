@@ -1,7 +1,7 @@
 # Русский языковой патч / Russian Language Patch
 
-**Применимо к:** GeneralsX Zero Hour (только английская версия)
-**Applies to:** GeneralsX Zero Hour (English version only)
+**Применимо к:** Generals42 Zero Hour (только английская версия)
+**Applies to:** Generals42 Zero Hour (English version only)
 
 **Скачать / Download:** [00RussianZH.zip](https://mega.nz/file/tJpDFIwC#3ITms8nZH59pRKDwmNLVx_-7oyCy4WnH2L9_FAxsdgY)
 
@@ -11,7 +11,7 @@
 
 ### Обзор
 
-Патч добавляет русский текст в GeneralsX Zero Hour. Заменяет английские строки на русские прямо в языковом `.big` файле.
+Патч добавляет русский текст в Generals42 Zero Hour. Заменяет английские строки на русские прямо в языковом `.big` файле.
 
 > **Важно:** Работает только на **английской версии** игры. Отдельного переключателя языка не добавляется.
 
@@ -23,14 +23,14 @@
 
 3. **Скопируйте** `00RussianZH.big` в папку с игрой:
    ```
-   $HOME/GeneralsX/GeneralsZH/
+   $HOME/Generals42/GeneralsZH/
    ```
 
 4. **Запустите** игру. Русский текст появится в меню, подсказках и 3D-титрах.
 
 ### Требования
 
-- GeneralsX Zero Hour (английская версия)
+- Generals42 Zero Hour (английская версия)
 - Шрифт с кириллицей (Arial Unicode MS, Noto Sans) — обычно уже есть в системе
 
 ### Примечания
@@ -52,7 +52,7 @@
 
 ### Overview
 
-This patch adds Russian text to GeneralsX Zero Hour. It replaces English strings inside the language `.big` file.
+This patch adds Russian text to Generals42 Zero Hour. It replaces English strings inside the language `.big` file.
 
 > **Important:** Only works on the **English version** of the game. Does not add a separate language selector.
 
@@ -64,14 +64,14 @@ This patch adds Russian text to GeneralsX Zero Hour. It replaces English strings
 
 3. **Copy** `00RussianZH.big` to the game directory:
    ```
-   $HOME/GeneralsX/GeneralsZH/
+   $HOME/Generals42/GeneralsZH/
    ```
 
 4. **Launch** the game. Russian text appears in menus, tooltips, and 3D captions.
 
 ### Requirements
 
-- GeneralsX Zero Hour (English version)
+- Generals42 Zero Hour (English version)
 - Cyrillic-capable font (Arial Unicode MS, Noto Sans) — typically pre-installed
 
 ### Notes

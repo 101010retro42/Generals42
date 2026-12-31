@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build GeneralsXZH (Zero Hour) natively on macOS (Apple Silicon / arm64)
+# Build Generals42ZH (Zero Hour) natively on macOS (Apple Silicon / arm64)
 # GeneralsX @build BenderAI 24/02/2026 - Phase 5 macOS port
 #
 # Prerequisites (install once):
@@ -30,7 +30,7 @@ done
 
 mkdir -p logs
 
-echo "Building GeneralsXZH (macOS, preset: ${PRESET})..."
+echo "Building Generals42ZH (macOS, preset: ${PRESET})..."
 
 # ── Prerequisite checks ──────────────────────────────────────────────────────
 
@@ -117,13 +117,13 @@ fi
 # ── Build ────────────────────────────────────────────────────────────────────
 
 JOBS=$(( ($(sysctl -n hw.logicalcpu) + 1) / 2 ))
-echo "Building GeneralsXZH (${JOBS} parallel jobs)..."
+echo "Building Generals42ZH (${JOBS} parallel jobs)..."
 
 cmake --build "${BUILD_DIR}" --target z_generals -j"${JOBS}" 2>&1 | tee -a "${LOG_FILE}"
 
 # ── Result ───────────────────────────────────────────────────────────────────
 
-BINARY="${BUILD_DIR}/GeneralsMD/GeneralsXZH"
+BINARY="${BUILD_DIR}/GeneralsMD/Generals42ZH"
 if [[ -f "${BINARY}" ]]; then
     SIZE=$(du -sh "${BINARY}" | cut -f1)
     echo ""
@@ -132,7 +132,7 @@ if [[ -f "${BINARY}" ]]; then
     echo "  Log    : ${LOG_FILE}"
     echo ""
     echo "Next steps:"
-    echo "  1. Copy game files to ~/GeneralsX/GeneralsZH/ (preferred; legacy fallback: ~/GeneralsX/GeneralsMD/)"
+    echo "  1. Copy game files to ~/Generals42/GeneralsZH/ (preferred; legacy fallback: ~/Generals42/GeneralsMD/)"
     echo "  2. Run: ./scripts/build/macos/deploy-macos-zh.sh"
     echo "  3. Run: ./scripts/build/macos/run-macos-zh.sh -win"
 else

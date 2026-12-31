@@ -1,4 +1,4 @@
-# SagePatch — cross-platform QoL extras for GeneralsX.
+# SagePatch — cross-platform QoL extras for Generals42.
 #
 # Layout: shared C++ in src/common/, platform-specific implementations in
 # src/{macos,linux,windows}/. The common code calls a single sagepatch::

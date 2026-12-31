@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build GeneralsX (base game) natively on macOS (Apple Silicon / arm64)
+# Build Generals42 (base game) natively on macOS (Apple Silicon / arm64)
 # GeneralsX @build BenderAI 15/03/2026 Add macOS base-game build script
 #
 # Usage:
@@ -21,7 +21,7 @@ done
 
 mkdir -p logs
 
-echo "Building GeneralsX (macOS, preset: ${PRESET})..."
+echo "Building Generals42 (macOS, preset: ${PRESET})..."
 
 check_tool() {
     local tool="$1" hint="$2"
@@ -100,11 +100,11 @@ if [[ "$SKIP_CONFIGURE" -eq 0 ]]; then
 fi
 
 JOBS=$(( ($(sysctl -n hw.logicalcpu) + 1) / 2 ))
-echo "Building GeneralsX (${JOBS} parallel jobs)..."
+echo "Building Generals42 (${JOBS} parallel jobs)..."
 
 cmake --build "${BUILD_DIR}" --target g_generals -j"${JOBS}" 2>&1 | tee -a "${LOG_FILE}"
 
-BINARY="${BUILD_DIR}/Generals/GeneralsX"
+BINARY="${BUILD_DIR}/Generals/Generals42"
 if [[ -f "${BINARY}" ]]; then
     SIZE=$(du -sh "${BINARY}" | cut -f1)
     echo ""

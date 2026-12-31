@@ -5,8 +5,11 @@ set -e
 LOG_FILE="logs/run.log"
 
 # Runtime directory
-GAME_DIR="${HOME}/GeneralsX/Generals"
-GAME_BINARY="${GAME_DIR}/GeneralsX"
+# Retro42: the game folder; an existing ~/GeneralsX (the earlier name) keeps being used.
+GAME_ROOT="${HOME}/Generals42"
+if [[ ! -d "${GAME_ROOT}" && -d "${HOME}/GeneralsX" ]]; then GAME_ROOT="${HOME}/GeneralsX"; fi
+GAME_DIR="${GAME_ROOT}/Generals"
+GAME_BINARY="${GAME_DIR}/Generals42"
 
 # Check if binary exists
 if [[ ! -f "${GAME_BINARY}" ]]; then
@@ -50,7 +53,7 @@ fi
 # auto-detected by the game from filesystem (_Generals/ or ../Generals/).
 # Override by setting CNC_GENERALS_INSTALLPATH and/or CNC__LANGUAGE explicitly.
 
-echo "🚀 Launching GeneralsX (Linux)"
+echo "🚀 Launching Generals42 (Linux)"
 echo "   Game: ${GAME_BINARY}"
 echo ""
 

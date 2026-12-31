@@ -1,11 +1,11 @@
-# GeneralsX Linux Native Builder
-# Base image for building GeneralsX/GeneralsXZH Linux binaries
+# Generals42 Linux Native Builder
+# Base image for building Generals42/Generals42ZH Linux binaries
 # Platform: linux/amd64 (x86_64)
 
 FROM ubuntu:26.04
 
-LABEL maintainer="GeneralsX Project"
-LABEL description="Linux native build environment for GeneralsX (GCC/Clang + CMake + vcpkg)"
+LABEL maintainer="Generals42 Project"
+LABEL description="Linux native build environment for Generals42 (GCC/Clang + CMake + vcpkg)"
 LABEL version="2.2-SDL3.4.2-native-build"
 
 # Prevent interactive prompts during package installation

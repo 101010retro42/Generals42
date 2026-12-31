@@ -4447,7 +4447,7 @@ void GameLogic::update()
 						}
 						else if (strcmp(buf, "patrol") == 0)
 						{
-							// patrol=<grpIdx>[+<grpIdx2>],<x1>,<y1>,<x2>,<y2>[,...] — GeneralsX patrol bench:
+							// patrol=<grpIdx>[+<grpIdx2>],<x1>,<y1>,<x2>,<y2>[,...] — Generals42 patrol bench:
 							// the group attack-follows the point LOOP (groupAttackFollowPath, loop=true),
 							// engaging within the guard radius. A patrol never "arrives", so pair with
 							// GENERALS42_SCENARIO_KEEPRUNNING=1 + GENERALS42_TRACKPLAYER to watch the circuit.
@@ -5394,7 +5394,7 @@ void GameLogic::update()
 			// ⚠️ saveGame takes a LEAF NAME, not a path -- it prefixes the save directory itself. Handing
 			// it a full path double-prefixes and fopen fails with a bare SC_ERROR.
 			AsciiString leaf = colon ? (colon + 1) : "99999999.sav";
-			const SaveCode rc = TheGameState->saveGame( leaf, UnicodeString(L"generalsx test save"),
+			const SaveCode rc = TheGameState->saveGame( leaf, UnicodeString(L"generals42 test save"),
 																									SAVE_FILE_TYPE_NORMAL );
 			fprintf(stderr, "[SAVEAT] f%d wrote '%s' rc=%d (0=OK)\n",
 				m_frame, TheGameState->getFilePathInSaveDirectory( leaf ).str(), (Int)rc);
@@ -7151,20 +7151,20 @@ void GameLogic::storeCRCBuffer(size_t size)
 void GameLogic::writeCRCBuffersToDisk(UnsignedInt frame) const
 {
 	AsciiString str;
-	// GeneralsX: Generate OS/Arch header
+	// Generals42: Generate OS/Arch header
 	AsciiString headerStr;
 #ifndef _WIN32
 	struct utsname sysInfo;
 	if (uname(&sysInfo) == 0) {
-		headerStr.format("GeneralsX: %s %s (%s)\nArch: %s\nCPU Cores: %d\nRAM: %d MB\n\n",
+		headerStr.format("Generals42: %s %s (%s)\nArch: %s\nCPU Cores: %d\nRAM: %d MB\n\n",
 						 sysInfo.sysname, sysInfo.release, sysInfo.version, sysInfo.machine,
 						 SDL_GetNumLogicalCPUCores(), SDL_GetSystemRAM());
 	} else {
-		headerStr = "GeneralsX: Unknown OS/Arch\n\n";
+		headerStr = "Generals42: Unknown OS/Arch\n\n";
 	}
 #else
 	// Retro42 @build 19/08/2026 no uname() on Windows; keep the same shape
-	headerStr.format("GeneralsX: Windows\nCPU Cores: %d\nRAM: %d MB\n\n",
+	headerStr.format("Generals42: Windows\nCPU Cores: %d\nRAM: %d MB\n\n",
 					 SDL_GetNumLogicalCPUCores(), SDL_GetSystemRAM());
 #endif
 

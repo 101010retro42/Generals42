@@ -76,7 +76,7 @@
 #include "Common/version.h"
 
 // forward declaration for credit draw added by GeneralsX
-extern void W3DGeneralsXCreditDraw( GameWindow *window, WinInstanceData *instData );
+extern void W3DGenerals42CreditDraw( GameWindow *window, WinInstanceData *instData );
 
 //-----------------------------------------------------------------------------
 // DEFINES ////////////////////////////////////////////////////////////////////
@@ -160,7 +160,7 @@ void W3DShellMenuSchemeDraw( GameWindow *window, WinInstanceData *instData )
 		TheShell->getShellMenuSchemeManager()->draw();
 
 	// GeneralsX @bugfix BenderAI 31/03/2026 Draw watermark through active shell callback without replacing root menu draw.
-	W3DGeneralsXCreditDraw(window, instData);
+	W3DGenerals42CreditDraw(window, instData);
 }
 
 void W3DMainMenuDraw( GameWindow *window, WinInstanceData *instData )
@@ -225,8 +225,8 @@ void W3DMainMenuDraw( GameWindow *window, WinInstanceData *instData )
 
 	//TheDisplay->drawLine();
 
-	// draw GeneralsX credit in bottom-left
-	W3DGeneralsXCreditDraw(window, instData);
+	// draw Generals42 credit in bottom-left
+	W3DGenerals42CreditDraw(window, instData);
 
 }
 
@@ -293,7 +293,7 @@ void W3DMainMenuFourDraw( GameWindow *window, WinInstanceData *instData )
 	//TheDisplay->drawLine();
 
 	// GeneralsX @bugfix BenderAI 31/03/2026 Draw credits in both menu variants.
-	W3DGeneralsXCreditDraw(window, instData);
+	W3DGenerals42CreditDraw(window, instData);
 
 }
 
@@ -409,11 +409,11 @@ void W3DClockDraw( GameWindow *window, WinInstanceData *instData )
 	dString->draw( textPos.x, textPos.y, GameMakeColor(255,255,255,255), GameMakeColor(0,0,0,255) );
 
 	// GeneralsX @bugfix BenderAI 31/03/2026 Draw credit from clock callback to match a proven always-visible main-menu draw path.
-	W3DGeneralsXCreditDraw(window, instData);
+	W3DGenerals42CreditDraw(window, instData);
 
 }
 
-void W3DGeneralsXCreditDraw( GameWindow *window, WinInstanceData *instData )
+void W3DGenerals42CreditDraw( GameWindow *window, WinInstanceData *instData )
 {
 	// GeneralsX @bugfix BenderAI 31/03/2026 Reuse callback instance text display string to avoid static managed DisplayString lifetime leaks.
 	if (!instData)
@@ -423,7 +423,7 @@ void W3DGeneralsXCreditDraw( GameWindow *window, WinInstanceData *instData )
 	if (TheVersion) {
 		ucredit = TheVersion->getUnicodeProjectWatermark();
 	} else {
-		ucredit.translate("GeneralsX - Multiplatform C&C Generals");
+		ucredit.translate("Generals42 - Multiplatform C&C Generals");
 	}
 	instData->setText(ucredit);
 

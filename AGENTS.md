@@ -1,7 +1,7 @@
-# GeneralsX: Instructions for AI Coding Agents
+# Generals42: Instructions for AI Coding Agents
 
 ## What I Am
-GeneralsX is a cross-platform port of Command & Conquer: Generals Zero Hour for **Linux and macOS**, porting legacy Windows DirectX 8 + Miles Sound code to a modern stack (SDL3 + Vulkan + SDL3_mixer + 64-bit). This is a **massive C++ game engine** (~500k LOC) preserving retail gameplay while modernizing the platform layer.
+Generals42 is a cross-platform port of Command & Conquer: Generals Zero Hour for **Linux and macOS**, porting legacy Windows DirectX 8 + Miles Sound code to a modern stack (SDL3 + Vulkan + SDL3_mixer + 64-bit). This is a **massive C++ game engine** (~500k LOC) preserving retail gameplay while modernizing the platform layer.
 
 ## Key Entry Points
 - `GeneralsMD/Code/Main/WinMain.cpp`
@@ -33,9 +33,8 @@ GeneralsX is a cross-platform port of Command & Conquer: Generals Zero Hour for 
 6. **Mods, maps and game data** – Those made for the original game must work. Replays, network play and simulation results are deliberately not compatible with the original game or with other builds
 7. **Determinism** – Rendering/audio changes must not affect gameplay logic
 8. **No band-aids** – Fix underlying issues, not symptoms
-9. **Update worklog** – Update `docs/WORKLOG/YYYY-MM-DIARY.md` before committing (see [.github/instructions/docs.instructions.md](.github/instructions/docs.instructions.md) for details)
-10. **Reference repos** – Study patterns, don't copy-paste
-11. **Backport to Generals** – Bugfixes and improvements must be backported to the Generals base game.
+9. **Reference repos** – Study patterns, don't copy-paste
+10. **Backport to Generals** – Bugfixes and improvements must be backported to the Generals base game.
 
 ## Cross-Platform Determinism (Mac vs Linux)
 To guarantee cross-play between macOS ARM64 and Linux x86_64 without SyncCrash desyncs, you must obey the following rules:
@@ -115,8 +114,8 @@ Docker is the recommended build method on Linux hosts to ensure all toolchain re
     ```
 
 ## Target Priority
-1. **GeneralsXZH** (Zero Hour) – Primary target, most feature-complete
-2. **GeneralsX** (Base game) – Stable and functional. Bugfixes and improvements must be backported.
+1. **Generals42ZH** (Zero Hour) – Primary target, most feature-complete
+2. **Generals42** (Base game) – Stable and functional. Bugfixes and improvements must be backported.
 
 ## Backport Rules
 **Backport to Generals when:**
@@ -149,14 +148,14 @@ Docker is the recommended build method on Linux hosts to ensure all toolchain re
 
 ### Replay testing
 ```bash
-cd ~/GeneralsX/GeneralsMD
-./run.sh -win -logToCon 2>&1 | grep -v "D3DRS_PATCHSEGMENTS" | tee ~/GeneralsX/logs/manual_run.log
+cd ~/Generals42/GeneralsMD
+./run.sh -win -logToCon 2>&1 | grep -v "D3DRS_PATCHSEGMENTS" | tee ~/Generals42/logs/manual_run.log
 ```
 
 ### Debug GDB
 ```bash
 mkdir -p logs && gdb -batch -ex "run -win" -ex "bt full" -ex "thread apply all bt" \
-  ./build/linux64-deploy/GeneralsMD/GeneralsXZH 2>&1 | tee logs/gdb.log
+  ./build/linux64-deploy/GeneralsMD/Generals42ZH 2>&1 | tee logs/gdb.log
 ```
 
 ## Branching & Sync
@@ -208,10 +207,8 @@ git merge thesuperhackers/main
 - Primary labels: `[Linux]`, `[macOS]`, `[Linux] Pipeline: Build + Deploy + Run ZH`
 
 ## Docs Workflow
-1. Monthly diary in `docs/WORKLOG/YYYY-MM-DIARY.md` (YYYY=year, MM=month only, e.g., `2026-05-DIARY.md`)
-2. Active work notes in `docs/WORKDIR/` (phases/planning/reports/support/audit/lessons)
-3. Step-by-step tutorials in `docs/HOWTO/` (user-facing guides for common tasks)
-4. Never drop working docs directly under `docs/` root
+1. Step-by-step tutorials in `docs/HOWTO/` (user-facing guides for common tasks)
+2. Never drop working docs directly under `docs/` root
 
 ## GitHub CLI Examples
 
@@ -258,7 +255,6 @@ printf "%s" "$body" | rg '\\n' && echo "HAS_LITERAL_BACKSLASH_N=YES" || echo "HA
 - `GeneralsMD/`: Zero Hour.
 - `Generals/`: base game.
 - `Core/`: shared libraries.
-- `docs/WORKDIR/`: current work docs.
 - `docs/HOWTO/`: user-facing step-by-step tutorials (SagePatch config, etc.)
 - `logs/`: build/run/debug logs.
 

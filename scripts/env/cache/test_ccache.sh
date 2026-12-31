@@ -7,7 +7,7 @@ PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD_DIR="${PROJECT_DIR}/build/macos-vulkan"
 
 echo "========================================"
-echo "CCACHE TEST - GeneralsX Project"
+echo "CCACHE TEST - Generals42 Project"
 echo "========================================"
 echo ""
 

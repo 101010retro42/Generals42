@@ -10,7 +10,7 @@ loose files over archive contents, so every patch is:
 - non-invasive (the `.big` archives are never touched).
 
 ```
-./apply.py                  # install all patches into ~/GeneralsX/GeneralsZH
+./apply.py                  # install all patches into ~/Generals42/GeneralsZH
 ./apply.py --list           # dry run: report what would be generated
 ./apply.py --uninstall      # remove everything this tool generated
 ./apply.py --gamedir DIR    # other game directory
@@ -22,7 +22,7 @@ The same patches work on the base game — it authors cameos the same way. The d
 is Zero Hour, so name the base game explicitly:
 
 ```
-./apply.py --gamedir ~/GeneralsX/Generals
+./apply.py --gamedir ~/Generals42/Generals
 ```
 
 Measured 14/08/2026: 101 button cameos repointed (Zero Hour has more units, hence more there).
@@ -50,14 +50,14 @@ visibly blurry — except the USA Ranger, whose button EA (probably accidentally
 mapped to its 120x96 portrait region, making it the one crisp button on the panel.
 
 This patch does the Ranger trick for everyone: a generated MappedImages INI
-(`zz_generalsx_cameohd.ini`) redefines every 60x48 cameo that has a 120x96 `_L`
+(`zz_generals42_cameohd.ini`) redefines every 60x48 cameo that has a 120x96 `_L`
 twin (150 of them) to point at the larger region. MappedImage draws are UV-
 normalized, so no other data changes are needed.
 
 ## Committed copy (game-dir overlay)
 
 The generated file is also committed at its real game-dir path,
-`GeneralsZH/Data/INI/MappedImages/TextureSize_512/zz_generalsx_cameohd.ini`,
+`GeneralsZH/Data/INI/MappedImages/TextureSize_512/zz_generals42_cameohd.ini`,
 alongside the repo's other `GeneralsZH/Data/` overlay files. The deploy
 scripts (`scripts/build/*/deploy-*-zh.sh`) install this overlay into the
 runtime dir automatically — no manual copy needed. Caveat: its
@@ -84,6 +84,6 @@ repaints the menu; removing it restores a pixel-identical menu.
 
 `gen_stance_icons.py` packs the six glyph PNGs in `stance/src/` into the stance-badge atlas
 shipped at `GeneralsZH/Art/Textures/gx_stance.tga` (mapped by
-`Data/INI/MappedImages/HandCreated/zz_generalsx_stance.ini`). The glyphs are original artwork
+`Data/INI/MappedImages/HandCreated/zz_generals42_stance.ini`). The glyphs are original artwork
 created for this project (licensed with the repository); regenerating the atlas from `src/`
 reproduces the committed file byte for byte.

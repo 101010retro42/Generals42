@@ -554,7 +554,7 @@ void RecorderClass::startRecording(GameDifficulty diff, Int originalGameMode, In
 				mt.tm_year + 1900, mt.tm_mon + 1, mt.tm_mday, mt.tm_hour, mt.tm_min, mt.tm_sec,
 				getReplayExtention().str());
 			if (::rename(filepath.str(), archivePath.str()) == 0)
-				fprintf(stderr, "[GeneralsX] previous last-replay archived: %s\n", archivePath.str());
+				fprintf(stderr, "[Generals42] previous last-replay archived: %s\n", archivePath.str());
 		}
 	}
 #endif
@@ -1158,9 +1158,9 @@ void RecorderClass::handleCRCMessage(UnsignedInt newCRC, Int playerIndex, Bool f
 			// GeneralsX @bugfix fbraz 05/05/2026 Print detailed mismatch info for headless replay diagnostics; distinguishes game-state desync from map-not-found failures.
 			// Print Mismatch in case we are simulating replays from console.
 			printf("CRC Mismatch in Frame %d\n", mismatchFrame);
-			fprintf(stderr, "[GeneralsX] REPLAY_CRC_MISMATCH frame=%u inGame=0x%08X replay=0x%08X\n",
+			fprintf(stderr, "[Generals42] REPLAY_CRC_MISMATCH frame=%u inGame=0x%08X replay=0x%08X\n",
 				mismatchFrame, playbackCRC, newCRC);
-			fprintf(stderr, "[GeneralsX] This replay is incompatible with the current map/game-code state.\n");
+			fprintf(stderr, "[Generals42] This replay is incompatible with the current map/game-code state.\n");
 
 			// Retro42 GENERALS42_REPLAY_IGNORE_CRC: don't pause on mismatch — mark it seen and let
 			// the (headless) simulation continue on the current code state (see ReplaySimulation.cpp).

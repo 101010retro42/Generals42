@@ -12,7 +12,7 @@ However, different CPU architectures (like x86_64 on Linux/Windows and ARM64 on 
 
 ## 2. Our Solution: Mathematical Parity
 
-To bridge the gap between platforms, GeneralsX implements strict rules:
+To bridge the gap between platforms, Generals42 implements strict rules:
 * **`WWMath` Wrappers:** We do not use the native OS math libraries (`libc` or `libm`) for simulation logic. All transcendental math passes through our own deterministic `WWMath` library, guaranteeing that ARM64 and x86_64 produce bit-identical results.
 * **FPU State Isolation:** Audio drivers (like OpenAL) often change the CPU's hardware rounding modes for performance. We heavily isolate these systems using `ScopedFPUGuard` to prevent audio threads from "leaking" their hardware settings into the main game thread.
 * **FMA Contraction Disabled:** We strictly disable compiler optimizations like Fused Multiply-Add (FMA) that alter intermediate math precision.
@@ -26,8 +26,8 @@ If you experience a SyncCrash, the game automatically dumps a "Deep CRC" memory 
 These binary files are saved in the game's `Debug` folder. You will find files named `deep_crc_YYYY-MM-DD-HH-MM-SS.bin`.
 
 **Where to find the logs:**
-* **macOS:** `~/Library/Application Support/GeneralsX/GeneralsZH/Debug/`
-* **Linux:** `~/.local/share/GeneralsX/GeneralsZH/Debug/`
+* **macOS:** `~/Library/Application Support/Generals42/GeneralsZH/Debug/`
+* **Linux:** `~/.local/share/Generals42/GeneralsZH/Debug/`
 
 ## 4. Analyzing the Logs
 

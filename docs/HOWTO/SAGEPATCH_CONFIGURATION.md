@@ -1,6 +1,6 @@
 # SagePatch Configuration
 
-SagePatch is a quality-of-life (QoL) enhancement layer for GeneralsX. It provides features like F11 screenshots, cursor lock, brightness controls, window snap, and camera/scroll overrides.
+SagePatch is a quality-of-life (QoL) enhancement layer for Generals42. It provides features like F11 screenshots, cursor lock, brightness controls, window snap, and camera/scroll overrides.
 
 ## How It Works
 
@@ -10,8 +10,8 @@ On first launch, the engine automatically creates a `SagePatch.ini` file in your
 
 | Platform | Path |
 |---|---|
-| macOS | `~/Library/Application Support/GeneralsX/GeneralsZH/` |
-| Linux | `~/.local/share/GeneralsX/GeneralsZH/` |
+| macOS | `~/Library/Application Support/Generals42/GeneralsZH/` |
+| Linux | `~/.local/share/Generals42/GeneralsZH/` |
 
 ## Configuration Options
 
@@ -58,7 +58,7 @@ End
 After editing `SagePatch.ini`:
 
 1. Save the file
-2. Restart GeneralsX
+2. Restart Generals42
 
 Changes take effect on the next game launch.
 
@@ -73,7 +73,7 @@ export SAGE_PATCH_DISABLED=1
 
 # macOS
 export SAGE_PATCH_DISABLED=1
-./GeneralsXZH.app/Contents/MacOS/run.sh
+./Generals42ZH.app/Contents/MacOS/run.sh
 ```
 
 ## Troubleshooting

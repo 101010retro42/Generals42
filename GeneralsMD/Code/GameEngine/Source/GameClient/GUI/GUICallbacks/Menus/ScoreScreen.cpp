@@ -198,7 +198,7 @@ void startNextCampaignGame()
 	// TheChallengeGameInfo, which is what broke the next mission's start: depending on the build the
 	// shell request either replaced our MSG_NEW_GAME(GAME_SINGLE_PLAYER) (map loaded in shell mode,
 	// menu over the intro, no base) or our request was rejected as a duplicate (defeat during the intro;
-	// the GeneralsX coolswood 18/07/2026 report). GameLogic::onNewGame() also drops a shell-map request
+	// the Generals42 coolswood 18/07/2026 report). GameLogic::onNewGame() also drops a shell-map request
 	// while a real start is pending, so neither message order nor the onNewGame() guard matter here.
 	TheShell->popImmediate( FALSE );
 	TheShell->hideShell();

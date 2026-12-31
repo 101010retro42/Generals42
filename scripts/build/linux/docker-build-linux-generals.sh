@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
-# Build GeneralsX (base game) for Linux using Docker
+# Build Generals42 (base game) for Linux using Docker
 # Usage: ./scripts/build/linux/docker-build-linux-generals.sh [preset]
 
 set -euo pipefail
 
 PRESET="${1:-linux64-deploy}"
 LOG_FILE="logs/build_generals_${PRESET}_docker.log"
-DOCKER_IMAGE="generalsx/linux-builder:latest"
-CONTAINER_NAME="generalsx-build-generals-${PRESET}"
+DOCKER_IMAGE="generals42/linux-builder:latest"
+CONTAINER_NAME="generals42-build-generals-${PRESET}"
 
 # GeneralsX @build BenderAI 24/03/2026 Preserve host file ownership for bind mounts and vcpkg cache.
 HOST_UID="$(id -u)"
 HOST_GID="$(id -g)"
-VCPKG_DIR="${VCPKG_DIR:-${HOME}/.generalsx/vcpkg}"
+VCPKG_DIR="${VCPKG_DIR:-${HOME}/.generals42/vcpkg}"
+if [[ ! -d "${VCPKG_DIR}" && -d "${HOME}/.generalsx/vcpkg" ]]; then VCPKG_DIR="${HOME}/.generalsx/vcpkg"; fi   # the earlier name
 
-echo "🐳 Building GeneralsX (Linux, preset: ${PRESET})..."
+echo "🐳 Building Generals42 (Linux, preset: ${PRESET})..."
 mkdir -p logs
 mkdir -p "$VCPKG_DIR"
 
@@ -44,8 +45,8 @@ docker run --rm \
     --name "$CONTAINER_NAME" \
     --platform linux/amd64 \
     --user "${HOST_UID}:${HOST_GID}" \
-    -e HOME=/tmp/generalsx-home \
-    -e XDG_CACHE_HOME=/tmp/generalsx-cache \
+    -e HOME=/tmp/generals42-home \
+    -e XDG_CACHE_HOME=/tmp/generals42-cache \
     -v "$PWD:/work" \
     -v "$VCPKG_DIR:/opt/vcpkg" \
     -w /work \
@@ -88,11 +89,11 @@ docker run --rm \
         echo '⚙️  Configuring CMake (if needed)...'
         cmake --preset ${PRESET}
         
-        echo '🔨 Building GeneralsX...'
+        echo '🔨 Building Generals42...'
         cmake --build build/${PRESET} --target g_generals -j\$PROC
         
         echo '✅ Build complete!'
-        ls -lh build/${PRESET}/Generals/GeneralsX || echo '⚠️  Binary not found'
+        ls -lh build/${PRESET}/Generals/Generals42 || echo '⚠️  Binary not found'
     " 2>&1 | tee "$LOG_FILE"
 
 echo "✅ Build complete. Log: $LOG_FILE"

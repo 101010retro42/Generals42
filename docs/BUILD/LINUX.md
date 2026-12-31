@@ -1,6 +1,6 @@
-# GeneralsX - Linux Build Instructions
+# Generals42 - Linux Build Instructions
 
-This guide provides step-by-step instructions for building GeneralsX on Linux 64-bit systems using **Docker** (recommended) or native builds.
+This guide provides step-by-step instructions for building Generals42 on Linux 64-bit systems using **Docker** (recommended) or native builds.
 
 ## ⚡ Quick Start (Docker - Recommended)
 
@@ -8,13 +8,13 @@ This guide provides step-by-step instructions for building GeneralsX on Linux 64
 
 ```bash
 # Clone repository
-git clone https://github.com/fbraz3/GeneralsX.git
-cd GeneralsX
+git clone https://github.com/101010retro42/Generals42.git
+cd Generals42
 
-# Build Zero Hour (GeneralsXZH) with Docker
+# Build Zero Hour (Generals42ZH) with Docker
 ./scripts/docker-build-linux-zh.sh linux64-deploy
 
-# Binary location: build/linux64-deploy/GeneralsMD/GeneralsXZH
+# Binary location: build/linux64-deploy/GeneralsMD/Generals42ZH
 ```
 
 **Result**: Native Linux ELF binary (~177 MB) with DXVK (DirectX → Vulkan) and SDL3.
@@ -144,8 +144,8 @@ sudo pacman -S mesa glu alsa-lib
 
 ### 1. Clone Repository
 ```bash
-git clone https://github.com/fbraz3/GeneralsX.git
-cd GeneralsX
+git clone https://github.com/101010retro42/Generals42.git
+cd Generals42
 ```
 
 ### 2. Configure Build (Native)
@@ -159,31 +159,31 @@ cmake --preset linux64-deploy
 ### Docker Method (Recommended)
 
 ```bash
-# Primary: Zero Hour (GeneralsXZH)
+# Primary: Zero Hour (Generals42ZH)
 ./scripts/docker-build-linux-zh.sh linux64-deploy
-# Output: build/linux64-deploy/GeneralsMD/GeneralsXZH
+# Output: build/linux64-deploy/GeneralsMD/Generals42ZH
 
-# Secondary: Generals (GeneralsX)
+# Secondary: Generals (Generals42)
 ./scripts/docker-build-linux-generals.sh linux64-deploy
-# Output: build/linux64-deploy/Generals/GeneralsX
+# Output: build/linux64-deploy/Generals/Generals42
 ```
 
 ### Native Method
 
-### Primary Target: Zero Hour (GeneralsXZH) - Native
+### Primary Target: Zero Hour (Generals42ZH) - Native
 ```bash
 # Build the main Zero Hour executable
 cmake --build build/linux64-deploy --target z_generals -j 4
 
-# Executable location: build/linux64-deploy/GeneralsMD/GeneralsXZH
+# Executable location: build/linux64-deploy/GeneralsMD/Generals42ZH
 ```
 
-### Secondary Target: Original Generals (GeneralsX) - Native
+### Secondary Target: Original Generals (Generals42) - Native
 ```bash
 # Build the original Generals executable
 cmake --build build/linux64-deploy --target g_generals -j 4
 
-# Executable location: build/linux64-deploy/Generals/GeneralsX
+# Executable location: build/linux64-deploy/Generals/Generals42
 ```
 
 ### Core Libraries (Optional Testing) - Native
@@ -301,14 +301,14 @@ sudo pacman -S alsa-lib
 ### Verify Build
 ```bash
 # Verify 64-bit ELF executable
-file build/linux64-deploy/GeneralsMD/GeneralsXZH
+file build/linux64-deploy/GeneralsMD/Generals42ZH
 # Should show: ELF 64-bit LSB executable, x86-64
 
 # Check DXVK dependencies
-ldd build/linux64-deploy/GeneralsMD/GeneralsXZH | grep -i vulkan
+ldd build/linux64-deploy/GeneralsMD/Generals42ZH | grep -i vulkan
 
 # Check size (~177 MB expected)
-ls -lh build/linux64-deploy/GeneralsMD/GeneralsXZH
+ls -lh build/linux64-deploy/GeneralsMD/Generals42ZH
 ```
 
 ## Port Status
@@ -341,14 +341,12 @@ The Linux port **Phase 1 (Graphics) is COMPLETE** ✅
 ## Additional Resources
 
 - **Development Diary**: See [../DEV_BLOG/README.md](../DEV_BLOG/README.md)
-- **Phase Documentation**: See [../WORKDIR/phases/](../WORKDIR/phases/)
 - **Docker Scripts**: See [../../scripts/README_DOCKER_SCRIPTS.md](../../scripts/README_DOCKER_SCRIPTS.md)
 - **Reference Repos**: See [../../references/old-refs/fighter19-dxvk-port/](../../references/old-refs/fighter19-dxvk-port/)
-- **DXVK Architecture**: See [../WORKDIR/support/](../WORKDIR/support/)
 
 ## Support
 
-For Linux build-specific issues, check [Issues](https://github.com/fbraz3/GeneralsX/issues) or open a new one with the `linux` label.
+For Linux build-specific issues, check [Issues](https://github.com/101010retro42/Generals42/issues) or open a new one with the `linux` label.
 
 ---
 **Last updated**: February 18, 2026

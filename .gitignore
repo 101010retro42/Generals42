@@ -77,10 +77,10 @@ Generals/logs/
 /vcpkg_installed/
 
 # Release bundles
-GeneralsX-macos-*.zip
-GeneralsXZH-macos-*.zip
-GeneralsX-linux-*.tar.gz
-GeneralsXZH-linux-*.tar.gz
+Generals42-macos-*.zip
+Generals42ZH-macos-*.zip
+Generals42-linux-*.tar.gz
+Generals42ZH-linux-*.tar.gz
 
 #tmp and log files on root folder
 logs_*.zip
