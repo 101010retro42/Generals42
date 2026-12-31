@@ -1824,27 +1824,11 @@ void Drawable::calcPhysicsXformTreads( const Locomotor *locomotor, PhysicsXformI
 	if (physics->isMotive())
 	{
 		// cause the chassis to pitch & roll in reaction to acceleration/deceleration
-		// Retro42 @tweak 01/12/2026 GENERALS42_CHASSISCALM=1 (opt-in, client only): the reaction is
-		// scaled by the vehicle's speed over half its top speed, at most one. A tracked vehicle
-		// creeping in a queue changes speed by a large share of what it has several times a second,
-		// and at full reaction every one of those changes rocks the chassis as hard as braking
-		// from top speed does; scaled, a crawl rocks little and a stop from speed rocks as before.
-		static const Bool s_chassisCalm = getenv("GENERALS42_CHASSISCALM") != nullptr;
-		Real reaction = 1.0f;
-		if (s_chassisCalm)
-		{
-			const Real top = locomotor->getMaxSpeedForCondition( BODY_PRISTINE );
-			if (top > 0.01f)
-			{
-				reaction = WWMath::Sqrt( vel->x * vel->x + vel->y * vel->y ) / (0.5f * top);
-				if (reaction > 1.0f) reaction = 1.0f;
-			}
-		}
 		Real forwardAccel = dir->x * accel->x + dir->y * accel->y;
-		m_locoInfo->m_accelerationPitchRate += -(FORWARD_ACCEL_COEFF * forwardAccel) * reaction;
+		m_locoInfo->m_accelerationPitchRate += -(FORWARD_ACCEL_COEFF * forwardAccel);
 
 		Real lateralAccel = -dir->y * accel->x + dir->x * accel->y;
-		m_locoInfo->m_accelerationRollRate += -(LATERAL_ACCEL_COEFF * lateralAccel) * reaction;
+		m_locoInfo->m_accelerationRollRate += -(LATERAL_ACCEL_COEFF * lateralAccel);
 	}
 
 #ifdef RECOIL_FROM_BEING_DAMAGED

@@ -69,7 +69,6 @@ namespace
 		Real     reach;        ///< bounding circle: the broad-phase radius
 		Real     step;         ///< the furthest this body may be moved in one frame
 		Real     invMass;      ///< share of a correction this body takes
-		UnsignedInt chan;      ///< the move channel this body belongs to (0: none); same channel = same order
 		Real     dx, dy;       ///< accumulated correction
 		Int      hits;
 		ObjectID partner;   ///< the body of the deepest overlap this frame (probe only)
@@ -184,7 +183,6 @@ void separateGroundBodies()
 		const PhysicsBehavior *ph = o->getPhysics();
 		const Real mass = (ph != nullptr && ph->getMass() > 0.01f) ? ph->getMass() : 1.0f;
 		b.invMass = 1.0f / mass;
-		b.chan = ai ? ai->getChannelID() : 0;
 		b.dx = 0.0f; b.dy = 0.0f; b.hits = 0; b.partner = INVALID_ID; b.deepest = 0.0f;
 		if (b.reach > maxReach) maxReach = b.reach;
 		bodies.push_back( b );
@@ -268,33 +266,7 @@ void separateGroundBodies()
 						// in a standing queue were as many as before, and more units ended outside the
 						// destination's radius. Not kept: that movement is not made of small overlaps.)
 						const Real share = A.invMass + B.invMass;
-						Real fa = (share > 0.0f) ? (A.invMass / share) : 0.5f;
-						// Two members of the same order follow the road: an overlap IN LINE (the
-						// separating axis lies along the pair's travel) is resolved by the body
-						// BEHIND alone, moved away from the one ahead — a tank that caught up gives
-						// way, the one ahead is not shoved forward. Only a pair ABREAST (the axis
-						// lies across the travel) splits the correction. The symmetric split moved
-						// a third of all corrections sideways and shoved the front body forward in
-						// another third, and two thirds of the contact the eye reads as "merging"
-						// was that displacement, commanded by no rule. Pairs with an outsider, or
-						// across orders, keep the split. Pushes fall by up to half, but the rear
-						// bodies' yielding runs back through a packed block as a compression wave
-						// that the eye sees as tanks sliding backwards. GENERALS42_SEPROAD=1 turns
-						// it on; the default is the split.
-						static const Bool s_road = getenv("GENERALS42_SEPROAD") != nullptr;
-						if (s_road && A.chan != 0 && A.chan == B.chan)
-						{
-							Real ux = A.ux + B.ux, uy = A.uy + B.uy;
-							const Real ul = (Real)sqrt( ux * ux + uy * uy );
-							if (ul > 0.001f)
-							{
-								ux /= ul; uy /= ul;
-								const Real along = pnx * ux + pny * uy;      // the axis points from A to B
-								const Real across = -pnx * uy + pny * ux;
-								if ((Real)fabs( along ) >= (Real)fabs( across ))
-									fa = (along > 0.0f) ? 1.0f : 0.0f;       // B ahead: A yields; else B yields
-							}
-						}
+						const Real fa = (share > 0.0f) ? (A.invMass / share) : 0.5f;
 						A.dx -= pnx * depth * fa;       A.dy -= pny * depth * fa;
 						B.dx += pnx * depth * (1.0f - fa); B.dy += pny * depth * (1.0f - fa);
 						++A.hits; ++B.hits;

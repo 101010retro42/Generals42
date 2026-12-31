@@ -6465,26 +6465,6 @@ Int Pathfinder::examineNeighboringCells(PathfindCell *parentCell, PathfindCell *
 				newCostSoFar += COST_ORTHOGONAL;
 			}
 
-			// GENERALS42_PATHCLEAR: soft clearance gradient for the PER-UNIT path (findPath only;
-			// findGroundPath has its own). Retail's 1-cell "pinched" cost barely holds a path off
-			// an edge, so an individual unit hugs the inside corner and a crowd funnels. Probe the
-			// local clear diameter (findGroundPath's clearCellForDiameter) and charge for each cell
-			// that is narrower than the desired clearance, so the path prefers the centre of a
-			// channel and holds "a bit next to" the edge. Influence is naturally bounded to within
-			// ~PATHCLEAR/2 cells of an obstacle, so it bends near edges without global detours.
-			// PATHCLEAR = desired clear diameter in cells (0 = off = retail); PATHCLEARK = strength
-			// as a percent of COST_ORTHOGONAL per missing cell (default 50).
-			{
-				static const Int s_pathClear = getenv("GENERALS42_PATHCLEAR") ? atoi(getenv("GENERALS42_PATHCLEAR")) : 0;
-				if (s_pathClear > 0 && newCell->getType() == PathfindCell::CELL_CLEAR) {
-					static const Int s_pathClearK = getenv("GENERALS42_PATHCLEARK") ? atoi(getenv("GENERALS42_PATHCLEARK")) : 50;
-					Int clearDia = clearCellForDiameter(isCrusher, newCellCoord.x, newCellCoord.y, newCell->getLayer(), s_pathClear);
-					if (clearDia < s_pathClear) {
-						newCostSoFar += ((s_pathClear - clearDia) * COST_ORTHOGONAL * s_pathClearK) / 100;
-					}
-				}
-			}
-
 			// Lane preference (group moves above the corridor cap, GeneralsMD): a small cost per
 			// cell for being off this unit's own lateral lane, 1 per 2 cells of deviation and
 			// capped at LANE_BIAS_MAX (a fraction of one step), so a crowd of individually pathing

@@ -1909,12 +1909,9 @@ void AI::groundOfOrders( MoveChannel *mc, Real file )
 					const ChannelCoord c = mc->channel.project( p, -1 );
 					const Coord2D &od = o->channel.sample( o->channel.indexAt( s ) ).dir;
 					const Coord2D &md = mc->channel.sample( c.index ).dir;
-					// (GENERALS42_CLAIM_HOLEDEG=60: only within 30 degrees of a right angle; default:
-					// wherever the ground counts as lying across the route, more than 30 degrees off it)
-					static const Bool s_narrow = getenv("GENERALS42_CLAIM_HOLEDEG") != nullptr && atoi( getenv("GENERALS42_CLAIM_HOLEDEG") ) == 60;
-					const Real along = od.x * md.x + od.y * md.y;
+					// (the ground lies across the route where it is more than 30 degrees off it)
 					const Real cross = od.y * md.x - od.x * md.y;
-					if (s_narrow ? (along > -0.5f && along < 0.5f) : (cross > 0.5f || cross < -0.5f)) lay = false;
+					if (cross > 0.5f || cross < -0.5f) lay = false;
 				}
 			}
 			Real l, r;

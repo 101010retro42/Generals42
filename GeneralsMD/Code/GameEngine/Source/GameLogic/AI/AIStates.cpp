@@ -3622,14 +3622,10 @@ StateReturnType AIFollowPathState::update()
 				Bool inZone = (zr > 0.0f) && (sqr(mypos->x - c.x) + sqr(mypos->y - c.y) < zr*zr);
 				Real sx = slot->x - mypos->x, sy = slot->y - mypos->y, sl = (Real)sqrt(sx*sx + sy*sy);
 				Real spd = ph ? ph->getVelocityMagnitude() : 0.0f;
-				// GENERALS42_PACKTOUCH=1: settle on CONTACT with the settled mass even while still
-				// driving, so an arriving tank parks at the edge it reaches instead of driving past the
-				// parked ones to its far anchor.
-				static const Bool s_packTouch = (getenv("GENERALS42_PACKTOUCH") != nullptr && atoi(getenv("GENERALS42_PACKTOUCH")) != 0);
-				if (inZone && sl > 0.01f && (s_packTouch || spd < 1.2f)) {   // creeping, not driving (avoids locking mid-shove -> overlaps)
+				if (inZone && sl > 0.01f && spd < 1.2f) {   // creeping, not driving (avoids locking mid-shove -> overlaps)
 					Real fx = sx/sl, fy = sy/sl;
 					Real fwdVel = ph ? (ph->getVelocity()->x*fx + ph->getVelocity()->y*fy) : 0.0f;
-					if (s_packTouch || fwdVel < 0.5f) {   // and not advancing toward the far anchor
+					if (fwdVel < 0.5f) {   // and not advancing toward the far anchor
 						Real reach = 2.2f * radius;
 						const Real cs = 0.766f, sn = 0.643f;   // +/-40 deg arc
 						Real arc[3][2] = { {fx, fy}, {fx*cs - fy*sn, fx*sn + fy*cs}, {fx*cs + fy*sn, -fx*sn + fy*cs} };

@@ -2098,22 +2098,6 @@ Bool AIGroup::friend_moveVehicleToPos( const Coord3D *pos, CommandSourceType cmd
 			       + (u->getPosition()->y - center.y)*startVectorNormal.y;
 			if ((Real)fabs(l) > fanPackHalf) fanPackHalf = (Real)fabs(l);
 		}
-		// GENERALS42_BANDMUL=<fraction of the pack's own half-width> (0 = off): the band is a FIXED
-		// (lanes-1)*10 wu, with lanes = clamp(round(N/5), 2, 12): 30 wu at N=20, 70 at N=40, 110 at
-		// N>=58. In practice it is nearly always 70, because the wave split caps a group at 40. An
-		// army arrives 300-480 wu wide and is funnelled into that, so it queues; measured on five
-		// maps, 40-95% of every order then drops its lane nodes and paths alone. This widens the
-		// band to a fraction of the pack's own width instead, capped by GENERALS42_BANDCAP (default
-		// 250 wu half). The per-node clearance clamp still applies.
-		{
-			static const Real s_bandMul = getenv("GENERALS42_BANDMUL") ? (Real)atof(getenv("GENERALS42_BANDMUL")) : 0.0f;
-			static const Real s_bandCap = getenv("GENERALS42_BANDCAP") ? (Real)atof(getenv("GENERALS42_BANDCAP")) : 250.0f;
-			if (s_bandMul > 0.0f) {
-				Real w = s_bandMul * fanPackHalf;
-				if (w > s_bandCap) w = s_bandCap;
-				if (w > fanHalfWidth) fanHalfWidth = w;
-			}
-		}
 
 		for (Object *u = iter->first(); u; u = iter->next()) {
 			Real l = (u->getPosition()->x - center.x)*startVectorNormal.x
