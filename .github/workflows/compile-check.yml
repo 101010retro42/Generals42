@@ -1,0 +1,118 @@
+# Compiles both games on Linux and Windows and reports whether that worked.
+# Nothing is packaged, uploaded or released.
+name: Compile check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compile-check-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VCPKG_COMMIT: 533a5fda5c0646d1771345fb572e759283444d5f   # the builtin-baseline of vcpkg.json
+
+jobs:
+  linux:
+    name: Linux
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    timeout-minutes: 120
+    env:
+      VCPKG_ROOT: /opt/vcpkg
+      VCPKG_DEFAULT_BINARY_CACHE: /opt/vcpkg-cache
+    steps:
+      - name: Install the build tools
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            build-essential cmake ninja-build nasm git curl ca-certificates zip unzip tar pkg-config python3 \
+            autoconf automake autoconf-archive libtool libltdl-dev gperf \
+            libasound2-dev libpulse-dev libpipewire-0.3-dev libpng-dev zlib1g-dev \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
+            libxkbcommon-dev libwayland-dev libdecor-0-dev libdrm-dev libgbm-dev libegl1-mesa-dev libgl1-mesa-dev \
+            libdbus-1-dev libudev-dev libvulkan-dev
+      - uses: actions/checkout@v6
+      - name: Fetch the libraries built by an earlier run
+        id: libraries
+        uses: actions/cache/restore@v5
+        with:
+          path: /opt/vcpkg-cache
+          key: vcpkg-linux-${{ hashFiles('vcpkg.json') }}
+      - name: Set up vcpkg
+        run: |
+          mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
+          git clone -q https://github.com/microsoft/vcpkg.git "$VCPKG_ROOT"
+          git -C "$VCPKG_ROOT" checkout -q "$VCPKG_COMMIT"
+          "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
+      - name: Configure
+        run: |
+          git config --global --add safe.directory '*'
+          cmake --preset linux64-deploy
+      # right after they are built, so that they are kept even if the game does not compile
+      - name: Keep the built libraries for later runs
+        if: steps.libraries.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: /opt/vcpkg-cache
+          key: ${{ steps.libraries.outputs.cache-primary-key }}
+      - name: Compile Zero Hour and Generals
+        run: cmake --build build/linux64-deploy --target z_generals g_generals
+
+  windows:
+    name: Windows
+    runs-on: windows-2022
+    timeout-minutes: 180
+    env:
+      VCPKG_DEFAULT_BINARY_CACHE: C:\vcpkg-cache
+    steps:
+      - uses: actions/checkout@v6
+      - name: Fetch the libraries built by an earlier run
+        id: libraries
+        uses: actions/cache/restore@v5
+        with:
+          path: C:\vcpkg-cache
+          key: vcpkg-windows-${{ hashFiles('vcpkg.json') }}
+      - name: Install the Vulkan SDK
+        shell: pwsh
+        run: |
+          curl.exe -sSfL -o vulkan_sdk.exe https://sdk.lunarg.com/sdk/download/latest/windows/vulkan_sdk.exe
+          if ($LASTEXITCODE) { exit 1 }
+          Start-Process -Wait .\vulkan_sdk.exe -ArgumentList '--root C:\VulkanSDK --accept-licenses --default-answer --confirm-command install'
+          Remove-Item vulkan_sdk.exe
+          if (-not (Test-Path C:\VulkanSDK\Lib\vulkan-1.lib)) { Write-Error 'the Vulkan SDK was not installed'; exit 1 }
+          "VULKAN_SDK=C:\VulkanSDK" >> $env:GITHUB_ENV
+      - name: Set up vcpkg
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
+          git clone -q https://github.com/microsoft/vcpkg.git C:\vcpkg42
+          git -C C:\vcpkg42 checkout -q $env:VCPKG_COMMIT
+          C:\vcpkg42\bootstrap-vcpkg.bat -disableMetrics
+      - name: Configure
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set VS=%%i
+          call "%VS%\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64 || exit /b 1
+          set VCPKG_ROOT=C:\vcpkg42
+          cmake --preset windows-vulkan || exit /b 1
+      # right after they are built, so that they are kept even if the game does not compile
+      - name: Keep the built libraries for later runs
+        if: steps.libraries.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: C:\vcpkg-cache
+          key: ${{ steps.libraries.outputs.cache-primary-key }}
+      - name: Compile Zero Hour and Generals
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set VS=%%i
+          call "%VS%\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64 || exit /b 1
+          set VCPKG_ROOT=C:\vcpkg42
+          cmake --build build\windows-vulkan --target z_generals g_generals || exit /b 1
