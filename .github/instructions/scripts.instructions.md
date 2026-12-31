@@ -45,7 +45,7 @@ scripts/
 
 - **`legacy/`** - Deprecated or old scripts
   - `legacy/compat/` - Backward-compatibility shims and old implementations
-  - **Examples**: `docker-build.sh` (legacy), `apply-patch-13-manual.sh`, deprecated wrappers
+  - **Examples**: `docker-build.sh` (legacy), deprecated wrappers
 
 ### 2. Naming Conventions
 
@@ -184,22 +184,6 @@ When adding or moving scripts:
 - ❌ Mix concerns (one script = one clear purpose)
 - ❌ Create empty files, stub scripts, or commented-out code
 - ❌ Hardcode absolute paths; use relative paths and environment variables
-
-## Current Script Inventory
-
-### Fully Organized (March 2026)
-- **build/linux/** - 7 scripts (configure, build, deploy, run, bundle, smoke test)
-- **build/macos/** - 4 scripts (build, deploy, run, bundle)
-- **env/docker/** - 2 scripts (image building, installation)
-- **env/cache/** - 4 scripts (ccache, sccache setup/test)
-- **tooling/clang-tidy/** - 1 runner (run.py) + plugin source
-- **tooling/cpp/maintenance/** - 13 utilities (fixes, refactoring, monitoring)
-- **qa/smoke/** - 2 scripts (smoke test, bundled validation)
-- **legacy/compat/** - 4 deprecated scripts
-- **Deprecated (wrappers)** - `cpp/`, `clang-tidy-plugin/`, `run-clang-tidy.py`
-
-### Pending (Future)
-- **build/windows/** - Modern Windows toolchain (VS2022 + SDL3 + SDL3_mixer)
 
 ## When to Create a New Subdirectory
 

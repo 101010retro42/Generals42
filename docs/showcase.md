@@ -130,7 +130,7 @@ rung that has nothing to do simply falls back to the next sensible behaviour.
 
 ![A Paladin's cameo with the three combat stance badges](images/showcase/stance-tank.jpg)
 
-Fighting units get shell icons instead: a shell for fire at will, a planted shell for stand your
+Fighting units get shell icons instead: a shell for fire at will, a beacon for stand your
 ground, a crossed-out shell for hold fire. The same three rungs:
 
 | Stance | What a combat unit does |
@@ -208,8 +208,8 @@ shooting.
 - **They stop wasting shots.** Once a target has enough damage already heading its way to kill it,
   the rest of the group looks for something else. Concentrating fire is still correct play, so
   only genuinely wasted shots are discouraged, not the second and third shooter.
-- **They avoid shots that would hit your own side.** Splash weapons hold their fire when the blast
-  would do more harm to your own units and buildings than to the enemy.
+- **They avoid shots that would hit your own side.** Splash weapons do not fire on their own
+  when one of your own units or buildings would be in the blast. If you order the shot, they take it.
 
 It only changes what a unit *prefers*, never what it is allowed to attack, so scripted campaign
 priorities keep working.
@@ -270,7 +270,7 @@ Retail authored every unit and building **twice**: a 60x48 image for the build b
 are drawn large and that 60x48 art goes soft — except the USA Ranger, whose button EA appears to
 have pointed at its portrait region by accident, making it the one crisp icon on the panel.
 
-This does the Ranger's trick for everyone: **182 build cameos** are repointed at the bigger art
+This does the Ranger's trick for everyone: **182 build icons** are repointed at the bigger art
 that was already sitting in your game files. Above is the same Paladin button drawn both ways, at
 the same size.
 
@@ -318,7 +318,7 @@ Stock stops at the circle: units hold one spot and nothing more.
 
 The renderer is native Vulkan — the Direct3D 8 and translation layers are gone, and every shader
 ships precompiled, so nothing is compiled while you play. The game starts at your monitor's
-resolution on the highest detail preset, with the render rate uncapped and the simulation still
+resolution and refresh rate on the highest detail preset, with the simulation still
 locked to the speed the game was authored for.
 
 Unit animation is spread across cores and the skinning is done on the GPU, which is what keeps

@@ -51,20 +51,8 @@ mapped to its 120x96 portrait region, making it the one crisp button on the pane
 
 This patch does the Ranger trick for everyone: a generated MappedImages INI
 (`zz_generals42_cameohd.ini`) redefines every 60x48 cameo that has a 120x96 `_L`
-twin (150 of them) to point at the larger region. MappedImage draws are UV-
+twin to point at the larger region. MappedImage draws are UV-
 normalized, so no other data changes are needed.
-
-## Committed copy (game-dir overlay)
-
-The generated file is also committed at its real game-dir path,
-`GeneralsZH/Data/INI/MappedImages/TextureSize_512/zz_generals42_cameohd.ini`,
-alongside the repo's other `GeneralsZH/Data/` overlay files. The deploy
-scripts (`scripts/build/*/deploy-*-zh.sh`) install this overlay into the
-runtime dir automatically — no manual copy needed. Caveat: its
-atlas coordinates were generated against a specific install (English Zero
-Hour 1.04); other localizations or community patches may lay atlases out
-differently — if icons look mis-cropped, rerun `apply.py` so the coordinates
-come from YOUR archives.
 
 ## How overrides load (and the load-order gotcha)
 

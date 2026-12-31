@@ -1,5 +1,7 @@
 # Security Policy
 
-## Reporting a Vulnerability
+If you find a security problem in Generals42, please do not describe it in a public issue. Report it
+privately on GitHub: *Security* → *Report a vulnerability* in this repository.
 
-If you have been informed of or discovered a security vulnerability, exploit or other flaw, please contact a developer of TheSuperHackers to report it privately. Public channels on Discord or the GitHub should be avoided, as the exploit may be taken from a public post and used before it can be patched. The best method is to contact xezon on discord. He can be reached in the [Community Outpost Discord](https://discord.gg/WzxQDZersE).
+If the problem is also in [TheSuperHackers' version](https://github.com/TheSuperHackers/GeneralsGameCode),
+which this project is built on, please tell its developers too, in the way their security policy asks for.

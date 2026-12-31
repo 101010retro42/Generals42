@@ -269,9 +269,8 @@ if(WIN32 AND NOT SAGE_USE_SDL3)
 endif()
 
 # Retro42 @feature 13/08/2026 SDL3_mixer is the audio backend.
-# The spatialization a driver would normally do lives in SDL3MixerAudioSpatializer here; see
-# harness/sdl3mixer-spike/README.md for how it was measured against openal-soft, which this
-# replaced.
+# The spatialization a driver would normally do lives in SDL3MixerAudioSpatializer here; it was
+# measured against openal-soft, which this replaced.
 if(SAGE_USE_SDL3MIXER)
     if(NOT TARGET SDL3_mixer::SDL3_mixer)
         message(FATAL_ERROR "SAGE_USE_SDL3MIXER is ON but SDL3_mixer::SDL3_mixer was not found. Include cmake/sdl3mixer.cmake first.")

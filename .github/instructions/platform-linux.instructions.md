@@ -1,12 +1,12 @@
 ---
-applyTo: 'scripts/build/linux/**,scripts/env/docker/**,GeneralsMD/Code/CompatLib/**'
+applyTo: 'scripts/build/linux/**,scripts/env/docker/**,Core/CompatLib/**'
 ---
 
 ## Linux Build Environment
 
 **Native**:
 ```bash
-sudo apt install build-essential cmake ninja-build git
+# packages and vcpkg: docs/BUILD/LINUX.md
 cmake --preset linux64-deploy
 cmake --build build/linux64-deploy --target z_generals
 ```
@@ -34,13 +34,13 @@ mkdir -p logs && gdb -batch -ex "run -win" -ex "bt full" -ex "thread apply all b
 - **Case-sensitive filesystem**: Include paths must match exact case. Use `scripts/tooling/cpp/maintenance/fixIncludesCase.sh`.
 - **Vulkan is required at runtime**: `vulkan-tools`, `mesa-vulkan-drivers`, or proprietary GPU drivers.
 - **SDL3**: fetched via CMake FetchContent — no system package needed.
-- **CompatLib**: `GeneralsMD/Code/CompatLib/` provides Win32 API compatibility shims (`windows_compat.h`).
+- **CompatLib**: `Core/CompatLib/` provides Win32 API compatibility shims (`windows_compat.h`).
 - **No native POSIX calls**: use SDL3 abstractions for timers, threads, file I/O. No raw `pthread_*`, `open()`.
 - **`-logToCon`**: only available in debug builds (`RTS_BUILD_OPTION_DEBUG=ON`).
 - **Diagnostics**: prefer `fprintf(stderr, ...)` probes; capture stderr and grep targeted markers.
 
 ```bash
 # Recommended debug run
-cd ~/Generals42/GeneralsMD
-./run.sh -win -logToCon 2>&1 | grep -v "D3DRS_PATCHSEGMENTS" | tee ~/Generals42/logs/manual_run.log
+cd ~/Generals42/GeneralsZH
+./run.sh -win -logToCon 2>&1 | tee manual_run.log
 ```

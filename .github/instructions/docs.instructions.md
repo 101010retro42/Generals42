@@ -79,7 +79,7 @@ If you need to reference older markdown issues for historical context:
 **Examples:**
 - LINUX.md — Linux build instructions
 - MACOS.md — macOS build instructions
-- WINDOWS.md — Windows build instructions (future)
+- WINDOWS.md — Windows build instructions
 
 **Guidelines**:
 - All new build instructions must go here (not ETC)
@@ -110,8 +110,7 @@ If you need to reference older markdown issues for historical context:
 **Naming Convention**: `TOPIC_NAME.md` (e.g., `SAGEPATCH_CONFIGURATION.md`)
 
 **Examples:**
-- SAGEPATCH_CONFIGURATION.md — Camera, scroll, draw distance settings
-- LINUX_TROUBLESHOOTING.md — Common Linux issues and fixes
+- SAGEPATCH_CONFIGURATION.md — hotkeys and camera settings
 
 **Guidelines**:
 - Written for end users, not developers

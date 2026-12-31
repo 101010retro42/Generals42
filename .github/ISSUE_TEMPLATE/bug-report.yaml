@@ -28,7 +28,7 @@ body:
     label: Operating System
     description: Which operating system(s) does this bug appear on? (Select all that apply)
     options:
-      - label: "macOS"
+      - label: "Windows"
         required: false
       - label: "Linux"
         required: false

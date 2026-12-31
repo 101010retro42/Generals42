@@ -269,4 +269,3 @@ new `libMoltenVK.dylib` to the runtime dir.
 
 ---
 
-*See the [Dev Blog](../../DEV_BLOG/) for detailed session-by-session technical notes.*

@@ -6,10 +6,9 @@ applyTo: '**/*.{cpp,h,hpp,c}'
 
 - **Scope discipline**: Focus on cross-platform port (SDL3, Vulkan, SDL3_mixer). Avoid unrelated refactors.
 - **Root cause**: Fix underlying issues, not symptoms. No lazy workarounds.
-- **Isolation**: Platform-specific code stays in platform layers (`Core/GameEngineDevice/`, `Core/Libraries/Source/Platform/`)
-- **Fallback paths**: Keep legacy Windows paths (DX8, Miles) intact behind `#ifdef` guards for VC6 baseline.
+- **Isolation**: Platform-specific code stays in platform layers (`Core/GameEngineDevice/`, `Core/Main/`)
 - **Determinism**: Never break gameplay determinism. Rendering/audio changes must not affect logic.
-- **One audio backend**: SDL3_mixer is the only audio backend (OpenAL and MiniAudio were removed on 13/08/2026), so there is nothing to backport. Its spatialization is ours and is measured against openal-soft — see `harness/sdl3mixer-spike/README.md` before changing it.
+- **One audio backend**: SDL3_mixer is the only audio backend (OpenAL and MiniAudio were removed on 13/08/2026), so there is nothing to backport. Its spatialization is ours and is measured against openal-soft.
 - **Generals Backporting**: All general bugfixes and improvements must be backported to the Generals base game.
 
 ## Code Style & Conventions

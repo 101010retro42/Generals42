@@ -21,7 +21,7 @@ or assets planned either — this is code work relying on what the game already 
 
 ![A Generals42 armoured push](docs/images/showcase/army-assault.jpg)
 
-Native Vulkan, your monitor's resolution, uncapped render rate — with the simulation still
+Native Vulkan, at your monitor's resolution and refresh rate — with the simulation still
 locked to the speed the game was authored for.
 
 ![The production overview strip](docs/images/showcase/overview-zoom.jpg)
@@ -41,8 +41,8 @@ selection splitting, the camera page, and the rest, with screenshots of each.
 Rendering and platform:
 - Full native Vulkan backend (the old D3D8/DXVK and GLES paths are retired). All shaders ship
   as precompiled SPIR-V — no shader compiler at runtime.
-- Runs at your panel's native resolution, uncapped render rate with the simulation locked to
-  the authored game speed.
+- Runs at your monitor's resolution and refresh rate, with the simulation locked to the
+  authored game speed.
 - GPU-instanced unit skinning and parallel animation updates.
 - First run just works: highest quality preset, native resolution, no 2003 hardware quiz.
 - Stutter-free screenshots (background-encoded PNG).
@@ -58,7 +58,7 @@ Units and AI:
 - Combat and movement fixes: an army sent at a distant target drives there and attacks
   together, soldiers that step aside for a tank carry on with their order, and the computer
   player's area guards no longer chase you across the map.
-- Per-unit stances (Engage / Stand ground / Hold fire) with badges on the unit cameo.
+- Per-unit stances (Engage, Hold, Avoid) with badges on the unit cameo.
 - Retaliation upgrades: units guarding an area actually answer artillery fire that lands
   inside it, instead of watching their post get shelled from just outside their vision.
 - Patrolling: give Defend a route and units attack-follow it forever, ping-ponging between
@@ -114,12 +114,13 @@ platforms have not been tried yet.
 
 Both games are in: Zero Hour, and base Generals — rebuilt on the same shared engine.
 Base Generals has part of the features in the [showcase](docs/showcase.md); the group movement
-and the smarter unit behavior are in Zero Hour only.
+and most of the smarter unit behavior are in Zero Hour only.
 
 ## What you need
 
-The game's original assets (the `.big` archives from a retail or EA-app install of Zero Hour
-and base Generals). This repository contains no game content.
+The game's original files (the `.big` archives of Zero Hour and base Generals). It is tested
+with the Steam version, other releases may work: see
+[Getting the game files](docs/HOWTO/GETTING_THE_GAME_FILES.md). This repository contains no game content.
 
 ## Building
 
@@ -129,7 +130,9 @@ cmake --build build/linux64-deploy --target Generals42ZH
 scripts/build/linux/deploy-linux-zh.sh
 ```
 
-Requires a Vulkan-capable GPU, CMake, Ninja and vcpkg.
+These are the last steps on Linux. The packages to install first and the vcpkg setup are in
+[docs/BUILD/LINUX.md](docs/BUILD/LINUX.md); for Windows see
+[docs/BUILD/WINDOWS.md](docs/BUILD/WINDOWS.md). The game needs a graphics card with Vulkan.
 
 ## License and legal
 

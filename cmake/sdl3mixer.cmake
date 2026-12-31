@@ -9,7 +9,7 @@
 #
 # 3.2.4 is the new MIX_Mixer/MIX_Track API, not the SDL2-era one. The engine needs MIX_SetTrackStereo
 # (caller-supplied pan gains), which is what lets SDL3MixerAudioSpatializer reproduce openal-soft's
-# stereo panning instead of MIX_Spatialize's -- see harness/sdl3mixer-spike/README.md.
+# stereo panning instead of MIX_Spatialize's.
 #
 # FetchContent_MakeAvailable is idempotent: safe to include from multiple CMakeLists.
 

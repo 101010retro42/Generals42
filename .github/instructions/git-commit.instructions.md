@@ -9,7 +9,7 @@ Commit message standards based on [Conventional Commits](https://www.conventiona
 ## Commit Message Format
 
 ```
-<type>(optional scope): <description>
+<type>(optional scope): <Description>
 
 [optional body]
 
@@ -29,6 +29,7 @@ Must be one of:
 - **build**: Changes to build system or external dependencies (example scopes: cmake, vcpkg, external libs)
 - **ci**: Changes to CI/CD configuration or scripts
 - **perf**: Code change that improves performance
+- **revert**, **tweak**, **unify**, **bugfix**: as listed in CONTRIBUTING.md
 - **style**: Changes that do not affect code meaning (whitespace, formatting, semicolons, etc.)
 
 **Important**: Do NOT use `@` in the type field.
@@ -46,7 +47,7 @@ Must be one of:
 
 - Succinct description of the change (readable without seeing the diff)
 - Use imperative, present tense: "add" not "added" or "adds"
-- Do NOT capitalize the first letter
+- Begin with an upper case letter
 - Do NOT end with a period (.)
 - Keep under 50 characters when possible
 
@@ -68,12 +69,12 @@ Must be one of:
 
 ### Simple feature (no scope)
 ```
-feat: add SDL3 event handling for cross-platform input
+feat: Add SDL3 event handling for cross-platform input
 ```
 
 ### Fix with scope and body
 ```
-fix(graphics): correct MoltenVK initialization on ARM64
+fix(graphics): Correct MoltenVK initialization on ARM64
 
 The Meson build was not passing -arch arm64 explicitly,
 causing Rosetta2 to interfere. Updated meson-arm64-native.ini
@@ -84,12 +85,12 @@ Fixes #456
 
 ### Refactor with scope
 ```
-refactor(graphics): consolidate DirectX8 adapter interfaces
+refactor(graphics): Consolidate DirectX8 adapter interfaces
 ```
 
 ### Documentation update
 ```
-docs: update macOS build instructions for Vulkan SDK setup
+docs: Update macOS build instructions for Vulkan SDK setup
 ```
 
 ## Squash & Amend

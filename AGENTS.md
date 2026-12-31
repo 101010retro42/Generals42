@@ -1,17 +1,16 @@
 # Generals42: Instructions for AI Coding Agents
 
 ## What I Am
-Generals42 is a cross-platform port of Command & Conquer: Generals Zero Hour for **Linux and macOS**, porting legacy Windows DirectX 8 + Miles Sound code to a modern stack (SDL3 + Vulkan + SDL3_mixer + 64-bit). This is a **massive C++ game engine** (~500k LOC) preserving retail gameplay while modernizing the platform layer.
+Generals42 is Command & Conquer: Generals and Zero Hour with one modern backend for **Linux and Windows**, and later mobile: SDL3 + Vulkan + SDL3_mixer, 64-bit. This is a **massive C++ game engine** (~500k LOC) that keeps the character of the original game while improving unit behavior, interface and platform layer.
 
 ## Key Entry Points
-- `GeneralsMD/Code/Main/WinMain.cpp`
-- `Generals/Code/Main/WinMain.cpp`
+- `Core/Main/SDL3Main.cpp` (start of both games on every platform)
 - `Core/GameEngineDevice/Source/`
 
 ## Platform Focus
-- **Active**: Linux (`linux64-deploy`), macOS (`macos-vulkan`)
-- **Future/Exploratory**: Windows (MinGW path, issue #29)
-- **Legacy**: VC6 + DirectX 8 + Miles (reference only)
+- **Active**: Linux (`linux64-deploy`), Windows x64 (`windows-vulkan`)
+- **Not tried**: macOS (`macos-vulkan`)
+- **Future**: mobile
 
 ## Architecture
 | Layer   | Technology          | Replaces                     |
@@ -22,22 +21,22 @@ Generals42 is a cross-platform port of Command & Conquer: Generals Zero Hour for
 | Video   | FFmpeg              | Bink Video (intro/videos)    |
 | Platform| SDL3 + libc         | Win32 POSIX calls            |
 
-**CRITICAL**: Platform code must be isolated to `Core/GameEngineDevice/` and `Core/Libraries/Source/Platform/`. No native Win32/Cocoa/X11 calls in game logic.
+**CRITICAL**: Platform code must be isolated to `Core/GameEngineDevice/` and `Core/Main/`. No native Win32/Cocoa/X11 calls in game logic.
 
 ## Golden Rules
-1. **Single codebase** – Linux and macOS build from same source
+1. **Single codebase** – all platforms build from the same source
 2. **SDL3 everywhere** – No native platform calls in game code
 3. **Vulkan everywhere** – one native Vulkan backend on all platforms; the engine keeps its D3D8-shaped internal API but no D3D8 runtime is involved
 4. **One Audio Backend** – SDL3_mixer is the only audio backend; OpenAL and MiniAudio were removed on 13/08/2026. Spatialization is ours, in `SDL3MixerAudioSpatializer`, and it reproduces what OpenAL rendered to within 0.00012 dB — do not "simplify" it to `MIX_Spatialize`, which hard-clamps a source to one speaker across most of the arc an RTS uses.
-5. **64-bit native** – x86_64 only (32-bit via VC6 upstream)
+5. **64-bit native** – x86_64 is what is built today; keep the code ready for ARM64
 6. **Mods, maps and game data** – Those made for the original game must work. Replays, network play and simulation results are deliberately not compatible with the original game or with other builds
 7. **Determinism** – Rendering/audio changes must not affect gameplay logic
 8. **No band-aids** – Fix underlying issues, not symptoms
 9. **Reference repos** – Study patterns, don't copy-paste
 10. **Backport to Generals** – Bugfixes and improvements must be backported to the Generals base game.
 
-## Cross-Platform Determinism (Mac vs Linux)
-To guarantee cross-play between macOS ARM64 and Linux x86_64 without SyncCrash desyncs, you must obey the following rules:
+## Cross-Platform Determinism
+So that x86_64 and ARM64 can compute the same simulation (not tried yet), obey the following rules:
 
 1. **Deterministic Math** – The native math functions were replaced by deterministic multi-platform WWMath equivalents to maintain determinism. This pattern must be preserved. When syncing upstream, replace these functions:
     - `sqrt` / `sqrtf` -> `WWMath::SqrtOrigin` / `WWMath::SqrtfOrigin` or `WWMath::Sqrt`
@@ -55,7 +54,7 @@ To guarantee cross-play between macOS ARM64 and Linux x86_64 without SyncCrash d
 3. **Double-Precision Isolation** – Do not allow implicit `double` promotion in transcendental/power math evaluations (e.g. `gm_sqrt`, `gm_pow`, `gm_atan`). x87 (24-bit mantissa) and NEON (53-bit mantissa) diverge by 1-ULP on double-precision. Ensure all `WWMath` wrappers explicitly accept/return `float` or internally downcast `double` to `float` prior to `gm_*f` execution to guarantee cross-platform bit-identical outputs.
 4. **FPU Environment State Leaks** – Audio drivers and OS callbacks aggressively alter hardware FPU registers (e.g., Flush-To-Zero, Rounding mode) for DSP performance. If this state leaks into the main thread, the simulation math diverges. **Always inject `ScopedFPUGuard`** at the boundaries of `GameLogic::update()`, audio thread callbacks, and mouse-picking logic (e.g., `View::pickDrawable()`).
 5. **FMA Contraction** – Fused Multiply-Add combines instructions with infinite intermediate precision, yielding different results on ARM64 vs x86_64. We strictly enforce `-ffp-contract=off` globally (and `/fp:precise` for MSVC). Never bypass this with `-ffast-math` or `/fp:fast`.
-6. **Deep CRC Memory Buffer Logging** – When a sync crash occurs and the root cause isn't obvious, the game automatically dumps a `Debug/deep_crc_YYYY-MM-DD-HH-MM-SS.bin` file containing a binary snapshot of the last 64 frames of state transfers. Use `scripts/qa/parse_deep_crc.py` to inspect these dumps and identify the exact object ID and state data that first diverged between players. Note: This requires the `RTS_BUILD_OPTION_DEEP_CRC=ON` CMake flag (which is enabled by default).
+6. **Deep CRC Memory Buffer Logging** – When a sync crash occurs and the root cause isn't obvious, the game automatically dumps a `Debug/deep_crc_YYYY-MM-DD-HH-MM-SS.bin` file containing a binary snapshot of the last 64 frames of state transfers. Compare the dumps of all players to find the first difference. Note: This requires the `RTS_BUILD_OPTION_DEEP_CRC=ON` CMake flag (which is enabled by default).
 
 ## Reference Repositories
 - **fighter19-dxvk-port** – Platform reference for the original Linux port (SDL3, D3D8 via DXVK)
@@ -78,10 +77,6 @@ Docker is the recommended build method on Linux hosts to ensure all toolchain re
 *   **Build Generals (Base Game)**:
     ```bash
     ./scripts/build/linux/docker-build-linux-generals.sh linux64-deploy
-    ```
-*   **Optional MinGW Windows Cross-build**:
-    ```bash
-    ./scripts/build/linux/docker-build-mingw-zh.sh mingw-w64-i686
     ```
 
 ### Native Linux
@@ -130,14 +125,14 @@ Docker is the recommended build method on Linux hosts to ensure all toolchain re
 
 ## Direct3D 8 headers
 - The engine compiles against D3D8 type declarations but creates no D3D8 device.
-- Windows: `min-dx8-sdk`. Everywhere else: `Dependencies/D3D8Headers` (vendored, see its README).
+- Every platform uses `Dependencies/D3D8Headers` (vendored, see its README).
 
 ## Common Pitfalls
-- **Linux case sensitivity**: Include paths must match exact case. Use `scripts/tooling/cpp/fixIncludesCase.sh`.
+- **Linux case sensitivity**: Include paths must match exact case. Use `scripts/tooling/cpp/maintenance/fixIncludesCase.sh`.
 - **Vulkan needed at runtime**: Install `vulkan-tools`, `mesa-vulkan-drivers` or GPU drivers.
 - **-logToCon only in debug**: Available only with `RTS_BUILD_OPTION_DEBUG=ON`.
 - **SDL3 from source**: Fetched via CMake FetchContent. No system package needed.
-- **Manual memory**: Always delete/delete[]. Use STLPort for VC6 legacy builds.
+- **Manual memory**: Always delete/delete[].
 - **Debug options break replays**: Use `RTS_BUILD_OPTION_DEBUG=OFF` for replay tests.
 
 ## Testing & Validation
@@ -148,8 +143,8 @@ Docker is the recommended build method on Linux hosts to ensure all toolchain re
 
 ### Replay testing
 ```bash
-cd ~/Generals42/GeneralsMD
-./run.sh -win -logToCon 2>&1 | grep -v "D3DRS_PATCHSEGMENTS" | tee ~/Generals42/logs/manual_run.log
+cd ~/Generals42/GeneralsZH
+./run.sh -headless -jobs 4 -replay "subfolder/*.rep"
 ```
 
 ### Debug GDB
@@ -196,7 +191,7 @@ git merge thesuperhackers/main
 - Avoid literal `\n` sequences; prefer actual newlines in multi-line strings
 
 ## Git Commit Standards
-- **Conventional Commits**: Format must be `<type>(optional scope): <description>`. (e.g. `fix(audio): restart sound groups in reset`)
+- **Conventional Commits**: Format must be `<type>(optional scope): <Description>`. (e.g. `fix(audio): Restart sound groups in reset`)
 - **DO NOT use `@`**: The commit message (both title and body) must never contain an `@` symbol. The `// Retro42 @keyword` format is strictly for inline code annotations in C++ files. Do not append these signatures to commit messages.
 - **Imperative mood**: Use "add", "fix", "change" (not "added" or "fixes").
 - **Read the Docs**: For full details, valid types, and PR standards, you **MUST** read `.github/instructions/git-commit.instructions.md`.
@@ -211,11 +206,6 @@ git merge thesuperhackers/main
 2. Never drop working docs directly under `docs/` root
 
 ## GitHub CLI Examples
-
-> [!IMPORTANT]
-> When running `gh` commands within the agent sandbox environment, if `GITHUB_TOKEN=github_pat_antigravitydummytoken` is present, it will override local credentials and cause `HTTP 401: Bad credentials`. Unset the dummy token by prepending `env -u GITHUB_TOKEN -u GH_TOKEN` to your `gh` commands.
-> 
-> Example: `env -u GITHUB_TOKEN -u GH_TOKEN gh pr create ...`
 
 **Create issues:**
 ```bash
@@ -245,10 +235,8 @@ printf "%s" "$body" | rg '\\n' && echo "HAS_LITERAL_BACKSLASH_N=YES" || echo "HA
 
 ## Build Presets Reference
 - **linux64-deploy** – GCC/Clang x86_64, Release (PRIMARY LINUX)
-- **macos-vulkan** – macOS ARM64, RelWithDebInfo (PRIMARY MACOS)
-- **mingw-w64-i686** – MinGW cross-compile (exploratory)
-- **vc6** – Visual Studio 6, 32-bit (legacy)
-- **win32** – MSVC 2022, experimental
+- **windows-vulkan** – MSVC 2022 x64, RelWithDebInfo
+- **macos-vulkan** – macOS ARM64 (not tried)
 
 ## Directories
 - `GeneralsMD/`: Zero Hour.
