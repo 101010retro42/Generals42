@@ -48,6 +48,7 @@ GroupChannel::GroupChannel() : m_probeHalf(0.0f), m_footprint(0.0f), m_surfaces(
 void GroupChannel::clear()
 {
 	m_samples.clear();
+	m_spans.clear();
 	m_probeHalf = 0.0f;
 	m_footprint = 0.0f;
 }
@@ -888,7 +889,30 @@ Bool GroupChannel::build( Path *route, LocomotorSurfaceTypeMask surfaces, Bool c
 			if (q.right + reach < p.rightUse) p.rightUse = q.right + reach;
 		}
 	}
+	buildSpans();
 	return isValid();
+}
+
+void GroupChannel::buildSpans()
+{
+	m_spans.clear();
+	const Int segments = (Int)m_samples.size() - 1;
+	for (Int from = 0; from < segments; from += SPAN_SEGMENTS)
+	{
+		const Int to = from + SPAN_SEGMENTS < segments ? from + SPAN_SEGMENTS : segments;   // segments [from, to): samples from .. to
+		Span sp;
+		sp.x = 0.5f * (m_samples[from].center.x + m_samples[to].center.x);
+		sp.y = 0.5f * (m_samples[from].center.y + m_samples[to].center.y);
+		sp.radius = 0.0f;
+		for (Int i = from; i <= to; ++i)
+		{
+			const Real dx = m_samples[i].center.x - sp.x, dy = m_samples[i].center.y - sp.y;
+			const Real r = (Real)sqrt( dx * dx + dy * dy );
+			if (r > sp.radius) sp.radius = r;
+		}
+		sp.radius += 1.0f;   // rounding
+		m_spans.push_back( sp );
+	}
 }
 
 
@@ -926,8 +950,27 @@ ChannelCoord GroupChannel::project( const Coord3D& pos, Int hintIndex ) const
 	// or past the end keeps its order along the route. Ties break toward the earlier segment.
 	Int best = lo;
 	Real bestS = 0.0f, bestT = 0.0f, bestD2 = 1.0e30f;
+	// Searching the whole channel: some point of the span whose far side is nearest is no farther
+	// than that, and a span that begins farther off cannot hold the closest one. The result is the
+	// same as without this. (The half-lines at both ends reach out of their spans: always looked at.)
+	const Bool whole = hintIndex < 0 && !m_spans.empty();
+	Real nearest = 1.0e15f;
+	if (whole)
+		for (size_t k = 0; k < m_spans.size(); ++k)
+		{
+			const Real dx = pos.x - m_spans[k].x, dy = pos.y - m_spans[k].y;
+			const Real farSide = (Real)sqrt( dx * dx + dy * dy ) + m_spans[k].radius;
+			if (farSide < nearest) nearest = farSide;
+		}
 	for (Int i = lo; i <= hi; ++i)
 	{
+		if (whole && i % SPAN_SEGMENTS == 0 && i > 0 && i + SPAN_SEGMENTS <= n - 2)
+		{
+			const Span &sp = m_spans[i / SPAN_SEGMENTS];
+			const Real dx = pos.x - sp.x, dy = pos.y - sp.y;
+			const Real within = nearest + sp.radius;
+			if (dx * dx + dy * dy > within * within) { i += SPAN_SEGMENTS - 1; continue; }
+		}
 		const GroupChannelSample &a = m_samples[i];
 		const GroupChannelSample &b = m_samples[i + 1];
 		Real ex = b.center.x - a.center.x, ey = b.center.y - a.center.y;
@@ -1234,6 +1277,8 @@ void GroupChannel::xfer( Xfer *xfer )
 		xfer->xferReal( &p.rightUse );
 		xfer->xferUser( &p.layer, sizeof(p.layer) );
 	}
+	if (xfer->getXferMode() == XFER_LOAD)
+		buildSpans();
 }
 
 #ifdef SAGE_TEST_HOOKS

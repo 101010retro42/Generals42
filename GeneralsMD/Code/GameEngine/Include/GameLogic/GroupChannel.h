@@ -159,7 +159,14 @@ private:
 	Real probeSide( const Coord3D *from, Real nx, Real ny, PathfindLayerEnum layer,
 					LocomotorSurfaceTypeMask surfaces, Bool crusher, Real maxDist ) const;
 
+	/// For a search of the whole channel: a circle round every SPAN_SEGMENTS segments of it, so that
+	/// spans too far off to hold the nearest point are passed over. Derived from the samples, not saved.
+	enum { SPAN_SEGMENTS = 8 };
+	struct Span { Real x, y, radius; };
+	void buildSpans();
+
 	std::vector<GroupChannelSample> m_samples;
+	std::vector<Span> m_spans;
 	Real m_probeHalf;      ///< how far each side was probed
 	Real m_footprint;      ///< footprintRadiusFor(unitDiameter, memberCount) at build time
 	LocomotorSurfaceTypeMask m_surfaces;   ///< the locomotor the channel was measured for
