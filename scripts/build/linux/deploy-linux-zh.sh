@@ -11,6 +11,7 @@ PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 BUILD_DIR="${BUILD_DIR:-${PROJECT_ROOT}/build/linux64-deploy}"
 SDL3_LIB_DIR="${BUILD_DIR}/_deps/sdl3-build"
 SDL3_IMAGE_LIB_DIR="${BUILD_DIR}/_deps/sdl3_image-build"
+SDL3_MIXER_LIB_DIR="${BUILD_DIR}/_deps/sdl3_mixer-build"
 GAMESPY_LIB="${BUILD_DIR}/libgamespy.so"
 FFMPEG_LIB_DIR="/usr/lib/x86_64-linux-gnu"
 if [[ -d "/usr/lib64" ]]; then
@@ -49,12 +50,12 @@ echo "Deploying Generals42ZH (Linux) to ${RUNTIME_DIR}"
 # Check if binary exists and is non-zero (CMake creates a 0-byte placeholder before the link step)
 if [[ ! -f "${BINARY_SRC}" ]]; then
     echo "ERROR: Binary not found at ${BINARY_SRC}"
-    echo "Build first: ./scripts/build/linux/docker-build-linux-zh.sh linux64-deploy"
+    echo "Build the game first, see docs/BUILD/LINUX.md"
     exit 1
 fi
 if [[ ! -s "${BINARY_SRC}" ]]; then
     echo "ERROR: Binary at ${BINARY_SRC} is empty (0 bytes) - build may have failed"
-    echo "Check build logs: ./scripts/build/linux/docker-build-linux-zh.sh linux64-deploy"
+    echo "Build the game first, see docs/BUILD/LINUX.md"
     exit 1
 fi
 
@@ -85,6 +86,10 @@ fi
 if compgen -G "${SDL3_IMAGE_LIB_DIR}/libSDL3_image.so*" > /dev/null; then
     echo "  Copying SDL3_image libraries..."
     cp -v "${SDL3_IMAGE_LIB_DIR}"/libSDL3_image.so* "${RUNTIME_DIR}/"
+fi
+if compgen -G "${SDL3_MIXER_LIB_DIR}/libSDL3_mixer.so*" > /dev/null; then
+    echo "  Copying SDL3_mixer libraries..."
+    cp -v "${SDL3_MIXER_LIB_DIR}"/libSDL3_mixer.so* "${RUNTIME_DIR}/"
 fi
 
 # Copy GameSpy library (only if built as shared)

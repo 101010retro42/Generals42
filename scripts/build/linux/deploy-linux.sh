@@ -8,16 +8,17 @@ set -e
 # GeneralsX @bugfix BenderAI 14/03/2026 Resolve repo root and base-game runtime paths after script reorganization.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
-BUILD_DIR="${PROJECT_ROOT}/build/linux64-deploy"
+BUILD_DIR="${BUILD_DIR:-${PROJECT_ROOT}/build/linux64-deploy}"
 SDL3_LIB_DIR="${BUILD_DIR}/_deps/sdl3-build"
 SDL3_IMAGE_LIB_DIR="${BUILD_DIR}/_deps/sdl3_image-build"
+SDL3_MIXER_LIB_DIR="${BUILD_DIR}/_deps/sdl3_mixer-build"
 GAMESPY_LIB="${BUILD_DIR}/libgamespy.so"
 FFMPEG_LIB_DIR="/usr/lib/x86_64-linux-gnu"
 FFMPEG_DEP_LIB_DIR="/lib/x86_64-linux-gnu"
 # Retro42: the game folder; an existing ~/GeneralsX (the earlier name) keeps being used.
 GAME_ROOT="${HOME}/Generals42"
 if [[ ! -d "${GAME_ROOT}" && -d "${HOME}/GeneralsX" ]]; then GAME_ROOT="${HOME}/GeneralsX"; fi
-RUNTIME_DIR="${GAME_ROOT}/Generals"
+RUNTIME_DIR="${RUNTIME_DIR:-${GAME_ROOT}/Generals}"
 # Note: CMakeLists.txt uses OUTPUT_NAME Generals42 on Linux (see Generals/Code/Main/CMakeLists.txt)
 BINARY_SRC="${BUILD_DIR}/Generals/Generals42"
 
@@ -26,32 +27,19 @@ echo "Deploying Generals42 (Linux) to ${RUNTIME_DIR}"
 # Check if binary exists and is non-zero (CMake creates a 0-byte placeholder before the link step)
 if [[ ! -f "${BINARY_SRC}" ]]; then
     echo "ERROR: Binary not found at ${BINARY_SRC}"
-    echo "Build first: ./scripts/build/linux/docker-build-linux-generals.sh linux64-deploy"
+    echo "Build the game first, see docs/BUILD/LINUX.md"
     exit 1
 fi
 if [[ ! -s "${BINARY_SRC}" ]]; then
     echo "ERROR: Binary at ${BINARY_SRC} is empty (0 bytes) - build may have failed"
-    echo "Check build logs: ./scripts/build/linux/docker-build-linux-generals.sh linux64-deploy"
-    exit 1
-fi
-
-# Check if SDL3 libraries exist
-if [[ ! -d "${SDL3_LIB_DIR}" ]]; then
-    echo "ERROR: SDL3 libraries not found at ${SDL3_LIB_DIR}"
-    echo "Build first: ./scripts/build/linux/docker-build-linux-generals.sh linux64-deploy"
-    exit 1
-fi
-
-if [[ ! -d "${SDL3_IMAGE_LIB_DIR}" ]]; then
-    echo "ERROR: SDL3_image libraries not found at ${SDL3_IMAGE_LIB_DIR}"
-    echo "Build first: ./scripts/build/linux/docker-build-linux-generals.sh linux64-deploy"
+    echo "Build the game first, see docs/BUILD/LINUX.md"
     exit 1
 fi
 
 # Check if GameSpy library exists
 if [[ ! -f "${GAMESPY_LIB}" ]]; then
     echo "ERROR: GameSpy library not found at ${GAMESPY_LIB}"
-    echo "Build first: ./scripts/build/linux/docker-build-linux-generals.sh linux64-deploy"
+    echo "Build the game first, see docs/BUILD/LINUX.md"
     exit 1
 fi
 
@@ -65,8 +53,10 @@ chmod +x "${RUNTIME_DIR}/Generals42"
 
 # Copy SDL3 and SDL3_image libraries (for cursor loading and window management)
 echo "  Copying SDL3 libraries..."
-cp -v "${SDL3_LIB_DIR}"/libSDL3.so* "${RUNTIME_DIR}/"
-cp -v "${SDL3_IMAGE_LIB_DIR}"/libSDL3_image.so* "${RUNTIME_DIR}/"
+# Retro42: only what the build made itself; a library the system already has is not built.
+for lib in "${SDL3_LIB_DIR}"/libSDL3.so* "${SDL3_IMAGE_LIB_DIR}"/libSDL3_image.so* "${SDL3_MIXER_LIB_DIR}"/libSDL3_mixer.so*; do
+    if [[ -e "${lib}" ]]; then cp -v "${lib}" "${RUNTIME_DIR}/"; fi
+done
 
 # Copy GameSpy library (for online multiplayer)
 echo "  Copying GameSpy library..."
