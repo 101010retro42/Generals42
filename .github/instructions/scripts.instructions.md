@@ -13,10 +13,9 @@ All scripts should be placed in the appropriate subdirectory based on their func
 ```
 scripts/
 ├── build/          # Build and deployment per platform
-├── env/            # Environment setup (Docker, cache, etc.)
+├── env/            # Environment setup (compiler cache)
 ├── tooling/        # Code analysis and utilities
-├── qa/             # Quality assurance and testing
-└── legacy/         # Deprecated and backward-compatible shims
+└── qa/             # Quality assurance and testing
 ```
 
 ## Adding New Scripts
@@ -24,15 +23,14 @@ scripts/
 ### 1. Determine Script Category
 
 - **`build/`** - Build configuration, compilation, deployment, or running the game
-  - `build/linux/` - Linux docker-based build workflow
+  - `build/linux/` - Linux: install and start
   - `build/macos/` - macOS native build workflow
   - `build/windows/` - Windows modern toolchain (pending)
-  - **Examples**: `docker-build-linux-zh.sh`, `build-macos-zh.sh`, `deploy-*.sh`, `run-*.sh`
+  - **Examples**: `build-macos-zh.sh`, `deploy-*.sh`, `run-*.sh`
 
 - **`env/`** - Environment setup and configuration
-  - `env/docker/` - Docker image management and setup
-  - `env/cache/` - Compiler cache setup (ccache, sccache)
-  - **Examples**: `docker-build-images.sh`, `setup_ccache.sh`, `docker-install.sh`
+  - `env/cache/` - Compiler cache setup (ccache)
+  - **Examples**: `setup_ccache.sh`, `test_ccache.sh`
 
 - **`tooling/`** - Code analysis, maintenance, and refactoring utilities
   - `tooling/clang-tidy/` - Custom clang-tidy plugin and runner
@@ -40,12 +38,8 @@ scripts/
   - **Examples**: `fix_*.py`, `run-clang-tidy.py`, `*_refactor_*.py`, `monitor-*.py`
 
 - **`qa/`** - Quality assurance, testing, and validation
-  - `qa/smoke/` - Smoke tests and basic validation
-  - **Examples**: `docker-smoke-test-zh.sh`
-
-- **`legacy/`** - Deprecated or old scripts
-  - `legacy/compat/` - Backward-compatibility shims and old implementations
-  - **Examples**: `docker-build.sh` (legacy), deprecated wrappers
+  - `qa/sync/` - Replay determinism
+  - **Examples**: `run-determinism-harness.sh`
 
 ### 2. Naming Conventions
 
@@ -53,14 +47,12 @@ Scripts should follow consistent naming to indicate their scope and function:
 
 | Pattern | Meaning | Example |
 |---------|---------|---------|
-| `*-linux-*` | Linux-specific | `docker-build-linux-zh.sh` |
+| `*-linux-*` | Linux-specific | `deploy-linux-zh.sh` |
 | `*-macos-*` | macOS-specific | `build-macos-zh.sh` |
-| `*-mingw-*` | MinGW/Windows cross | `docker-build-mingw-zh.sh` |
-| `docker-*` | Docker-related | `docker-build-images.sh` |
 | `setup-*` | Configuration/setup | `setup_ccache.sh` |
-| `test-*` / `*-test` | Testing/validation | `docker-smoke-test-zh.sh` |
-| `*-zh` | Zero Hour (expansion) | `docker-build-linux-zh.sh` |
-| `*-generals` | Base game Generals | `docker-build-linux-generals.sh` |
+| `test-*` / `*-test` | Testing/validation | `test_ccache.sh` |
+| `*-zh` | Zero Hour (expansion) | `deploy-linux-zh.sh` |
+| `*-generals` | Base game Generals | `build-macos-generals.sh` |
 | `fix_*.py` | Code fixes/refactoring | `fix_matrix_conversions.py` |
 
 ### 3. Shell Script Standards
@@ -195,7 +187,6 @@ When adding or moving scripts:
 
 **Example**: If adding `build/windows/`, that makes sense (parallel to build/linux and build/macos).
 
-**Counter-example**: Single new script for a one-time task → maybe `legacy/compat/` instead.
 
 ## For More Information
 

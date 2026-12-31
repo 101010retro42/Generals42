@@ -1,20 +1,13 @@
 ---
-applyTo: 'scripts/build/linux/**,scripts/env/docker/**,Core/CompatLib/**'
+applyTo: 'scripts/build/linux/**,Core/CompatLib/**'
 ---
 
 ## Linux Build Environment
 
-**Native**:
 ```bash
 # packages and vcpkg: docs/BUILD/LINUX.md
 cmake --preset linux64-deploy
 cmake --build build/linux64-deploy --target z_generals
-```
-
-**Docker (from any host)**:
-```bash
-./scripts/build/linux/docker-configure-linux.sh linux64-deploy
-./scripts/build/linux/docker-build-linux-zh.sh linux64-deploy
 ```
 
 ## Run & Test
@@ -22,7 +15,6 @@ cmake --build build/linux64-deploy --target z_generals
 ```bash
 ./scripts/build/linux/deploy-linux-zh.sh
 ./scripts/build/linux/run-linux-zh.sh -win
-./scripts/qa/smoke/docker-smoke-test-zh.sh linux64-deploy
 
 # GDB backtrace
 mkdir -p logs && gdb -batch -ex "run -win" -ex "bt full" -ex "thread apply all bt" \

@@ -1157,8 +1157,8 @@ static Bool inWeaponRangeObject(State *thisState, void* userData)
 	return !outOfWeaponRangeObject(thisState, userData);
 }
 
-// Retro42 auto-crush, backported 2026-08-16 from Zero Hour's SmartAI::shouldAutoCrush
-// (docs/base-generals-feature-inventory.md, §4 step 3). Retail lets only PLAYER_COMPUTER tanks
+// Retro42 auto-crush, backported 2026-08-16 from Zero Hour's SmartAI::shouldAutoCrush.
+// Retail lets only PLAYER_COMPUTER tanks
 // decide to drive over crushable infantry (the AICrushesInfantry branches below); a player's tank
 // stops and shoots. This extends the same decision to everyone else, with the same guards.
 //

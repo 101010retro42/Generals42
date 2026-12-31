@@ -13,11 +13,7 @@ All of them use SDL3 + Vulkan + SDL3_mixer.
 ## Build Workflow
 
 ```bash
-# Linux (Docker)
-./scripts/build/linux/docker-configure-linux.sh linux64-deploy
-./scripts/build/linux/docker-build-linux-zh.sh linux64-deploy
-
-# Linux (native)
+# Linux
 cmake --preset linux64-deploy
 cmake --build build/linux64-deploy --target z_generals
 

@@ -3576,8 +3576,8 @@ void GameLogic::update()
 
 	// Retro42 test hook (GENERALS42_AISCENARIO): spawn unit groups mid-game, make two players
 	// hostile, issue group move / attack-move orders, and report arrival or quiescence. Backported
-	// 2026-08-16 from Zero Hour as the SUBSET needed to stage two hostile groups and watch them fight
-	// (docs/base-generals-feature-inventory.md, §4 step 1). Keys ported: atframe=, radius=, spawn=,
+	// 2026-08-16 from Zero Hour as the SUBSET needed to stage two hostile groups and watch them fight.
+	// Keys ported: atframe=, radius=, spawn=,
 	// order=, amove=, hostile=, guard= (step 5 needed it), attack= (step 6 needed it), plus
 	// GENERALS42_SCENARIO_KEEPRUNNING, patrol= (with the patrol backport), and one key Zero Hour did
 	// not have, power= (issue a named special power at another group's first member — how step 5

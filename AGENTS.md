@@ -63,27 +63,14 @@ So that x86_64 and ARM64 can compute the same simulation (not tried yet), obey t
 
 ## Build Commands
 
-### Linux (Docker-based)
-Docker is the recommended build method on Linux hosts to ensure all toolchain requirements are met.
+### Linux
+Packages and vcpkg: `docs/BUILD/LINUX.md`.
 
-*   **Configure Build**:
-    ```bash
-    ./scripts/build/linux/docker-configure-linux.sh linux64-deploy
-    ```
-*   **Build Zero Hour**:
-    ```bash
-    ./scripts/build/linux/docker-build-linux-zh.sh linux64-deploy
-    ```
-*   **Build Generals (Base Game)**:
-    ```bash
-    ./scripts/build/linux/docker-build-linux-generals.sh linux64-deploy
-    ```
-
-### Native Linux
 *   **Configure & Build via CMake**:
     ```bash
     cmake --preset linux64-deploy
-    cmake --build build/linux64-deploy --target z_generals
+    cmake --build build/linux64-deploy --target z_generals   # Zero Hour
+    cmake --build build/linux64-deploy --target g_generals   # Generals base game
     ```
 *   **Deploy**:
     ```bash
@@ -91,7 +78,7 @@ Docker is the recommended build method on Linux hosts to ensure all toolchain re
     ./scripts/build/linux/deploy-linux-zh.sh  # Generals Zero Hour
     ```
 
-### Native macOS
+### macOS (not tried)
 *   **Configure Build**:
     ```bash
     cmake --preset macos-vulkan
@@ -137,9 +124,7 @@ Docker is the recommended build method on Linux hosts to ensure all toolchain re
 
 ## Testing & Validation
 ### Smoke test
-```bash
-./scripts/qa/smoke/docker-smoke-test-zh.sh linux64-deploy
-```
+Deploy, start the game, reach the main menu, load a skirmish map.
 
 ### Replay testing
 ```bash
@@ -199,7 +184,7 @@ git merge thesuperhackers/main
 ## VS Code Tasks
 - Prefer task-first execution for build/test/debug
 - Logs captured to `logs/` directory
-- Primary labels: `[Linux]`, `[macOS]`, `[Linux] Pipeline: Build + Deploy + Run ZH`
+- Primary labels: `[Platform]`, `[Linux]`, `[macOS]`
 
 ## Docs Workflow
 1. Step-by-step tutorials in `docs/HOWTO/` (user-facing guides for common tasks)

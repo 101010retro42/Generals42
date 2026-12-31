@@ -44,32 +44,9 @@ gh issue create \
 - `enhancement` — New feature or improvement
 - `bug` — Something isn't working
 - `documentation` — Documentation improvements
-- `Linux`, `macOS` — Platform-specific
+- `Linux`, `Windows` — Platform-specific
 - `Generals`, `Zero Hour` — Game variant
 - `Blocker` — Blocks other work
-- See `.github/instructions/docs.instructions.md` for complete label reference
-
-### Markdown Documentation (Legacy)
-
-Older `.md` files in `docs/KNOWN_ISSUES/` are **DEPRECATED**.  
-- **Do NOT** create new markdown issue files
-- **Remove** files that duplicate active GitHub issues
-- **Archive** resolved issues in GitHub, then delete the `.md` file
-- **Migrate** any investigation findings to GitHub issue comments
-
-### Deleted/Resolved/Archived Issues
-
-If an issue is closed/resolved in GitHub:
-1. Close the issue on GitHub with appropriate resolution
-2. Delete the corresponding `.md` file from `docs/KNOWN_ISSUES/`
-3. Do NOT keep markdown copies of resolved issues
-
-### Legacy `.md` Issues (Historical Reference)
-
-If you need to reference older markdown issues for historical context:
-- Keep in `docs/ETC/archive/` (not `docs/KNOWN_ISSUES/`)
-- Update the path and add a note that these are archived
-- Do not maintain these going forward
 
 ### `docs/BUILD/` - Platform Build Instructions
 **Purpose**: Platform-specific build and environment setup guides for active platforms (Linux, macOS, Windows, etc.)

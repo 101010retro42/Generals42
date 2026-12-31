@@ -10,7 +10,7 @@
 			},
 			"command": "echo 'Unsupported platform for this task'",
 			"linux": {
-				"command": "./scripts/build/linux/docker-configure-linux.sh linux64-deploy"
+				"command": "mkdir -p logs && cmake --preset linux64-deploy 2>&1 | tee logs/configure_linux.log"
 			},
 			"osx": {
 				"command": "mkdir -p logs && cmake --preset macos-vulkan 2>&1 | tee logs/configure_macos.log"
@@ -31,7 +31,7 @@
 			"type": "shell",
 			"command": "echo 'Unsupported platform for this task'",
 			"linux": {
-				"command": "./scripts/build/linux/docker-build-linux-zh.sh linux64-deploy"
+				"command": "mkdir -p logs && cmake --build build/linux64-deploy --target z_generals 2>&1 | tee logs/build_zh_linux.log"
 			},
 			"osx": {
 				"command": "./scripts/build/macos/build-macos-zh.sh --build-only 2>&1 | tee logs/build_zh_macos.log"
@@ -59,7 +59,7 @@
 			"type": "shell",
 			"command": "echo 'Unsupported platform for this task'",
 			"linux": {
-				"command": "./scripts/build/linux/docker-build-linux-generals.sh linux64-deploy"
+				"command": "mkdir -p logs && cmake --build build/linux64-deploy --target g_generals 2>&1 | tee logs/build_generals_linux.log"
 			},
 			"osx": {
 				"command": "./scripts/build/macos/build-macos-generals.sh --build-only 2>&1 | tee logs/build_generals_macos.log"
@@ -134,7 +134,7 @@
 			"type": "shell",
 			"command": "echo 'Unsupported platform for this task'",
 			"linux": {
-				"command": "./scripts/build/linux/docker-build-linux-generals.sh linux64-deploy && ./scripts/build/linux/deploy-linux.sh"
+				"command": "cmake --build build/linux64-deploy --target g_generals && ./scripts/build/linux/deploy-linux.sh"
 			},
 			"osx": {
 				"command": "./scripts/build/macos/build-macos-generals.sh 2>&1 | tee logs/build_generals_macos.log && ./scripts/build/macos/deploy-macos-generals.sh"
@@ -159,7 +159,7 @@
 			"type": "shell",
 			"command": "echo 'Unsupported platform for this task'",
 			"linux": {
-				"command": "./scripts/build/linux/docker-build-linux-zh.sh linux64-deploy && ./scripts/build/linux/deploy-linux-zh.sh"
+				"command": "cmake --build build/linux64-deploy --target z_generals && ./scripts/build/linux/deploy-linux-zh.sh"
 			},
 			"osx": {
 				"command": "./scripts/build/macos/build-macos-zh.sh 2>&1 | tee logs/build_zh_macos.log && ./scripts/build/macos/deploy-macos-zh.sh"
@@ -169,82 +169,6 @@
 			"icon": {
 				"color": "terminal.ansiBlue",
 				"id": "run-all"
-			},
-			"presentation": {
-				"reveal": "always",
-				"panel": "dedicated",
-				"showReuseMessage": false,
-				"clear": true,
-				"focus": false
-			},
-			"problemMatcher": []
-		},
-		{
-			"label": "[Linux] Pipeline: Docker Build ZH (Full)",
-			"type": "shell",
-			"command": "./scripts/build/linux/docker-build-linux-zh.sh linux64-deploy",
-			"isBackground": false,
-			"group": "build",
-			"icon": {
-				"color": "terminal.ansiGreen",
-				"id": "gear"
-			},
-			"presentation": {
-				"reveal": "always",
-				"panel": "dedicated",
-				"showReuseMessage": false,
-				"clear": true,
-				"focus": false
-			},
-			"problemMatcher": []
-		},
-		{
-			"label": "Validate: Check Docker Prerequisites",
-			"type": "shell",
-			"command": "echo 'Checking Docker installation...' && docker --version && docker run --rm hello-world || echo 'ERROR: Docker not working. Install: brew install --cask docker'",
-			"isBackground": false,
-			"group": "test",
-			"icon": {
-				"color": "terminal.ansiYellow",
-				"id": "check"
-			},
-			"presentation": {
-				"reveal": "always",
-				"panel": "dedicated",
-				"showReuseMessage": false,
-				"clear": true,
-				"focus": false
-			},
-			"problemMatcher": []
-		},
-		{
-			"label": "[Linux] Docker: Create Builder Image",
-			"type": "shell",
-			"command": "./scripts/env/docker/docker-build-images.sh linux",
-			"isBackground": false,
-			"icon": {
-				"color": "terminal.ansiBlack",
-				"id": "window"
-			},
-			"group": "build",
-			"presentation": {
-				"reveal": "always",
-				"panel": "dedicated",
-				"showReuseMessage": false,
-				"clear": true,
-				"focus": false
-			},
-			"problemMatcher": []
-		},
-		{
-			"label": "[Linux] Smoke Test Generals42ZH",
-			"type": "shell",
-			"command": "./scripts/qa/smoke/docker-smoke-test-zh.sh linux64-deploy",
-			"isBackground": false,
-			"group": "test",
-			"icon": {
-				"color": "terminal.ansiCyan",
-				"id": "beaker"
 			},
 			"presentation": {
 				"reveal": "always",
