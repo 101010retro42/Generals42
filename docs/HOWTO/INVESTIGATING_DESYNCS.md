@@ -27,7 +27,7 @@ These binary files are saved in the game's `Debug` folder. You will find files n
 
 **Where to find the logs:**
 * **macOS:** `~/Library/Application Support/GeneralsX/GeneralsZH/Debug/`
-* **Linux (Native/Flatpak):** `~/.local/share/GeneralsX/GeneralsZH/Debug/` *(or inside your Flatpak app data folder)*
+* **Linux:** `~/.local/share/GeneralsX/GeneralsZH/Debug/`
 
 ## 4. Analyzing the Logs
 

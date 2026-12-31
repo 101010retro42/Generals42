@@ -80,11 +80,6 @@ Docker is the recommended build method on Linux hosts to ensure all toolchain re
     ```bash
     ./scripts/build/linux/docker-build-linux-generals.sh linux64-deploy
     ```
-*   **Flatpak Bundle Packaging**:
-    ```bash
-    ./scripts/build/linux/build-linux-flatpak.sh linux64-deploy Generals    # Base game
-    ./scripts/build/linux/build-linux-flatpak.sh linux64-deploy GeneralsMD  # Zero Hour
-    ```
 *   **Optional MinGW Windows Cross-build**:
     ```bash
     ./scripts/build/linux/docker-build-mingw-zh.sh mingw-w64-i686
@@ -117,11 +112,6 @@ Docker is the recommended build method on Linux hosts to ensure all toolchain re
     ```bash
     ./scripts/build/macos/deploy-macos-generals.sh  # Generals base game
     ./scripts/build/macos/deploy-macos-zh.sh        # Generals Zero Hour
-    ```
-*   **App Bundle Packaging**:
-    ```bash
-    ./scripts/build/macos/bundle-macos-generals.sh  # Generals Mac app bundle
-    ./scripts/build/macos/bundle-macos-zh.sh        # Generals Zero Hour Mac app bundle
     ```
 
 ## Target Priority

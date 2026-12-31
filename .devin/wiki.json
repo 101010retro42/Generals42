@@ -29,7 +29,7 @@
     },
     {
       "title": "Repository Structure",
-      "purpose": "Document the top-level directory layout: GeneralsMD/ (Zero Hour, primary), Generals/ (base game, secondary), Core/ (shared engine), Dependencies/ (external SDKs), cmake/ (modular CMake scripts), scripts/ (organized build/env/qa/tooling), resources/ (Docker, git info, Visual Studio assets), flatpak/ (Flatpak manifests and metadata), assets/, docs/, build/. Explain what belongs in each folder and the platform isolation rules.",
+      "purpose": "Document the top-level directory layout: GeneralsMD/ (Zero Hour, primary), Generals/ (base game, secondary), Core/ (shared engine), Dependencies/ (external SDKs), cmake/ (modular CMake scripts), scripts/ (organized build/env/qa/tooling), resources/ (Docker, git info, Visual Studio assets), assets/, docs/, build/. Explain what belongs in each folder and the platform isolation rules.",
       "parent": "Project Overview"
     },
     {
@@ -39,7 +39,7 @@
     },
     {
       "title": "Scripts Reference",
-      "purpose": "Document the organized scripts/ layout: scripts/build/linux/ (docker-configure-linux.sh, docker-build-linux-zh.sh, docker-build-mingw-zh.sh, deploy-linux-zh.sh, run-linux-zh.sh, bundle-linux-zh.sh, build-linux-appimage-zh.sh, build-linux-flatpak.sh), scripts/build/macos/ (build-macos-zh.sh, deploy-macos-zh.sh, run-macos-zh.sh, bundle-macos-zh.sh), scripts/env/docker/ (docker-build-images.sh), scripts/env/cache/ (ccache/sccache setup), scripts/qa/smoke/ (docker-smoke-test-zh.sh), scripts/tooling/cpp/maintenance/ (fixIncludesCase.sh, fix_*.py), scripts/legacy/compat/ (deprecated shims).",
+      "purpose": "Document the organized scripts/ layout: scripts/build/linux/ (docker-configure-linux.sh, docker-build-linux-zh.sh, docker-build-mingw-zh.sh, deploy-linux-zh.sh, run-linux-zh.sh), scripts/build/macos/ (build-macos-zh.sh, deploy-macos-zh.sh, run-macos-zh.sh), scripts/env/docker/ (docker-build-images.sh), scripts/env/cache/ (ccache/sccache setup), scripts/qa/smoke/ (docker-smoke-test-zh.sh), scripts/tooling/cpp/maintenance/ (fixIncludesCase.sh, fix_*.py), scripts/legacy/compat/ (deprecated shims).",
       "parent": "Build System & Presets"
     },
     {

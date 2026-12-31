@@ -4,7 +4,7 @@ GeneralsX is an open-source engine port — it provides the launcher and runtime
 
 We build and test against the [Steam version](https://store.steampowered.com/app/2732960/Command__Conquer_Generals_Zero_Hour/). Other retail releases may work, but are not officially supported.
 
-Once you have the game files, see [INSTALLATION.md](INSTALLATION.md) for how to set up GeneralsX on your platform.
+Once you have the game files, see [INSTALLATION.md](INSTALLATION.md) for how to build and start Generals42.
 
 ---
 
@@ -106,6 +106,6 @@ If you have access to a Windows PC or a Windows virtual machine:
 
 ## Next Steps
 
-After placing the game files in the correct directories, follow [INSTALLATION.md](INSTALLATION.md) to download the GeneralsX release for your platform and launch the game.
+After placing the game files in the correct directories, follow [INSTALLATION.md](INSTALLATION.md) to build and start the game.
 
-If you run into any issues, please [open a discussion](https://github.com/fbraz3/GeneralsX/discussions) or [report a bug](https://github.com/fbraz3/GeneralsX/issues/new/choose).
+If you run into any issues, please [report a bug](https://github.com/101010retro42/Generals42/issues/new/choose).

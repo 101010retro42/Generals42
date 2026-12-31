@@ -41,7 +41,7 @@ scripts/
 
 - **`qa/`** - Quality assurance, testing, and validation
   - `qa/smoke/` - Smoke tests and basic validation
-  - **Examples**: `docker-smoke-test-zh.sh`, `run-bundled-game.sh`
+  - **Examples**: `docker-smoke-test-zh.sh`
 
 - **`legacy/`** - Deprecated or old scripts
   - `legacy/compat/` - Backward-compatibility shims and old implementations

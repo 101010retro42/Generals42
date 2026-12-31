@@ -8,21 +8,16 @@ This folder is organized by function for easier maintenance and discovery.
 
 #### `build/linux/` - Linux & Docker Build
 Scripts for Linux native and Docker-based builds:
-- `build-linux-appimage-generals.sh` - Package GeneralsX as AppImage (portable single-file Linux distribution)
 - `docker-configure-linux.sh` - Configure CMake for Linux build
 - `docker-build-linux-zh.sh` - Build GeneralsXZH (Zero Hour) for Linux
 - `docker-build-linux-generals.sh` - Build GeneralsX (base game) for Linux
 - `docker-build-mingw-zh.sh` - Cross-compile Windows .exe via MinGW in Docker
-- `build-linux-appimage-zh.sh` - Package GeneralsXZH as AppImage (portable single-file Linux distribution)
-- `bundle-linux-zh.sh` - Bundle compiled binaries
 - `deploy-linux-zh.sh` - Deploy to runtime directory
 - `run-linux-zh.sh` - Launch the game windowed
 
 #### `build/macos/` - macOS Build
 - `build-macos-zh.sh` - Configure + build GeneralsXZH
 - `build-macos-generals.sh` - Configure + build GeneralsX
-- `bundle-macos-zh.sh` - Bundle app
-- `bundle-macos-generals.sh` - Bundle app
 - `deploy-macos-zh.sh` - Deploy binaries
 - `deploy-macos-generals.sh` - Deploy binaries
 - `run-macos-zh.sh` - Launch the game
@@ -59,8 +54,6 @@ Utilities for large-scale code refactoring and fixes:
 
 #### `qa/smoke/` - Smoke Tests
 - `docker-smoke-test-zh.sh` - Quick startup validation (expects crash, checks init output)
-- `run-bundled-game.sh` - Test bundled binary after deployment
-- `collect-flatpak-vulkan-wsi-report.sh` - Collect reproducible Flatpak Vulkan/XCB diagnostics for upstream runtime issues
 
 ### `legacy/` - Deprecated & Compatibility
 
@@ -106,17 +99,6 @@ brew install --cask docker
 
 # 6. Run
 ./scripts/build/linux/run-linux-zh.sh -win
-
-# 7. Optional: build AppImage package
-./scripts/build/linux/build-linux-appimage-zh.sh linux64-deploy
-
-# 7b. Optional: build AppImage package for base Generals
-./scripts/build/linux/build-linux-appimage-generals.sh linux64-deploy
-
-# 8. Optional: run AppImage with explicit asset paths
-CNC_GENERALS_ZH_PATH="/path/to/GeneralsZH_or_GeneralsMD" \
-CNC_GENERALS_PATH="/path/to/Generals" \
-./build/GeneralsXZH-linux64-deploy-x86_64.AppImage -win
 ```
 
 ### macOS Build
@@ -175,10 +157,6 @@ Scripts support customization:
 export DOCKER_IMAGE="ubuntu:26.04"
 ./scripts/build/linux/docker-build-linux-zh.sh
 
-# Flatpak PoC: inject newer libxcb/X11 libs from an external directory
-export LIBXCB_POC_DIR="$PWD/flatpak/poc-libxcb"
-./scripts/build/linux/build-linux-flatpak.sh linux64-deploy GeneralsMD
-
 # Custom log directory
 export LOG_DIR="my-logs"
 ./scripts/build/linux/docker-build-linux-zh.sh
@@ -204,8 +182,6 @@ All scripts are integrated into VS Code tasks (Cmd+Shift+P → "Tasks: Run Task"
 | [macOS] Build GeneralsX | `build/macos/build-macos-generals.sh` | Build base game |
 | [macOS] Deploy GeneralsXZH | `build/macos/deploy-macos-zh.sh` | Deploy binaries |
 | [macOS] Deploy GeneralsX | `build/macos/deploy-macos-generals.sh` | Deploy binaries |
-| [macOS] Bundle GeneralsXZH | `build/macos/bundle-macos-zh.sh` | Bundle app (.app + zip) |
-| [macOS] Bundle GeneralsX | `build/macos/bundle-macos-generals.sh` | Bundle app (.app + zip) |
 | Validate: Check Docker Prerequisites | Verify Docker works | Pre-flight check |
 
 ---
@@ -263,8 +239,6 @@ docker rmi generalsx/linux-builder:latest generalsx/mingw-builder:latest
 - **Verbose output**: All commands echo to terminal + log file
 - **Error exit**: Scripts use `set -e` (stop immediately on first error)
 - **Backward compatibility**: Old script paths (`scripts/run-clang-tidy.py`, `scripts/cpp/`) still work; forward compatibility maintained
-- **macOS bundle dylibs**: macOS bundle scripts include non-system linked dylibs discovered via `otool -L` (including Homebrew paths when linked)
-- **macOS bundle toggle**: set `GX_BUNDLE_INCLUDE_EXTERNAL_DYLIBS=0` to disable external dylib scanning when producing smaller local test artifacts
 
 ---
 
