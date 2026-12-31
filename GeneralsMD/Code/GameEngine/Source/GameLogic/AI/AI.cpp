@@ -1885,13 +1885,13 @@ void AI::groundOfOrders( MoveChannel *mc, Real file )
 			Bool lay = true;   // false: no member near, where this route crosses: the way, but not ground now
 			if (!owner || (s_holes && !memberS.empty() && (s_ahead || s < o->frontS)))
 			{
-				Bool near = false;
-				for (size_t i = 0; i < memberS.size() && !near; ++i)
-					near = s >= memberS[i] - 2.0f * file && s <= memberS[i] + ahead;
+				Bool nearMember = false;
+				for (size_t i = 0; i < memberS.size() && !nearMember; ++i)
+					nearMember = s >= memberS[i] - 2.0f * file && s <= memberS[i] + ahead;
 				if (!owner)
 				{
 					// (only near a member that is leaving, and only where the routes cross)
-					if (!near) continue;
+					if (!nearMember) continue;
 					Coord3D p;
 					o->channel.pointAt( s, 0.0f, &p );
 					const ChannelCoord c = mc->channel.project( p, -1 );
@@ -1900,7 +1900,7 @@ void AI::groundOfOrders( MoveChannel *mc, Real file )
 					const Real cross = od.y * md.x - od.x * md.y;
 					if (cross <= 0.5f && cross >= -0.5f) continue;
 				}
-				else if (!near)
+				else if (!nearMember)
 				{
 					// ... where this route crosses it. On a route that runs along it, a unit in
 					// the free stretch would drive along it towards the next group.
@@ -2052,12 +2052,12 @@ void AI::parkedLeaveWay( MoveChannel *mc, Real file )
 		const Real rad = obj->getGeometryInfo().getBoundingCircleRadius();
 		if (c.t + rad < lo || c.t - rad > hi) continue;
 		// (the place: beside the way at the vehicle's own distance along it, a file further out at each try)
-		const Int near = c.t >= 0.5f * (lo + hi) ? 1 : -1;
+		const Int nearSide = c.t >= 0.5f * (lo + hi) ? 1 : -1;
 		Bool found = false;
 		Coord3D dest;
 		for (Int side = 0; side < 2 && !found; ++side)
 		{
-			const Int sd = side == 0 ? near : -near;
+			const Int sd = side == 0 ? nearSide : -nearSide;
 			for (Int step = 0; step < 12 && !found; ++step)
 			{
 				const Real t = (sd > 0 ? hi : lo) + (Real)sd * (rad + (0.5f + (Real)step) * file);

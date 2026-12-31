@@ -178,13 +178,13 @@ static void simplifyRange( const GroupChannel &ch, const std::vector<RouteVertex
 	const Coord3D &A = v[a].pos, &B = v[b].pos;
 	const Real ex = B.x - A.x, ey = B.y - A.y;
 	const Real el = (Real)sqrt( ex * ex + ey * ey );
-	Int far = a + 1;
+	Int farAt = a + 1;
 	Real farD = -1.0f;
 	for (Int i = a + 1; i < b; ++i)
 	{
 		const Real dx = v[i].pos.x - A.x, dy = v[i].pos.y - A.y;
 		const Real d = (el < 0.001f) ? (Real)sqrt( dx * dx + dy * dy ) : (Real)fabs( dx * ey - dy * ex ) / el;
-		if (d > farD) { farD = d; far = i; }
+		if (d > farD) { farD = d; farAt = i; }
 	}
 	if (farD <= eps && chordClear( ch, A, B, v[a].layer, h ))
 	{
@@ -201,9 +201,9 @@ static void simplifyRange( const GroupChannel &ch, const std::vector<RouteVertex
 		if (drop)
 			return;   // every vertex between a and b is dropped
 	}
-	keep[far] = true;
-	simplifyRange( ch, v, a, far, eps, h, keep );
-	simplifyRange( ch, v, far, b, eps, h, keep );
+	keep[farAt] = true;
+	simplifyRange( ch, v, a, farAt, eps, h, keep );
+	simplifyRange( ch, v, farAt, b, eps, h, keep );
 }
 
 static void simplifyRoute( const GroupChannel &ch, std::vector<RouteVertex> &verts, Real eps, Real h )

@@ -68,7 +68,7 @@ void AIGroup::friend_driveToAttack( Bool forced, Object *victim, Int maxShotsToF
 
 	const Coord3D target = *victim->getPosition();
 	const Real reach = ATTACK_REACH + victim->getGeometryInfo().getBoundingCircleRadius();
-	std::set<Object *> far;
+	std::set<Object *> distant;
 	for (std::list<Object *>::iterator i = m_memberList.begin(); i != m_memberList.end(); ++i)
 	{
 		Object *obj = *i;
@@ -76,15 +76,15 @@ void AIGroup::friend_driveToAttack( Bool forced, Object *victim, Int maxShotsToF
 			continue;
 		const CanAttackResult can = obj->getAbleToAttackSpecificObject( forced ? ATTACK_NEW_TARGET_FORCED : ATTACK_NEW_TARGET, victim, cmdSource );
 		if (can == ATTACKRESULT_POSSIBLE || can == ATTACKRESULT_POSSIBLE_AFTER_MOVING)
-			far.insert( obj );
+			distant.insert( obj );
 	}
-	if (far.size() < 2)
+	if (distant.size() < 2)
 		return;
 
 	if (m_dirty)
 		recompute();
 	TheAI->cancelMoveWavesFor( m_memberList );
-	if (!friend_computeGroundPath( &target, cmdSource ) || !friend_moveAlongChannel( &target, cmdSource, driving, &far ))
+	if (!friend_computeGroundPath( &target, cmdSource ) || !friend_moveAlongChannel( &target, cmdSource, driving, &distant ))
 	{
 		driving.clear();
 		return;
