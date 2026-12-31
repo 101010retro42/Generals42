@@ -51,9 +51,11 @@ Audio:
   scripted-audio fixes came with it.
 
 Units and AI:
-- Group movement rework: no more single-file convoys — groups travel as wide formations that
-  narrow at bridges and gaps, then fan back out, and settle into a blob at the destination
-  instead of shoving each other around.
+- Group movement rework: an army moves as a wide column instead of a single file, at one
+  speed, and large armies actually reach their destination.
+- Combat and movement fixes: an army sent at a distant target drives there and attacks
+  together, soldiers that step aside for a tank carry on with their order, and the computer
+  player's area guards no longer chase you across the map.
 - Per-unit stances (Engage / Stand ground / Hold fire) with badges on the unit cameo.
 - Retaliation upgrades: units guarding an area actually answer artillery fire that lands
   inside it, instead of watching their post get shelled from just outside their vision.
@@ -64,7 +66,7 @@ Units and AI:
 - Self-preservation: harvesters and dozers flee attackers that would kill them, infantry
   sidesteps incoming crushers, vehicles crush weak infantry on their own.
 - Smarter target picking: units coordinate targets instead of overkilling one, value enemy
-  economy and specialists properly, and refuse shots that would splash their own base.
+  economy and specialists properly, and avoid shots that would hit their own side.
 - Siege discipline: attack-moving artillery stops at weapon range instead of driving into
   the base defenses, the Nuke Cannon sets up and holds like a real emplacement, and deploy
   units no longer flap between packing and unpacking.
@@ -80,9 +82,6 @@ Interface:
   (`tools/assetpatch/`).
 - A camera settings page (zoom limits, scroll speed, middle-mouse pitch).
 
-Every behavior change can be switched off individually (`GENERALS42_*` environment
-switches). In a network game all players must use the same switches.
-
 The simulation differs from the original game on purpose: replays recorded with the original
 game or another build do not play back correctly, and network games need the same build on
 every machine.
@@ -95,7 +94,7 @@ every machine.
   once nothing needs it.
 - It should even work on an Android tablet some day; the code should not care what
   architecture it runs on.
-- In-game settings for the behavior toggles, and localization for the new interface pages.
+- Localization for the new interface pages.
 
 ## Longer term — where we're going
 

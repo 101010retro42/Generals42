@@ -179,13 +179,12 @@ pointing at the next attack and one that has to rotate first.
 ## Self-preservation
 
 Retail units mostly stand still and take whatever is coming. Four behaviours let them look after
-themselves, each one separately switchable:
+themselves:
 
 - **Harvesters flee.** A hauler under attack estimates the incoming damage against its own armour
   and leaves if that will kill it. It is a threat assessment, not a panic reflex — a couple of
   rifles plinking at it is a nuisance, not a reason to abandon the run.
-- **Dozers do too**, on their own switch. This is a deliberately separate feature because it is a
-  much more visible change to ordinary play: retail dozers simply stand there.
+- **Dozers do too.** Retail dozers simply stand there.
 - **Your infantry sidestep crushers.** A footsoldier about to be run over steps out of the path,
   with a cooldown afterwards so a determined tank still runs it down. Only your own infantry do
   this — it is deliberately off for AI-owned infantry, whose scripts already move them out of the
@@ -209,8 +208,8 @@ shooting.
 - **They stop wasting shots.** Once a target has enough damage already heading its way to kill it,
   the rest of the group looks for something else. Concentrating fire is still correct play, so
   only genuinely wasted shots are discouraged, not the second and third shooter.
-- **They refuse shots that would hit your own base.** Splash weapons no longer fire when the blast
-  would land on your own buildings — which is why Inferno Cannons used to shell each other.
+- **They avoid shots that would hit your own side.** Splash weapons hold their fire when the blast
+  would do more harm to your own units and buildings than to the enemy.
 
 It only changes what a unit *prefers*, never what it is allowed to attack, so scripted campaign
 priorities keep working.
@@ -236,11 +235,12 @@ passes.
 ## Moving as a group
 
 Order an army somewhere in stock and it tends to collapse into a single file — especially on a
-curve or working its way around an obstacle, where everyone funnels onto the same line and the
-back of the group arrives long after the front.
+curve or working its way around an obstacle, where everyone funnels onto the same line. The back
+of the group arrives long after the front, and part of a large army may never arrive at all.
 
-A group move here travels as **several lines** instead of one, and the group **settles much
-faster** once it arrives rather than shuffling itself into place at the destination.
+Here the army moves **wide, not as a single line**. It uses the room the ground gives it, draws in
+where the way is narrow and spreads out again behind it. All of it drives at **one speed**, so it
+stays together, and **large armies reach their destination**.
 
 ---
 
@@ -367,14 +367,3 @@ down to nearly ground level, looking along the horizon:
 **To get back to normal, click the middle mouse button without dragging.** A middle-click that
 does not move resets the pitch, the rotation and the zoom together, and re-centres the pivot on
 the ground — so however far you have tumbled the view, one click puts it back.
-
----
-
-## Turning any of it off
-
-Every behaviour change on this page has its own switch, set through a `GENERALS42_*` environment
-variable — so a change you dislike can be reverted on its own without giving up the rest, and a
-regression can be bisected to one feature. The unit-AI ones are simulation-side and deterministic:
-turning one off changes what the game computes, so replays recorded with different settings will
-not line up. An in-game settings page for these is planned; today the environment variable is the
-only control.
