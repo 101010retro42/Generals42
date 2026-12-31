@@ -1751,7 +1751,6 @@ Bool AIUpdateInterface::processCollision(PhysicsBehavior *physics, Object *other
 		const Real along  = myDir->x * ddx + myDir->y * ddy;
 		const Real across = (Real)fabs( -myDir->y * ddx + myDir->x * ddy );
 		const Real widths = getObject()->getGeometryInfo().getMinorRadius() + other->getGeometryInfo().getMinorRadius();
-		const PhysicsBehavior *myPhys = getObject()->getPhysics();
 		static const Bool s_crushBlocks = channelRuleOff( "crush" );
 		Bool yield = along > 0.0f && across < widths && (s_crushBlocks || !getObject()->canCrushOrSquish( other ));
 		const Bool sameOrder = aiOther->getChannelID() == m_channelID && aiOther->getAIStateType() == AI_CHANNEL_MOVE;
@@ -1784,6 +1783,7 @@ Bool AIUpdateInterface::processCollision(PhysicsBehavior *physics, Object *other
 		}
 #ifdef SAGE_TEST_HOOKS
 		{
+			const PhysicsBehavior *myPhys = getObject()->getPhysics();
 			// GENERALS42_CHANLOG: every body contact seen by a channel mover
 			static const Bool s_cl = getenv("GENERALS42_CHANLOG") != nullptr;
 			if (s_cl)
