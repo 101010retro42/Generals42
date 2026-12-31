@@ -245,7 +245,6 @@ printf "%s" "$body" | rg '\\n' && echo "HAS_LITERAL_BACKSLASH_N=YES" || echo "HA
 
 ## Build Presets Reference
 - **linux64-deploy** – GCC/Clang x86_64, Release (PRIMARY LINUX)
-- **linux64-testing** – Debug variant
 - **macos-vulkan** – macOS ARM64, RelWithDebInfo (PRIMARY MACOS)
 - **mingw-w64-i686** – MinGW cross-compile (exploratory)
 - **vc6** – Visual Studio 6, 32-bit (legacy)

@@ -313,22 +313,6 @@
 			"problemMatcher": []
 		},
 		{
-			"label": "Docs: Update Dev Blog",
-			"type": "shell",
-			"command": "code docs/DEV_BLOG/2026-02-DIARY.md",
-			"isBackground": false,
-			"group": "none",
-			"icon": {
-				"color": "terminal.ansiWhite",
-				"id": "book"
-			},
-			"presentation": {
-				"reveal": "never",
-				"panel": "shared"
-			},
-			"problemMatcher": []
-		},
-		{
 			"label": "[Linux] Debug Generals42ZH (GDB)",
 			"type": "shell",
 			"command": "mkdir -p logs && gdb -batch -ex \"run -win\" -ex \"bt full\" -ex \"info locals\" -ex \"frame 0\" -ex \"list\" -ex \"thread apply all bt\" ./build/linux64-deploy/GeneralsMD/Generals42ZH 2>&1 | tee logs/gdb.log",

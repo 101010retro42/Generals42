@@ -1,5 +1,9 @@
 # Generals42 - macOS Build Instructions (Apple Silicon)
 
+> **Out of date.** This guide was written for the GeneralsX port. Its graphics (DXVK) and sound
+> (OpenAL) parts have since been replaced by a native Vulkan backend and SDL3_mixer, and
+> Generals42 has not been tried on macOS yet.
+
 ## Prerequisites
 
 ### System Requirements

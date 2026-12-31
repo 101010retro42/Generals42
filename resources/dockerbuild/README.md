@@ -21,7 +21,7 @@ This directory contains Dockerfiles for Generals42 development environments.
 **Build**:
 ```bash
 docker build -t generals42/linux-builder:latest -f Dockerfile.linux .
-# Or use: ./scripts/docker-build-images.sh linux
+# Or use: ./scripts/env/docker/docker-build-images.sh linux
 ```
 
 ### `Dockerfile.mingw`
@@ -41,20 +41,16 @@ docker build -t generals42/linux-builder:latest -f Dockerfile.linux .
 **Build**:
 ```bash
 docker build -t generals42/mingw-builder:latest -f Dockerfile.mingw .
-# Or use: ./scripts/docker-build-images.sh mingw
+# Or use: ./scripts/env/docker/docker-build-images.sh mingw
 ```
 
-## UFirst-Time Setup
+## First-Time Setup
 
 vcpkg is stored locally at `~/.generals42/vcpkg` and mounted into containers:
 
 ```bash
-# Option 1: Automatic (recommended)
-# Build scripts auto-initialize vcpkg on first run
-./scripts/docker-build-linux-zh.sh  # Will run docker-vcpkg-init.sh if needed
-
-# Option 2: Manual (if you want to set up ahead of time)
-./scripts/docker-vcpkg-init.sh  # One-time, ~2-5 minutes
+# The build scripts set vcpkg up on their first run
+./scripts/build/linux/docker-build-linux-zh.sh
 ```
 
 **What happens**:
@@ -84,10 +80,10 @@ git pull
 ./bootstrap-vcpkg.sh -disableMetrics
 ```
 
-Or re-run init script:
+Or let the next build set it up again:
 ```bash
 rm -rf ~/.generals42/vcpkg
-./scripts/docker-vcpkg-init.sh
+./scripts/build/linux/docker-build-linux-zh.sh
 ```
 
 ### Persists vcpkg package cache between builds
@@ -97,8 +93,8 @@ Build scripts automatically check for images and vcpkg, build/initialize
 ### Automated (Recommended)
 Build scripts automatically check for images and build if missing:
 ```bash
-./scripts/docker-build-linux-zh.sh  # Auto-uses generals42/linux-builder
-./scripts/docker-build-mingw-zh.sh  # Auto-uses generals42/mingw-builder
+./scripts/build/linux/docker-build-linux-zh.sh  # Auto-uses generals42/linux-builder
+./scripts/build/linux/docker-build-mingw-zh.sh  # Auto-uses generals42/mingw-builder
 ```
 
 ### Manual
@@ -114,7 +110,7 @@ RUN curl -sL https://github.com/Kitware/CMake/releases/download/v3.28.0/cmake-3.
 
 Then rebuild:
 ```bash
-./scripts/docker-build-images.sh all
+./scripts/env/docker/docker-build-images.sh all
 ```dockerfile
 # Current (3.25.0)
 RUN curl -sL https://github.com/Kitware/CMake/releases/download/v3.25.0/cmake-3.25.0-linux-x86_64.tar.gz | tar -xz ...
@@ -125,14 +121,14 @@ RUN curl -sL https://github.com/Kitware/CMake/releases/download/v3.28.0/cmake-3.
 
 Then rebuild:
 ```bash
-./scripts/docker-build-images.sh all
+./scripts/env/docker/docker-build-images.sh all
 ```
 
 ### Updating vcpkg
 vcpkg is cloned from GitHub at build time (always latest). To update:
 ```bash
 # Just rebuild the image
-./scripts/docker-build-images.sh linux
+./scripts/env/docker/docker-build-images.sh linux
 
 # Or manually update in running container
 docker run --rm -it generals42/linux-builder:latest bash
@@ -146,7 +142,7 @@ git pull
 ### Image Not Found
 If build scripts complain about missing image:
 ```bash
-./scripts/docker-build-images.sh all
+./scripts/env/docker/docker-build-images.sh all
 ```
 
 ### Image Taking Too Much Space
@@ -156,10 +152,13 @@ docker rmi generals42/linux-builder:latest
 docker rmi generals42/mingw-builder:latest
 
 # Rebuild
-./scvcpkg Not Found
+./scripts/env/docker/docker-build-images.sh all
+```
+
+### vcpkg Not Found
 If build scripts complain about vcpkg:
 ```bash
-./scripts/docker-vcpkg-init.sh
+./scripts/build/linux/docker-build-linux-zh.sh
 ```
 
 Or check if it exists:
@@ -172,10 +171,7 @@ If you see git baseline errors, vcpkg might be corrupted:
 ```bash
 # Re-initialize
 rm -rf ~/.generals42/vcpkg
-./scripts/docker-vcpkg-init.sh
-```
-
-### ripts/docker-build-images.sh all
+./scripts/build/linux/docker-build-linux-zh.sh
 ```
 
 ### Full Cleanup
@@ -184,7 +180,7 @@ rm -rf ~/.generals42/vcpkg
 docker system prune --all --volumes
 
 # Rebuild Generals42 images
-./scripts/docker-build-images.sh all
+./scripts/env/docker/docker-build-images.sh all
 ```
 
 ## VS Code Tasks

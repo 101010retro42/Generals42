@@ -10,7 +10,6 @@ applyTo: 'cmake/**,CMakeLists.txt,CMakePresets.json'
 
 ### Cross-Platform (SDL3 + Vulkan + SDL3_mixer) — Active Targets
 - **`linux64-deploy`** — GCC/Clang x86_64, Release — **PRIMARY LINUX**
-- **`linux64-testing`** — Linux debug variant
 - **`macos-vulkan`** — macOS ARM64, RelWithDebInfo — **PRIMARY MACOS**
 - **`mingw-w64-i686`** — exploratory MinGW-w64 cross-compile for Windows
 - **`windows64-deploy`** — planned MinGW-w64 x86_64 (issue #29, not active)

@@ -1,355 +1,76 @@
-# Generals42 - Linux Build Instructions
+# Generals42 - Linux Build
 
-This guide provides step-by-step instructions for building Generals42 on Linux 64-bit systems using **Docker** (recommended) or native builds.
+Builds both games as native 64-bit programs: Vulkan for graphics, SDL3 for window and input,
+SDL3_mixer for sound, FFmpeg for video. No Wine.
 
-## ⚡ Quick Start (Docker - Recommended)
+The steps below are the ones the compile check runs in an empty Ubuntu 26.04 on every push
+(`.github/workflows/compile-check.yml`). On another distribution, install the same tools and
+libraries under the names they have there.
 
-**Docker builds are the primary method** - they provide consistent, isolated builds without polluting your system.
+## 1. Build tools and libraries
 
-```bash
-# Clone repository
-git clone https://github.com/101010retro42/Generals42.git
-cd Generals42
-
-# Build Zero Hour (Generals42ZH) with Docker
-./scripts/docker-build-linux-zh.sh linux64-deploy
-
-# Binary location: build/linux64-deploy/GeneralsMD/Generals42ZH
-```
-
-**Result**: Native Linux ELF binary (~177 MB) with DXVK (DirectX → Vulkan) and SDL3.
-
----
-
-## 🔧 Technology Stack
-
-- **Graphics**: DXVK (DirectX 8 → Vulkan translation)
-- **Windowing/Input**: SDL3
-- **Build System**: CMake + Ninja
-- **Compiler**: GCC/Clang with C++20 support
-- **Preset**: `linux64-deploy` (64-bit native ELF)
-
-**No Wine required** - This is a native Linux port!
-
-## Prerequisites
-
-### Docker Method (Recommended)
-
-**Easiest and cleanest approach** - no system dependencies required!
+CMake 3.25 or newer, Ninja and a compiler with C++20 (GCC or Clang). On Ubuntu 26.04:
 
 ```bash
-# Install Docker
-# Ubuntu/Debian:
-sudo apt update
-sudo apt install docker.io
-sudo systemctl start docker
-sudo usermod -aG docker $USER  # Log out and back in after this
-
-# Fedora:
-sudo dnf install docker
-sudo systemctl start docker
-sudo usermod -aG docker $USER
-
-# Arch Linux:
-sudo pacman -S docker
-sudo systemctl start docker
-sudo usermod -aG docker $USER
-
-# Verify Docker
-docker --version
-docker run --rm hello-world
+sudo apt install build-essential cmake ninja-build nasm git curl ca-certificates zip unzip tar pkg-config python3 \
+  autoconf automake autoconf-archive libtool libltdl-dev gperf \
+  libasound2-dev libpulse-dev libpipewire-0.3-dev libpng-dev zlib1g-dev \
+  libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
+  libxkbcommon-dev libwayland-dev libdecor-0-dev libdrm-dev libgbm-dev libegl1-mesa-dev libgl1-mesa-dev \
+  libdbus-1-dev libudev-dev libvulkan-dev
 ```
 
-### Native Build Method (Advanced)
+SDL3 is not in the list: the build downloads and compiles the version it needs.
 
-### Essential Tools
-- **GCC** or **Clang** compiler (C++20 support required)
-- **CMake** 3.20 or higher
-- **Ninja** build system (recommended)
-- **Git** for repository management
+## 2. vcpkg
 
-### Distribution-Specific Installation (Native Builds)
-
-**Only needed if NOT using Docker.**
-
-#### Ubuntu/Debian
-```bash
-# Install build tools
-sudo apt update
-sudo apt install build-essential cmake ninja-build git
-
-# Install DXVK/Vulkan dependencies
-sudo apt install libvulkan-dev vulkan-tools mesa-vulkan-drivers
-
-# Install SDL3 dependencies
-sudo apt install libsdl3-dev
-
-# Install additional dependencies
-sudo apt install libgl1-mesa-dev libglu1-mesa-dev libasound2-dev
-```
-
-#### Fedora
-```bash
-# Install build tools
-sudo dnf install gcc-c++ cmake ninja-build git
-
-# Install DXVK/Vulkan dependencies
-sudo dnf install vulkan-loader vulkan-tools mesa-vulkan-drivers
-
-# Install SDL3 dependencies
-sudo dnf install SDL3-devel SDL3_image-devel
-
-# Install additional dependencies
-sudo dnf install mesa-libGL-devel mesa-libGLU-devel alsa-lib-devel
-```
-
-#### Arch Linux
-```bash
-# Install build tools
-sudo pacman -S base-devel cmake ninja git
-
-# Install DXVK/Vulkan dependencies
-sudo pacman -S vulkan-icd-loader vulkan-tools mesa
-
-# Install SDL3 dependencies
-sudo pacman -S sdl3
-
-# Install additional dependencies
-sudo pacman -S mesa glu alsa-lib
-```
-
-## Build Configuration
-
-### Docker Method (Recommended)
+vcpkg builds the remaining libraries, FFmpeg among them. Clone it completely (no `--depth`), and
+set `VCPKG_ROOT` in every terminal you build from:
 
 ```bash
-# 1. Configure build (creates CMake cache inside Docker)
-./scripts/docker-configure-linux.sh linux64-deploy
-
-# 2. Build Zero Hour
-./scripts/docker-build-linux-zh.sh linux64-deploy
-
-# 3. Build Generals (optional)
-./scripts/docker-build-linux-generals.sh linux64-deploy
-
-# 4. Smoke test (optional)
-./scripts/docker-smoke-test-zh.sh linux64-deploy
+git clone https://github.com/microsoft/vcpkg.git ~/vcpkg
+~/vcpkg/bootstrap-vcpkg.sh -disableMetrics
+export VCPKG_ROOT=~/vcpkg
 ```
 
-**Available Presets**:
-- `linux64-deploy` - 64-bit release build (recommended)
-- `linux64-testing` - 64-bit debug build
+## 3. Build
 
-### Native Method (Advanced)
-
-### 1. Clone Repository
 ```bash
 git clone https://github.com/101010retro42/Generals42.git
 cd Generals42
-```
-
-### 2. Configure Build (Native)
-```bash
-# Configure using linux64-deploy preset for 64-bit Linux
 cmake --preset linux64-deploy
+cmake --build build/linux64-deploy --target z_generals g_generals
 ```
 
-## Build Targets
+The first `cmake --preset` takes several minutes because it builds the libraries; later runs reuse
+them. The programs are:
 
-### Docker Method (Recommended)
+| Game | Target | Program |
+|---|---|---|
+| Zero Hour | `z_generals` | `build/linux64-deploy/GeneralsMD/Generals42ZH` |
+| Generals | `g_generals` | `build/linux64-deploy/Generals/Generals42` |
+
+If the computer runs out of memory while compiling, use fewer jobs at once: add `-j 4`.
+
+## 4. Install and start
+
+Put your own game files in place first, see
+[GETTING_THE_GAME_FILES.md](../HOWTO/GETTING_THE_GAME_FILES.md). Then:
 
 ```bash
-# Primary: Zero Hour (Generals42ZH)
-./scripts/docker-build-linux-zh.sh linux64-deploy
-# Output: build/linux64-deploy/GeneralsMD/Generals42ZH
-
-# Secondary: Generals (Generals42)
-./scripts/docker-build-linux-generals.sh linux64-deploy
-# Output: build/linux64-deploy/Generals/Generals42
+scripts/build/linux/deploy-linux-zh.sh    # copies the program and its libraries to ~/Generals42/GeneralsZH
+scripts/build/linux/run-linux-zh.sh
 ```
 
-### Native Method
+For Generals the scripts are `deploy-linux.sh` and `run-linux.sh`.
 
-### Primary Target: Zero Hour (Generals42ZH) - Native
-```bash
-# Build the main Zero Hour executable
-cmake --build build/linux64-deploy --target z_generals -j 4
+## When something goes wrong
 
-# Executable location: build/linux64-deploy/GeneralsMD/Generals42ZH
-```
+- **CMake does not find vcpkg:** `VCPKG_ROOT` is not set in this terminal.
+- **The build is in a strange state after an update:** delete `build/linux64-deploy` and start again
+  at step 3. The libraries are kept by vcpkg.
+- **The game does not start or reports no graphics device:** check the Vulkan driver with
+  `vulkaninfo --summary` (package `vulkan-tools`). On Ubuntu, `mesa-vulkan-drivers` has the drivers
+  for AMD and Intel.
 
-### Secondary Target: Original Generals (Generals42) - Native
-```bash
-# Build the original Generals executable
-cmake --build build/linux64-deploy --target g_generals -j 4
-
-# Executable location: build/linux64-deploy/Generals/Generals42
-```
-
-### Core Libraries (Optional Testing) - Native
-```bash
-# Build core libraries independently
-cmake --build build/linux64-deploy --target ww3d2 wwlib wwmath -j 4
-```
-
-### Build with Dynamic Core Allocation - Native
-```bash
-# Use all cores except one to avoid system overload
-cmake --build build/linux64-deploy --target z_generals -j $(nproc --ignore=1)
-```
-
-## Debug Build Configurations
-
-### Debug Build (Native)
-```bash
-cmake --preset linux64-testing
-cmake --build build/linux64-testing --target z_generals -j 4
-```
-
-### Release Build (Default, Native)
-```bash
-cmake --preset linux64-deploy
-cmake --build build/linux64-deploy --target z_generals -j 4
-```
-
-## Build Cleanup
-
-```bash
-# Clean previous build if needed
-rm -rf build/linux64-deploy
-
-# Docker: Reconfigure
-./scripts/docker-configure-linux.sh linux64-deploy
-
-# Native: Reconfigure
-cmake --preset linux64-deploy
-```
-
-## Troubleshooting
-
-### CMake can't find dependencies
-```bash
-# Update package manager and reinstall cmake
-# Ubuntu/Debian:
-sudo apt update && sudo apt upgrade cmake
-
-# Fedora:
-sudo dnf update cmake
-
-# Arch Linux:
-sudo pacman -Syu cmake
-```
-
-### Compiler version issues
-```bash
-# Ensure C++20 support
-gcc --version  # Should be 10+ or later
-clang --version  # Should be 13+ or later
-
-# Install newer compiler if needed
-# Ubuntu/Debian:
-sudo apt install gcc-11 g++-11
-
-# Fedora:
-sudo dnf install gcc
-
-# Arch Linux:
-sudo pacman -S gcc
-```
-
-### Linking errors
-```bash
-# Clean and rebuild
-rm -rf build/linux64-deploy
-
-# Docker:
-./scripts/docker-configure-linux.sh linux64-deploy
-./scripts/docker-build-linux-zh.sh linux64-deploy
-
-# Native:
-cmake --preset linux64-deploy
-cmake --build build/linux64-deploy --target z_generals -j 4
-```
-
-### Missing graphics libraries (DXVK/Vulkan)
-```bash
-# Ubuntu/Debian:
-sudo apt install libvulkan-dev vulkan-tools mesa-vulkan-drivers
-
-# Fedora:
-sudo dnf install vulkan-loader vulkan-tools mesa-vulkan-drivers
-
-# Arch Linux:
-sudo pacman -S vulkan-icd-loader vulkan-tools mesa
-
-# Verify Vulkan support:
-vulkaninfo | head -20
-```
-
-### Missing audio libraries
-```bash
-# Ubuntu/Debian:
-sudo apt install libasound2-dev
-
-# Fedora:
-sudo dnf install alsa-lib-devel
-
-# Arch Linux:
-sudo pacman -S alsa-lib
-```
-
-### Verify Build
-```bash
-# Verify 64-bit ELF executable
-file build/linux64-deploy/GeneralsMD/Generals42ZH
-# Should show: ELF 64-bit LSB executable, x86-64
-
-# Check DXVK dependencies
-ldd build/linux64-deploy/GeneralsMD/Generals42ZH | grep -i vulkan
-
-# Check size (~177 MB expected)
-ls -lh build/linux64-deploy/GeneralsMD/Generals42ZH
-```
-
-## Port Status
-
-### Current Status (February 2026)
-The Linux port **Phase 1 (Graphics) is COMPLETE** ✅
-
-**Working**:
-- ✅ Native Linux ELF builds via Docker
-- ✅ DXVK integration (DirectX 8 → Vulkan)
-- ✅ SDL3 windowing and input
-- ✅ Build system (CMake + Docker)
-- ✅ Binary compilation (~177 MB native executable)
-
-**In Progress**:
-- 🔄 Phase 2 (Audio) - OpenAL integration
-- 🔄 Runtime smoke testing
-
-**Planned**:
-- 📋 Phase 3 (Video) - Bink video replacement
-- 📋 Phase 4+ (Polish) - Optimizations and hardening
-
-### Implementation Timeline
-- **Phase 0** (Analysis): ✅ Complete (December 2025 - January 2026)
-- **Phase 1** (Graphics/DXVK): ✅ Complete (January 2026 - February 2026)
-- **Phase 2** (Audio/OpenAL): 🔄 Next (February 2026 - March 2026)
-- **Phase 3** (Video): 📋 Planned (Q2 2026)
-- **Phase 4+** (Polish): 📋 Future (Q2-Q3 2026)
-
-## Additional Resources
-
-- **Development Diary**: See [../DEV_BLOG/README.md](../DEV_BLOG/README.md)
-- **Docker Scripts**: See [../../scripts/README_DOCKER_SCRIPTS.md](../../scripts/README_DOCKER_SCRIPTS.md)
-- **Reference Repos**: See [../../references/old-refs/fighter19-dxvk-port/](../../references/old-refs/fighter19-dxvk-port/)
-
-## Support
-
-For Linux build-specific issues, check [Issues](https://github.com/101010retro42/Generals42/issues) or open a new one with the `linux` label.
-
----
-**Last updated**: February 18, 2026
-**Target Architecture**: Linux 64-bit (x86_64) native ELF
-**Status**: Phase 1 (Graphics) In progress 🔄
-**Technology**: DXVK (DirectX → Vulkan) + SDL3 + Docker
+Anything else: [open an issue](https://github.com/101010retro42/Generals42/issues).

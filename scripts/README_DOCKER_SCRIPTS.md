@@ -23,19 +23,19 @@ The content below is kept for reference but please use the resources above for c
 
 ```bash
 # Build Docker images (one-time, ~5-10 minutes)
-./scripts/docker-build-images.sh all
+./scripts/env/docker/docker-build-images.sh all
 
 # Or let build scripts auto-build images on first run
-./scripts/docker-build-linux-zh.sh  # Will auto-build if missing
+./scripts/build/linux/docker-build-linux-zh.sh  # Will auto-build if missing
 ```
 
 ### Subsequent Builds
 
 ```bash
 # Fast builds (no package installation!)
-./scripts/docker-build-linux-zh.sh       # Zero Hour (Linux)
-./scripts/docker-build-linux-generals.sh # Generals (Linux)
-./scripts/docker-build-mingw-zh.sh       # Zero Hour (Windows .exe)
+./scripts/build/linux/docker-build-linux-zh.sh       # Zero Hour (Linux)
+./scripts/build/linux/docker-build-linux-generals.sh # Generals (Linux)
+./scripts/build/linux/docker-build-mingw-zh.sh       # Zero Hour (Windows .exe)
 ```
 
 **Key Benefits**:
@@ -58,14 +58,14 @@ The content below is kept for reference but please use the resources above for c
 
 ```bash
 # Build all images
-./scripts/docker-build-images.sh all
+./scripts/env/docker/docker-build-images.sh all
 
 # Build specific image
-./scripts/docker-build-images.sh linux
-./scripts/docker-build-images.sh mingw
+./scripts/env/docker/docker-build-images.sh linux
+./scripts/env/docker/docker-build-images.sh mingw
 
 # Rebuild when toolchain changes
-./scripts/docker-build-images.sh all  # Force rebuild
+./scripts/env/docker/docker-build-images.sh all  # Force rebuild
 ```
 
 **Note**: All other scripts auto-detect and build images if missing.
@@ -81,8 +81,7 @@ The content below is kept for reference but please use the resources above for c
 - Log: `logs/configure_linux64-deploy_docker.log`
 
 ```bash
-./scripts/docker-configure-linux.sh
-./scripts/docker-configure-linux.sh linux64-testing  # Debug variant
+./scripts/build/linux/docker-configure-linux.sh
 ```
 
 ### Build Linux (Native ELF)
@@ -94,7 +93,7 @@ The content below is kept for reference but please use the resources above for c
 - Log: `logs/build_zh_linux64-deploy_docker.log`
 
 ```bash
-./scripts/docker-build-linux-zh.sh
+./scripts/build/linux/docker-build-linux-zh.sh
 ```
 
 **`docker-build-linux-generals.sh [preset]`**
@@ -103,7 +102,7 @@ The content below is kept for reference but please use the resources above for c
 - Log: `logs/build_generals_linux64-deploy_docker.log`
 
 ```bash
-./scripts/docker-build-linux-generals.sh
+./scripts/build/linux/docker-build-linux-generals.sh
 ```
 
 ### Build Windows (MinGW Cross-Compile)
@@ -115,7 +114,7 @@ The content below is kept for reference but please use the resources above for c
 - **Testing**: Run in Windows VM or Wine
 
 ```bash
-./scripts/docker-build-mingw-zh.sh
+./scripts/build/linux/docker-build-mingw-zh.sh
 ```
 
 ### Smoke Test
@@ -127,7 +126,7 @@ The content below is kept for reference but please use the resources above for c
 - Log: `logs/smoke_test_zh_linux64-deploy.log`
 
 ```bash
-./scripts/docker-smoke-test-zh.sh
+./scripts/qa/smoke/docker-smoke-test-zh.sh
 ```
 
 ## VS Code Tasks
@@ -148,13 +147,13 @@ All scripts are integrated into VS Code tasks (Cmd+Shift+P → "Tasks: Run Task"
 
 ```bash
 # 1. Configure
-./scripts/docker-configure-linux.sh
+./scripts/build/linux/docker-configure-linux.sh
 
 # 2. Build
-./scripts/docker-build-linux-zh.sh
+./scripts/build/linux/docker-build-linux-zh.sh
 
 # 3. Smoke test (will crash, check logs)
-./scripts/docker-smoke-test-zh.sh
+./scripts/qa/smoke/docker-smoke-test-zh.sh
 ```
 
 **Expected issues** (first build):
@@ -168,7 +167,7 @@ All scripts are integrated into VS Code tasks (Cmd+Shift+P → "Tasks: Run Task"
 
 ```bash
 # Build Windows .exe on macOS/Linux using MinGW
-./scripts/docker-build-mingw-zh.sh
+./scripts/build/linux/docker-build-mingw-zh.sh
 
 # Result: build/mingw-w64-i686/GeneralsMD/Generals42ZH.exe
 # Test in Windows VM or Wine
@@ -181,11 +180,11 @@ Scripts support environment variables:
 ```bash
 # Custom Docker image
 export DOCKER_IMAGE="ubuntu:26.04"
-./scripts/docker-build-linux-zh.sh
+./scripts/build/linux/docker-build-linux-zh.sh
 
 # Custom log directory
 export LOG_DIR="my-logs"
-./scripts/docker-build-linux-zh.sh
+./scripts/build/linux/docker-build-linux-zh.sh
 ```
 
 ## Troubleshooting
@@ -218,8 +217,8 @@ cat logs/build_zh_linux64-deploy_docker.log
 
 # Clean build
 rm -rf build/linux64-deploy
-./scripts/docker-configure-linux.sh
-./scripts/docker-build-linux-zh.sh
+./scripts/build/linux/docker-configure-linux.sh
+./scripts/build/linux/docker-build-linux-zh.sh
 ```
 
 ## Notes
@@ -229,10 +228,3 @@ rm -rf build/linux64-deploy
 - **Logs auto-created**: `logs/` directory created automatically
 - **Verbose output**: All commands echo to terminal + log file
 - **Exit on error**: Scripts use `set -e` (stop on first error)
-
-## Phase 1 Status
-
-**Current**: Building Phase 1 (Vulkan + SDL3 + MiniAudio)
-**Status**: 70% complete (code written, NOT yet compiled)
-**Next**: First Docker build test
-
